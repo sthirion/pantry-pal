@@ -25,7 +25,18 @@ body {
   line-height: 1.5;
 }
 
-/* Decorative gradient frame around the viewport; it never intercepts input. */
+/* Decorative gradient frame around the viewport; it never intercepts input. The ::after layer
+   paints the page background outside the frame so scrolling content is clipped to it. */
+body::after {
+  position: fixed;
+  inset: 4px;
+  z-index: 999;
+  border-radius: 1rem;
+  box-shadow: 0 0 0 100vmax var(--color-bg);
+  content: '';
+  pointer-events: none;
+}
+
 body::before {
   position: fixed;
   inset: 4px;
