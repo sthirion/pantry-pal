@@ -57,11 +57,16 @@ describe('ListsPage', () => {
 
     const rows = await screen.findAllByRole('listitem');
 
-    expect(rows.map((r) => within(r).getByRole('link').textContent)).toEqual([
-      'Garden Center0 items left',
-      'Market2 items left',
-      'pharmacy0 items left',
-    ]);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByRole('link')).toHaveAccessibleName(
+      'Garden Center no items left',
+    );
+    expect(within(rows[1]!).getByRole('link')).toHaveAccessibleName(
+      'Market 2 items left',
+    );
+    expect(within(rows[2]!).getByRole('link')).toHaveAccessibleName(
+      'pharmacy no items left',
+    );
   });
 
   it('uses the singular for one remaining item and ignores deleted items', async () => {
@@ -78,7 +83,9 @@ describe('ListsPage', () => {
     await db.items.update(gone, { deletedAt: new Date().toISOString() });
     renderPage();
 
-    expect(await screen.findByText('1 item left')).toBeVisible();
+    expect(
+      await screen.findByRole('link', { name: 'Market 1 item left' }),
+    ).toBeVisible();
   });
 
   it('links each list to its list screen', async () => {
