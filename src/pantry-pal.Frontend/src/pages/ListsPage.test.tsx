@@ -149,92 +149,16 @@ describe('ListsPage', () => {
     expect(await db.lists.count()).toBe(1);
   });
 
-  it('renames a list and re-sorts it', async () => {
-    await seed('Market', 'Zoo');
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Rename Market' }),
-    );
-    const input = screen.getByLabelText('New name for Market');
-    await user.clear(input);
-    await user.type(input, 'Farm');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    const rows = await screen.findAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('Farm');
-    expect(await outbox()).toMatchObject([
-      { kind: 'putList', listId: 'id-Market', body: { name: 'Farm' } },
-    ]);
-  });
-
-  it('allows keeping the same name when renaming but rejects another list’s name', async () => {
-    await seed('Market', 'Zoo');
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Rename Market' }),
-    );
-    const input = screen.getByLabelText('New name for Market');
-    await user.clear(input);
-    await user.type(input, 'ZOO');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('already have a list');
-
-    await user.clear(input);
-    await user.type(input, 'MARKET');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: /MARKET/ })).toBeVisible();
-  });
-
-  it('cancels a rename without changes', async () => {
+  it('shows no rename or delete controls on list rows', async () => {
     await seed('Market');
-    const user = userEvent.setup();
     renderPage();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Rename Market' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(screen.getByRole('link', { name: /Market/ })).toBeVisible();
-    expect(await outbox()).toEqual([]);
-  });
-
-  it('deletes a list only after confirming', async () => {
-    await seed('Market');
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Delete Market' }),
-    );
-    expect(screen.getByText(/Delete "Market"/)).toBeVisible();
-    expect(await db.lists.get('id-Market')).toMatchObject({ deletedAt: null });
-
-    await user.click(screen.getByRole('button', { name: 'Delete list' }));
-
-    expect(await screen.findByText(/No lists yet/)).toBeVisible();
-    expect(await outbox()).toMatchObject([
-      { kind: 'deleteList', listId: 'id-Market' },
-    ]);
-  });
-
-  it('keeps the list when the delete is cancelled', async () => {
-    await seed('Market');
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Delete Market' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(screen.getByRole('link', { name: /Market/ })).toBeVisible();
-    expect(await outbox()).toEqual([]);
+    await screen.findByRole('link', { name: /Market/ });
+    expect(
+      screen.queryByRole('button', { name: 'Rename Market' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Delete Market' }),
+    ).not.toBeInTheDocument();
   });
 
   it('updates live when the local store changes', async () => {

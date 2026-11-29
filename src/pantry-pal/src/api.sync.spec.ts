@@ -462,6 +462,7 @@ describe('Sync, suggestions and purge API', () => {
       const headers: Record<string, string> = {
         Origin: ORIGIN,
         'Content-Type': 'application/json',
+        'X-Pantry-Household': h1,
       };
       if (cookie) headers.Cookie = cookie;
       return ctx.get('/api/suggestions/preserve-batch', {
@@ -525,6 +526,7 @@ describe('Sync, suggestions and purge API', () => {
               Origin: ORIGIN,
               'Content-Type': 'application/json',
               Cookie: cookieA,
+              'X-Pantry-Household': h1,
             },
             body: JSON.stringify({ names }),
           })
@@ -561,6 +563,21 @@ describe('Sync, suggestions and purge API', () => {
       } finally {
         trace.stop();
       }
+    });
+
+    it('rejects an originating household that differs from the session before accessing suggestions', async () => {
+      const trace = ctx.h.traceQueries();
+      try {
+        expect((await preserve({ names }, cookieB)).status).toBe(403);
+        expect(
+          trace.queries.some((query) => query.sql.includes('item_suggestion')),
+        ).toBe(false);
+      } finally {
+        trace.stop();
+      }
+      expect(await (await get('/api/suggestions', cookieB)).json()).toEqual({
+        suggestions: [],
+      });
     });
   });
 

@@ -5,7 +5,7 @@ import axe from 'axe-core';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemsPage } from './ItemsPage';
-import { clearAllStores, db } from '../services/db';
+import { clearAllStores, db, setMeta } from '../services/db';
 import { saveItem, saveList } from '../services/mutations';
 
 vi.mock('../services/sync-engine', () => ({
@@ -16,6 +16,7 @@ const LIST = 'list-1';
 
 beforeEach(async () => {
   await clearAllStores();
+  await setMeta('householdId', 'h1');
 });
 
 afterEach(() => {
@@ -27,6 +28,7 @@ const renderPage = (listId = LIST) =>
     <MemoryRouter initialEntries={[`/lists/${listId}`]}>
       <Routes>
         <Route path="/lists/:listId" element={<ItemsPage />} />
+        <Route path="/lists" element={<h1>Lists</h1>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -90,6 +92,185 @@ describe('ItemsPage', () => {
     );
     expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
     spy.mockRestore();
+  });
+
+  it('opens the list actions menu by keyboard and restores focus on Escape', async () => {
+    await seed();
+    const user = userEvent.setup();
+    renderPage();
+    const trigger = await screen.findByRole('button', {
+      name: 'Actions for Market',
+    });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(
+      screen.getAllByRole('menuitem').map((item) => item.textContent),
+    ).toEqual(['Rename', 'Delete']);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('validates, normalizes and saves an in-place list rename', async () => {
+    await seed();
+    await saveList('Zoo', 'zoo');
+    await db.outbox.clear();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('New name for Market');
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe('Market'.length);
+    await user.clear(input);
+    await user.type(input, ' zoo ');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('already have a list');
+    expect(await outbox()).toEqual([]);
+    await user.clear(input);
+    await user.type(input, '  Farm   supplies  ');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Farm supplies' }),
+    ).toBeVisible();
+    expect(await outbox()).toMatchObject([
+      { kind: 'putList', listId: LIST, body: { name: 'Farm supplies' } },
+    ]);
+  });
+
+  it('keeps the rename input and allows retry when the local write fails', async () => {
+    await seed();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('New name for Market');
+    await user.clear(input);
+    await user.type(input, 'Farm');
+    const spy = vi
+      .spyOn(db.lists, 'put')
+      .mockRejectedValueOnce(new Error('storage failed'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not save',
+    );
+    expect(input).toHaveValue('Farm');
+    expect(await outbox()).toEqual([]);
+    spy.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('heading', { name: 'Farm' })).toBeVisible();
+  });
+
+  it.each([
+    ['', 'Enter a list name'],
+    ['a'.repeat(101), 'at most 100 characters'],
+  ])('does not queue an invalid list rename', async (value, message) => {
+    await seed();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('New name for Market');
+    await user.clear(input);
+    if (value) await user.type(input, value);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(await outbox()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Market' }),
+    ).toBeVisible();
+  });
+
+  it('confirms an empty list and cancels without changing it', async () => {
+    await seed();
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(
+      screen.getByRole('group', { name: 'Confirm deleting Market' }),
+    ).toHaveTextContent('0 items');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect((await db.lists.get(LIST))?.deletedAt).toBeNull();
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('closes a stale confirmation when the list is deleted elsewhere', async () => {
+    await seed({ name: 'milk' });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await act(async () => {
+      await db.lists.update(LIST, { deletedAt: '2026-01-02T00:00:00.000Z' });
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'no longer exists',
+    );
+    expect(
+      screen.queryByRole('group', { name: 'Confirm deleting Market' }),
+    ).not.toBeInTheDocument();
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('confirms the current total and preserves names before deleting', async () => {
+    await seed({ name: 'milk' }, { name: 'bread', crossedOff: true });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(
+      screen.getByRole('group', { name: 'Confirm deleting Market' }),
+    ).toHaveTextContent('2 items');
+    expect((await db.lists.get(LIST))?.deletedAt).toBeNull();
+    await act(async () => {
+      await saveItem(LIST, { name: 'water', crossedOff: false });
+    });
+    expect(await screen.findByText(/3 items/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Delete list' }));
+    expect(await screen.findByRole('heading', { name: 'Lists' })).toBeVisible();
+    expect(await db.preservedNames.count()).toBe(3);
+    expect((await outbox()).at(-1)).toMatchObject({
+      kind: 'deleteList',
+      listId: LIST,
+    });
+  });
+
+  it('keeps the confirmation open after a local deletion failure', async () => {
+    await seed({ name: 'milk' });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Market' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const spy = vi
+      .spyOn(db.preservedNames, 'bulkAdd')
+      .mockRejectedValueOnce(new Error('storage failed'));
+    await user.click(screen.getByRole('button', { name: 'Delete list' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not delete',
+    );
+    expect((await db.lists.get(LIST))?.deletedAt).toBeNull();
+    expect(await outbox()).toEqual([]);
+    spy.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Delete list' }));
+    expect(await screen.findByRole('heading', { name: 'Lists' })).toBeVisible();
   });
 
   it('adds an item with Enter, queues it, and keeps the field focused and empty', async () => {

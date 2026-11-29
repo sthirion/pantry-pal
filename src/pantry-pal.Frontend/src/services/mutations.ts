@@ -40,20 +40,45 @@ export async function saveList(
   return id;
 }
 
-/** Soft-deletes a list and its items locally. */
+/** Captures live item names and soft-deletes the list in the same transaction. */
 export async function removeList(listId: string): Promise<void> {
   const changedAt = now();
-  await db.transaction('rw', writeTables(), async () => {
-    await db.lists.update(listId, {
-      deletedAt: changedAt,
-      updatedAt: changedAt,
-    });
-    await db.items
-      .where('listId')
-      .equals(listId)
-      .modify({ deletedAt: changedAt, updatedAt: changedAt });
-    await enqueue({ id: uuidv7(), kind: 'deleteList', listId, changedAt });
-  });
+  await db.transaction(
+    'rw',
+    [...writeTables(), db.meta, db.preservedNames],
+    async () => {
+      const list = await db.lists.get(listId);
+      if (!list || list.deletedAt !== null) {
+        throw new Error('The list is no longer available.');
+      }
+      const householdId = (await db.meta.get('householdId'))?.value;
+      if (typeof householdId !== 'string' || householdId.length === 0) {
+        throw new Error('Cannot preserve names without a household session.');
+      }
+      const items = await db.items.where('listId').equals(listId).toArray();
+      await db.preservedNames.bulkAdd(
+        items
+          .filter((item) => item.deletedAt === null)
+          .map((item) => ({
+            id: uuidv7(),
+            householdId,
+            name: item.name,
+            source: 'deleted-list' as const,
+            state: 'pending' as const,
+            createdAt: changedAt,
+          })),
+      );
+      await db.lists.update(listId, {
+        deletedAt: changedAt,
+        updatedAt: changedAt,
+      });
+      await db.items
+        .where('listId')
+        .equals(listId)
+        .modify({ deletedAt: changedAt, updatedAt: changedAt });
+      await enqueue({ id: uuidv7(), kind: 'deleteList', listId, changedAt });
+    },
+  );
 }
 
 /**

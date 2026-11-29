@@ -7,6 +7,7 @@ import { useSyncStatus } from '../hooks/useSyncStatus';
 import { SyncAlerts, SyncStatus } from './SyncStatus';
 import { AppLogo } from './AppLogo';
 import { OfflineDetails } from './OfflineDetails';
+import { PreservedNames } from './PreservedNames';
 
 export interface ShellContext {
   alerts: ReactNode;
@@ -25,6 +26,7 @@ export function AppShell() {
         </p>
       )}
       <SyncAlerts />
+      <PreservedNames />
     </>
   );
   return (

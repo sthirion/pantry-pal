@@ -2,12 +2,13 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import {
   addItem,
-  clickRowControl,
+  chooseListAction,
   createList,
   emptyStatePersona,
   expect,
   jo,
   openSignedInPage,
+  openList,
   sam,
   signIn,
   startWithList,
@@ -140,9 +141,10 @@ test.describe('Accessibility of the real screens @TEST', () => {
     const name = uniqueName('Axe');
     await signIn(page, sam);
     await createList(page, name);
+    await openList(page, name);
 
     // When
-    await clickRowControl(page.getByRole('button', { name: `Delete ${name}` }));
+    await chooseListAction(page, name, 'Delete');
     await expect(
       page.getByRole('group', { name: `Confirm deleting ${name}` }),
     ).toBeVisible();
@@ -151,14 +153,22 @@ test.describe('Accessibility of the real screens @TEST', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('list actions menu has no axe violations', async ({ page }) => {
+    const name = await startWithList(page, sam, 'Axe menu');
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
   test('list rename edit state has no axe violations', async ({ page }) => {
     // Given
     const name = uniqueName('Axe');
     await signIn(page, sam);
     await createList(page, name);
+    await openList(page, name);
 
     // When
-    await clickRowControl(page.getByRole('button', { name: `Rename ${name}` }));
+    await chooseListAction(page, name, 'Rename');
     await expect(page.getByLabel(`New name for ${name}`)).toBeFocused();
 
     // Then

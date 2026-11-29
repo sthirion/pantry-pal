@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import {
   preserveSuggestionsBodySchema,
   sinceQuerySchema,
@@ -12,7 +13,7 @@ import type { SuggestionService } from '../services/suggestion-service.js';
 import type { SyncService } from '../services/sync-service.js';
 import { collect, parseJsonBody, parseWith } from '../validation.js';
 
-/** Mounts `GET /api/sync` and `GET /api/suggestions`, scoped to the session user's household. */
+/** Mounts sync and suggestion routes scoped to the session user's household. */
 export function registerSyncRoutes(
   app: Hono,
   deps: {
@@ -39,6 +40,10 @@ export function registerSyncRoutes(
   );
 
   app.post('/api/suggestions/preserve-batch', session, household, async (c) => {
+    // The header is a precondition; the authenticated session determines the scope.
+    if (c.req.header('X-Pantry-Household') !== c.get('householdId')) {
+      throw new HTTPException(403);
+    }
     if (Object.keys(c.req.query()).length > 0) {
       throw new ValidationError([
         { path: '', message: 'Query parameters are not supported.' },

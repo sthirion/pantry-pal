@@ -5,9 +5,14 @@ export interface SyncNotices {
   droppedStatus: number | null;
   /** True after a `401`: sending is paused until the user signs in again. */
   authRequired: boolean;
+  syncError: boolean;
 }
 
-const INITIAL: SyncNotices = { droppedStatus: null, authRequired: false };
+const INITIAL: SyncNotices = {
+  droppedStatus: null,
+  authRequired: false,
+  syncError: false,
+};
 
 let state: SyncNotices = INITIAL;
 const listeners = new Set<() => void>();
@@ -27,6 +32,14 @@ export function requireAuth(): void {
 
 export function clearAuthRequired(): void {
   if (state.authRequired) set({ ...state, authRequired: false });
+}
+
+export function reportSyncFailure(): void {
+  if (!state.syncError) set({ ...state, syncError: true });
+}
+
+export function clearSyncFailure(): void {
+  if (state.syncError) set({ ...state, syncError: false });
 }
 
 export function dismissDropped(): void {

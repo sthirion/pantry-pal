@@ -1,5 +1,8 @@
-/** Removes everything this app stored on the device for the signed-in user. */
+import { clearUserStores, db } from './db';
+
+/** Removes user data while retaining household-bound names awaiting preservation. */
 export async function clearLocalData(): Promise<void> {
+  await clearUserStores();
   localStorage.clear();
   sessionStorage.clear();
   // `indexedDB.databases()` is missing in some browsers; skip rather than fail there.
@@ -7,7 +10,10 @@ export async function clearLocalData(): Promise<void> {
     const databases = await indexedDB.databases();
     await Promise.all(
       databases
-        .filter((db): db is IDBDatabaseInfo & { name: string } => !!db.name)
+        .filter(
+          (entry): entry is IDBDatabaseInfo & { name: string } =>
+            !!entry.name && entry.name !== db.name,
+        )
         .map(
           (db) =>
             new Promise<void>((resolve, reject) => {

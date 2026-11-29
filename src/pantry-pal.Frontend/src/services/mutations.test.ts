@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem } from '@pantry-pal/shared';
-import { clearAllStores, db, PantryDb } from './db';
+import { clearAllStores, db, PantryDb, setMeta } from './db';
 import {
   clearCrossedOff,
   removeItem,
@@ -48,8 +48,15 @@ describe('mutations', () => {
   });
 
   it('removeList soft-deletes the list and its items only', async () => {
+    await setMeta('householdId', 'h1');
     const list = await saveList('L');
     const item = await saveItem(list, { name: 'milk', crossedOff: false });
+    const crossed = await saveItem(list, { name: 'bread', crossedOff: true });
+    const removed = await saveItem(list, {
+      name: 'removed',
+      crossedOff: false,
+    });
+    await removeItem(list, removed);
     const otherItem = await saveItem('other', {
       name: 'eggs',
       crossedOff: false,
@@ -57,11 +64,50 @@ describe('mutations', () => {
     await removeList(list);
     expect((await db.lists.get(list))?.deletedAt).not.toBeNull();
     expect((await db.items.get(item))?.deletedAt).not.toBeNull();
+    expect((await db.items.get(crossed))?.deletedAt).not.toBeNull();
     expect((await db.items.get(otherItem))?.deletedAt).toBeNull();
+    expect(await db.preservedNames.toArray()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          householdId: 'h1',
+          name: 'milk',
+          state: 'pending',
+        }),
+        expect.objectContaining({
+          householdId: 'h1',
+          name: 'bread',
+          state: 'pending',
+        }),
+      ]),
+    );
+    expect(await db.preservedNames.count()).toBe(2);
     expect((await queue()).at(-1)).toMatchObject({
       kind: 'deleteList',
       listId: list,
     });
+  });
+
+  it('does not delete a list if capturing its names fails', async () => {
+    await setMeta('householdId', 'h1');
+    const list = await saveList('L');
+    const item = await saveItem(list, { name: 'milk', crossedOff: false });
+    const before = await queue();
+    const spy = vi
+      .spyOn(db.preservedNames, 'bulkAdd')
+      .mockRejectedValueOnce(new Error('storage failed'));
+    await expect(removeList(list)).rejects.toThrow('storage failed');
+    spy.mockRestore();
+    expect((await db.lists.get(list))?.deletedAt).toBeNull();
+    expect((await db.items.get(item))?.deletedAt).toBeNull();
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await queue()).toEqual(before);
+  });
+
+  it('rejects a stale list deletion without capturing or queuing anything', async () => {
+    await setMeta('householdId', 'h1');
+    await expect(removeList('missing')).rejects.toThrow('no longer available');
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
   });
 
   it('saveItem sets and clears crossedOffAt, keeping the first cross-off time', async () => {
