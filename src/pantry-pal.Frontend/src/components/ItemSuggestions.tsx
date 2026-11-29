@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
+import type { Ref } from 'react';
 import { nameKey } from '@pantry-pal/shared';
 import type { Suggestion } from '@pantry-pal/shared';
 
 interface Props {
+  ref?: Ref<HTMLUListElement>;
   id: string;
   suggestions: readonly Suggestion[];
   /** Index of the option the input's `aria-activedescendant` points at, or -1. */
@@ -13,6 +15,7 @@ interface Props {
 
 /** The listbox of a combobox; the input keeps focus and drives it. */
 export function ItemSuggestions({
+  ref,
   id,
   suggestions,
   activeIndex,
@@ -22,6 +25,7 @@ export function ItemSuggestions({
   const { t } = useTranslation();
   return (
     <ul
+      ref={ref}
       id={id}
       role="listbox"
       aria-label={t('items.suggestions.label')}

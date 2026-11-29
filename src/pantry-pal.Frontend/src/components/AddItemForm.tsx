@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
@@ -28,6 +28,7 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
   const [highlighted, setHighlighted] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const suggestionsRef = useRef<HTMLUListElement>(null);
   const inputId = useId();
   const errorId = useId();
   const listboxId = useId();
@@ -39,6 +40,21 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
   const open = suggestions.length > 0;
   const activeIndex = highlighted < suggestions.length ? highlighted : -1;
   const optionId = (index: number) => `${listboxId}-${index}`;
+
+  useEffect(() => {
+    if (open) {
+      suggestionsRef.current?.scrollIntoView?.({ block: 'nearest' });
+      inputRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [open, suggestions.length]);
+
+  useEffect(() => {
+    if (open && activeIndex >= 0) {
+      document
+        .getElementById(`${listboxId}-${activeIndex}`)
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [open, activeIndex, listboxId]);
 
   const commit = async (rawName: string) => {
     const problem = validateItemName(rawName);
@@ -117,6 +133,7 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
           />
           {open && (
             <ItemSuggestions
+              ref={suggestionsRef}
               id={listboxId}
               suggestions={suggestions}
               activeIndex={activeIndex}

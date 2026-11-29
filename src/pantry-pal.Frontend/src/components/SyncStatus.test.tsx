@@ -3,7 +3,8 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SyncStatus } from './SyncStatus';
+import { SyncAlerts, SyncStatus } from './SyncStatus';
+import { useSyncStatus } from '../hooks/useSyncStatus';
 import { clearAllStores, db } from '../services/db';
 import { saveList } from '../services/mutations';
 import {
@@ -18,10 +19,20 @@ beforeEach(async () => {
 });
 afterEach(() => resetNotices());
 
+function StatusUnderTest() {
+  const status = useSyncStatus();
+  return (
+    <>
+      <SyncStatus status={status} />
+      <SyncAlerts />
+    </>
+  );
+}
+
 const renderStatus = () =>
   render(
     <MemoryRouter>
-      <SyncStatus />
+      <StatusUnderTest />
     </MemoryRouter>,
   );
 
@@ -73,7 +84,7 @@ describe('SyncStatus', () => {
     });
     renderStatus();
 
-    expect(await screen.findByText(/1 change needs your review/)).toBeVisible();
+    expect(await screen.findByText('1 change needs review')).toBeVisible();
   });
 
   it('asks the user to sign in after a 401 and links to the sign-in screen', () => {

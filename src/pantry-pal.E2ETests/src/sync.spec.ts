@@ -7,7 +7,6 @@ import {
   deleteItem,
   expect,
   joinList,
-  OFFLINE_NOTICE,
   renameItem,
   restoreButton,
   seedItems,
@@ -136,7 +135,9 @@ test.describe('Sync between household members @TEST', () => {
     // The helper reloads; going offline before the app has rendered the list would cut its session check short.
     await expect(crossOffButton(page, deleteTarget)).toBeVisible();
     await page.context().setOffline(true);
-    await expect(page.getByText(OFFLINE_NOTICE)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Offline details' }),
+    ).toBeVisible();
 
     // When
     // Clear runs before the cross-off: it removes every crossed-off item, including ones crossed off earlier.
@@ -189,7 +190,9 @@ test.describe('Sync between household members @TEST', () => {
       original,
     ]);
     await page.context().setOffline(true);
-    await expect(page.getByText(OFFLINE_NOTICE)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Offline details' }),
+    ).toBeVisible();
 
     // When
     await crossOff(page, original);
