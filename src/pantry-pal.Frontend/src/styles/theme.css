@@ -5,6 +5,7 @@
   color-scheme: dark light;
   --color-bg: #121212;
   --color-surface: #1e1e1e;
+  --color-row: #262626;
   --color-text: #ececec;
   --color-text-muted: #b3b3b3;
   --color-primary: #8ab4f8;
@@ -20,6 +21,7 @@
   :root {
     --color-bg: #ffffff;
     --color-surface: #f4f4f4;
+    --color-row: #e8e8e8;
     --color-text: #1a1a1a;
     --color-text-muted: #595959;
     --color-primary: #1a56c4;

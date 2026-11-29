@@ -49,6 +49,13 @@ const PAIRS: ReadonlyArray<[string, string, number]> = [
   ['color-border', 'color-bg', 3],
   ['color-focus', 'color-bg', 3],
   ['color-focus', 'color-surface', 3],
+  ['color-row', 'color-bg', 1.2],
+  ['color-text', 'color-row', 4.5],
+  ['color-text-muted', 'color-row', 4.5],
+  ['color-error', 'color-row', 4.5],
+  ['color-border', 'color-row', 3],
+  ['color-focus', 'color-row', 3],
+  ['color-primary', 'color-row', 3],
 ];
 
 describe('theme tokens', () => {

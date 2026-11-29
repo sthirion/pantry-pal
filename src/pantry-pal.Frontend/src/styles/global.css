@@ -443,7 +443,7 @@ body::before {
 .list-rows {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: max(8px, 0.5rem);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -457,21 +457,37 @@ body::before {
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   border-radius: 0.75rem;
-  background: var(--color-surface);
+  background: var(--color-row);
 }
 
-.list-row__link {
-  display: flex;
-  flex: 1 1 10rem;
-  flex-direction: column;
+.list-row .list-row__link {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 44px;
   min-height: 44px;
-  justify-content: center;
   color: var(--color-text);
   text-decoration: none;
 }
 
 .list-row__name {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.count-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .list-row__actions {
@@ -539,9 +555,10 @@ body::before {
 
 .item-row__toggle {
   display: flex;
-  flex: 1 1 10rem;
+  flex: 0 1 auto;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 44px;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -553,11 +570,12 @@ body::before {
 }
 
 .item-row--crossed .item-row__name {
+  color: var(--color-text-muted);
   text-decoration: line-through;
 }
 
-.item-row--crossed {
-  opacity: 0.7;
+.item-row__name {
+  overflow-wrap: anywhere;
 }
 
 .item-row--highlight {

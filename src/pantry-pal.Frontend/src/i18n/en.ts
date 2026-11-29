@@ -19,8 +19,10 @@ export const en = {
     empty: 'No lists yet. Create your first list above.',
     welcome: 'Signed in as {{name}} ({{household}}).',
     loadError: 'Could not load your lists. Please reload the page.',
-    remaining_one: '{{count}} item left',
-    remaining_other: '{{count}} items left',
+    count: '{{count, number}}',
+    noItemsLeft: 'no items left',
+    remaining_one: '{{count, number}} item left',
+    remaining_other: '{{count, number}} items left',
     cancel: 'Cancel',
     create: { label: 'New list name', submit: 'Create list' },
     errors: {
