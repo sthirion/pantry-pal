@@ -9,6 +9,7 @@ import { ItemRow } from '../components/ItemRow';
 import { ListTitleBar } from '../components/ListTitleBar';
 import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
+import { useDeletedWhileEditing } from '../hooks/useDeletedWhileEditing';
 import { useItemRecovery } from '../hooks/useItemRecovery';
 import { useListItems } from '../hooks/useListItems';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -26,7 +27,15 @@ export function ItemsPage() {
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
-
+  const orderedIds = useMemo(
+    () => [...active, ...crossedOff].map((item) => item.id),
+    [active, crossedOff],
+  );
+  const editing = useDeletedWhileEditing(
+    orderedIds,
+    loaded && !error && list !== null,
+    headingRef,
+  );
   // The resolved entry disappears, so focus moves to the heading just above the remaining ones.
   const resolve =
     <A extends unknown[]>(action: (...args: A) => Promise<unknown>) =>
@@ -37,6 +46,7 @@ export function ItemsPage() {
 
   const toggle = (item: ListItem) => {
     setHighlightedId(null);
+    editing.dismiss();
     return actions.update(item.id, item.name, item.crossedOffAt === null);
   };
   const rename = (item: ListItem, name: string) =>
@@ -51,6 +61,7 @@ export function ItemsPage() {
       onToggle={toggle}
       onRename={rename}
       onDelete={(target) => actions.remove(target.id)}
+      onEditingChange={editing.onEditingChange}
     />
   );
 
@@ -76,6 +87,9 @@ export function ItemsPage() {
       )}
       {loaded && !error && list !== null && (
         <>
+          {editing.deleted && (
+            <p role="alert">{t('items.deletedWhileEditing')}</p>
+          )}
           <ItemRecovery
             conflicts={recovery.conflicts}
             blocked={recovery.blocked}

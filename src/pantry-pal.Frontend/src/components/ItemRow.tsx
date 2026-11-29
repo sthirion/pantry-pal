@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
@@ -12,6 +12,8 @@ interface Props {
   onToggle: (item: ListItem) => Promise<unknown>;
   onRename: (item: ListItem, name: string) => Promise<unknown>;
   onDelete: (item: ListItem) => Promise<unknown>;
+  /** Called when the inline editor opens or closes; not called when the row unmounts. */
+  onEditingChange?: (itemId: string, editing: boolean) => void;
 }
 
 type Mode = 'view' | 'rename';
@@ -23,6 +25,7 @@ export function ItemRow({
   onToggle,
   onRename,
   onDelete,
+  onEditingChange,
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>('view');
@@ -33,7 +36,30 @@ export function ItemRow({
   const errorId = useId();
   const menuId = useId();
   const stateId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const crossedOff = item.crossedOffAt !== null;
+
+  useEffect(() => {
+    onEditingChange?.(item.id, mode === 'rename');
+  }, [item.id, mode, onEditingChange]);
+
+  // Focus moves once the row is back in view mode, whatever the item prop does meanwhile.
+  useEffect(() => {
+    if (mode === 'rename') {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else if (returnFocus.current) {
+      returnFocus.current = false;
+      toggleRef.current?.focus();
+    }
+  }, [mode]);
+
+  const closeEditor = () => {
+    returnFocus.current = true;
+    setMode('view');
+  };
 
   const startRename = () => {
     setName(item.name);
@@ -50,22 +76,34 @@ export function ItemRow({
       return;
     }
     setError(null);
-    await onRename(item, displayName(name));
-    setMode('view');
+    const next = displayName(name);
+    if (next !== item.name) await onRename(item, next);
+    closeEditor();
+  };
+
+  const cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    closeEditor();
   };
 
   if (mode === 'rename') {
     return (
       <li className="list-row">
-        <form className="list-row__edit" onSubmit={submitRename} noValidate>
+        <form
+          className="list-row__edit"
+          onSubmit={submitRename}
+          onKeyDown={cancelOnEscape}
+          noValidate
+        >
           <label htmlFor={inputId} className="visually-hidden">
             {t('items.rename.label', { name: item.name })}
           </label>
           <input
             id={inputId}
+            ref={inputRef}
             type="text"
             autoComplete="off"
-            autoFocus
             value={name}
             aria-invalid={error !== null}
             aria-describedby={error ? errorId : undefined}
@@ -83,7 +121,7 @@ export function ItemRow({
             <button
               type="button"
               className="button button--secondary"
-              onClick={() => setMode('view')}
+              onClick={closeEditor}
             >
               {t('items.cancel')}
             </button>
@@ -106,6 +144,8 @@ export function ItemRow({
     <li className={className}>
       <button
         type="button"
+        ref={toggleRef}
+        data-item-id={item.id}
         className="item-row__toggle"
         aria-pressed={crossedOff}
         aria-describedby={crossedOff ? stateId : undefined}

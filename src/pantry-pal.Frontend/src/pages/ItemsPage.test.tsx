@@ -333,6 +333,10 @@ describe('ItemsPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(msg);
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(await outbox()).toEqual([]);
+    expect((await db.items.toArray()).map((i) => i.name).sort()).toEqual([
+      'eggs',
+      'milk',
+    ]);
   });
 
   it('allows renaming an item to a different case of its own name', async () => {
@@ -394,6 +398,409 @@ describe('ItemsPage', () => {
     ]);
   });
 
+  describe('rename from the menu', () => {
+    const openRename = async (
+      user: ReturnType<typeof userEvent.setup>,
+      name: string,
+    ) => {
+      await user.click(
+        await screen.findByRole('button', { name: `Actions for ${name}` }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Rename' }));
+      return screen.getByLabelText(`New name for ${name}`) as HTMLInputElement;
+    };
+    const removeRemotely = async (name: string) => {
+      const row = (await db.items.toArray()).find((i) => i.name === name);
+      await act(async () => {
+        await db.items.update(row!.id, { deletedAt: '2026-02-01T00:00:00Z' });
+      });
+    };
+
+    it.each([
+      ['active', 'milk', false],
+      ['crossed-off', 'oats', true],
+    ])(
+      'selects the whole name of a %s item and returns focus on Escape and Cancel',
+      async (_c, name, crossedOff) => {
+        await seed({ name, crossedOff });
+        const user = userEvent.setup();
+        renderPage();
+        const toggle = () =>
+          screen.getByRole('button', {
+            name: `${crossedOff ? 'Restore' : 'Cross off'} ${name}`,
+          });
+
+        const input = await openRename(user, name);
+        expect(input).toHaveFocus();
+        expect([input.selectionStart, input.selectionEnd]).toEqual([
+          0,
+          name.length,
+        ]);
+        await user.keyboard('{Escape}');
+        expect(toggle()).toHaveFocus();
+
+        await openRename(user, name);
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(toggle()).toHaveFocus();
+        expect(await outbox()).toEqual([]);
+        expect(toggle()).toHaveAttribute('aria-pressed', String(crossedOff));
+      },
+    );
+
+    it('only opens the menu without changing the item', async () => {
+      await seed({ name: 'milk' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Actions for milk' }),
+      );
+
+      expect(screen.queryByRole('textbox', { name: /milk/ })).toBeNull();
+      expect(await outbox()).toEqual([]);
+    });
+
+    it('focuses the cross-off button named after the saved name', async () => {
+      await seed({ name: 'milk' });
+      const user = userEvent.setup();
+      renderPage();
+
+      const input = await openRename(user, 'milk');
+      await user.clear(input);
+      await user.type(input, 'Oat milk{Enter}');
+
+      expect(
+        await screen.findByRole('button', { name: 'Cross off Oat milk' }),
+      ).toHaveFocus();
+    });
+
+    it('closes without queuing an edit when the name is unchanged', async () => {
+      await seed({ name: 'milk' });
+      const user = userEvent.setup();
+      renderPage();
+
+      const input = await openRename(user, 'milk');
+      await user.clear(input);
+      await user.type(input, '  milk ');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Cross off milk' }),
+      ).toHaveFocus();
+      expect(await outbox()).toEqual([]);
+    });
+
+    it('persists a name of exactly 200 characters', async () => {
+      await seed({ name: 'milk' });
+      const user = userEvent.setup();
+      renderPage();
+      const input = await openRename(user, 'milk');
+
+      await user.clear(input);
+      await user.paste('a'.repeat(200));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await vi.waitFor(async () =>
+        expect((await db.items.toArray())[0].name).toBe('a'.repeat(200)),
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    it.each([
+      ['milk', 'Cross off bread'],
+      ['bread', 'Cross off eggs'],
+    ])(
+      'closes the editor, alerts and focuses the next item when %s is deleted remotely',
+      async (gone, next) => {
+        await seed(
+          { name: 'milk' },
+          { name: 'bread' },
+          { name: 'eggs' },
+          { name: 'oats', crossedOff: true },
+        );
+        const user = userEvent.setup();
+        renderPage();
+        await openRename(user, gone);
+        const remaining = (await db.items.toArray()).length;
+
+        await removeRemotely(gone);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'This item was deleted.',
+        );
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: next })).toHaveFocus();
+        expect(
+          screen.queryByRole('button', { name: `Cross off ${gone}` }),
+        ).not.toBeInTheDocument();
+        expect((await db.items.toArray()).length).toBe(remaining);
+        expect(
+          (await db.items.toArray()).filter((i) => i.deletedAt === null),
+        ).toHaveLength(remaining - 1);
+        expect(await outbox()).toEqual([]);
+      },
+    );
+
+    it('moves focus from the last active item to the first crossed-off item', async () => {
+      await seed({ name: 'milk' }, { name: 'oats', crossedOff: true });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+
+      await removeRemotely('milk');
+
+      await screen.findByRole('alert');
+      expect(
+        screen.getByRole('button', { name: 'Restore oats' }),
+      ).toHaveFocus();
+    });
+
+    it('moves focus to the previous item when the last one is deleted remotely', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'eggs');
+
+      await removeRemotely('eggs');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This item was deleted.',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Cross off milk' }),
+      ).toHaveFocus();
+    });
+
+    it('moves focus to the list heading when no items remain', async () => {
+      await seed({ name: 'milk' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+
+      await removeRemotely('milk');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This item was deleted.',
+      );
+      expect(screen.getByRole('heading', { name: 'Market' })).toHaveFocus();
+    });
+
+    it('ignores deletions of other items while editing', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      renderPage();
+      const input = await openRename(user, 'milk');
+
+      await removeRemotely('eggs');
+
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Cross off eggs' }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(input).toBeInTheDocument();
+    });
+
+    it('shows no alert when the member deletes the item from the menu', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Actions for milk' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Cross off milk' }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('clears the alert when the next rename starts or an item is toggled', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' }, { name: 'oats' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+      await removeRemotely('milk');
+      await screen.findByRole('alert');
+
+      await openRename(user, 'eggs');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await removeRemotely('eggs');
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cross off oats' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        'Cancel',
+        async (u: ReturnType<typeof userEvent.setup>) =>
+          u.click(screen.getByRole('button', { name: 'Cancel' })),
+        'milk',
+      ],
+      [
+        'Escape',
+        async (u: ReturnType<typeof userEvent.setup>) => u.keyboard('{Escape}'),
+        'milk',
+      ],
+      [
+        'Save',
+        async (u: ReturnType<typeof userEvent.setup>) => {
+          await u.type(screen.getByLabelText('New name for milk'), ' 2');
+          await u.click(screen.getByRole('button', { name: 'Save' }));
+        },
+        'milk 2',
+      ],
+    ])(
+      'shows no alert and moves no focus when the item is deleted remotely after %s',
+      async (_c, finish, finalName) => {
+        await seed({ name: 'milk' }, { name: 'eggs' });
+        const user = userEvent.setup();
+        renderPage();
+        await openRename(user, 'milk');
+        await finish(user);
+        await screen.findByRole('button', {
+          name: `Cross off ${finalName}`,
+        });
+
+        await removeRemotely(finalName);
+
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByRole('button', { name: `Cross off ${finalName}` }),
+          ).not.toBeInTheDocument(),
+        );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Cross off eggs' }),
+        ).not.toHaveFocus();
+      },
+    );
+
+    it('still alerts for an open editor after another editor was closed', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' }, { name: 'oats' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+      const oats = await openRename(user, 'oats');
+      await user.click(
+        within(oats.closest('form')!).getByRole('button', { name: 'Cancel' }),
+      );
+
+      await removeRemotely('milk');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This item was deleted.',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Cross off eggs' }),
+      ).toHaveFocus();
+    });
+
+    it('shows no alert for an item remotely crossed off while edited and deleted later', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+      const row = (await db.items.toArray()).find((i) => i.name === 'milk')!;
+
+      await act(async () => {
+        await db.items.update(row.id, { crossedOffAt: '2026-02-01T00:00:00Z' });
+      });
+      await screen.findByRole('button', { name: 'Restore milk' });
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      await removeRemotely('milk');
+
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Restore milk' }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Cross off eggs' }),
+      ).not.toHaveFocus();
+    });
+
+    it('focuses the next surviving item when its neighbour is deleted in the same update', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' }, { name: 'oats' });
+      const user = userEvent.setup();
+      renderPage();
+      await openRename(user, 'milk');
+      const rows = await db.items.toArray();
+
+      await act(async () => {
+        await db.transaction('rw', db.items, async () => {
+          for (const row of rows.filter((i) => i.name !== 'oats')) {
+            await db.items.update(row.id, {
+              deletedAt: '2026-02-01T00:00:00Z',
+            });
+          }
+        });
+      });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This item was deleted.',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Cross off oats' }),
+      ).toHaveFocus();
+    });
+
+    it('has no axe violations with the menu open, the editor invalid, and the deletion alert shown', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      const { container } = renderPage();
+      const scan = async () =>
+        (
+          await axe.run(container, {
+            rules: { 'color-contrast': { enabled: false } },
+          })
+        ).violations;
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Actions for milk' }),
+      );
+      expect(await scan()).toEqual([]);
+
+      await user.click(screen.getByRole('button', { name: 'Rename' }));
+      await user.clear(screen.getByLabelText('New name for milk'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Enter an item name.',
+      );
+      expect(await scan()).toEqual([]);
+
+      await removeRemotely('milk');
+      expect(await screen.findByText('This item was deleted.')).toBeVisible();
+      expect(await scan()).toEqual([]);
+    });
+    it('still toggles from the name and deletes from the menu', async () => {
+      await seed({ name: 'milk' }, { name: 'eggs' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Cross off milk' }),
+      );
+      expect(
+        await screen.findByRole('button', { name: 'Restore milk' }),
+      ).toBeVisible();
+      await user.click(
+        screen.getByRole('button', { name: 'Actions for eggs' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Cross off eggs' }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+  });
   it('hides the clear button when nothing is crossed off', async () => {
     await seed({ name: 'milk' });
     renderPage();

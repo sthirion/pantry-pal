@@ -52,6 +52,7 @@ export const en = {
     close: 'Close',
     loadError: 'Could not load this list. Please reload the page.',
     notFound: 'This list no longer exists.',
+    deletedWhileEditing: 'This item was deleted.',
     empty: 'No items yet. Add your first item above.',
     activeSection: 'Items to buy',
     crossedOffSection: 'Crossed Off',
