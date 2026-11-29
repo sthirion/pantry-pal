@@ -53,9 +53,21 @@ export function ItemsPage() {
 
   return (
     <main className="app-main">
-      <p>
-        <Link to="/lists">{t('items.back')}</Link>
-      </p>
+      <div className="items-title-bar">
+        <Link
+          to="/lists"
+          className="items-title-bar__back"
+          aria-label={t('items.back')}
+          tabIndex={0}
+        >
+          <span aria-hidden="true">←</span>
+        </Link>
+        {loaded && !error && list !== null && (
+          <h1 ref={headingRef} tabIndex={-1}>
+            {list.name}
+          </h1>
+        )}
+      </div>
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}
@@ -71,9 +83,6 @@ export function ItemsPage() {
       )}
       {loaded && !error && list !== null && (
         <>
-          <h1 ref={headingRef} tabIndex={-1}>
-            {list.name}
-          </h1>
           <ItemRecovery
             conflicts={recovery.conflicts}
             blocked={recovery.blocked}

@@ -239,6 +239,28 @@ body::before {
   padding: 1rem;
 }
 
+.items-title-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.items-title-bar__back {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  font-size: 1.5rem;
+}
+
+.items-title-bar h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -263,6 +285,27 @@ body::before {
 
 .list-form .button {
   margin-top: 1.75rem;
+}
+
+.list-form--item {
+  flex-wrap: nowrap;
+}
+
+.list-form--item .field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.list-form--item .button {
+  flex: 0 0 44px;
+  width: 44px;
+  margin-top: 0;
+  padding: 0;
+}
+
+.list-form--item input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
 }
 
 .list-rows {

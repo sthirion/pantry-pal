@@ -87,15 +87,16 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
   };
 
   return (
-    <form className="list-form" onSubmit={onSubmit} noValidate>
+    <form className="list-form list-form--item" onSubmit={onSubmit} noValidate>
       <div className="field">
-        <label htmlFor={inputId}>{t('items.add.label')}</label>
         <div className="suggest-anchor">
           <input
             ref={inputRef}
             id={inputId}
             type="text"
             role="combobox"
+            aria-label={t('items.add.label')}
+            placeholder={t('items.add.label')}
             autoComplete="off"
             enterKeyHint="done"
             value={name}
