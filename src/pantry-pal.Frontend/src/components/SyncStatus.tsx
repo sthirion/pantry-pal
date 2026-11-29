@@ -1,25 +1,35 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useSyncNotices, dismissDropped } from '../services/syncNotices';
-import { useSyncStatus } from '../hooks/useSyncStatus';
+import type { SyncStatus as Status } from '../hooks/useSyncStatus';
 
-/** Shows offline state, queued changes, a dropped-change error, and the sign-in prompt after a `401`. */
-export function SyncStatus() {
+export function SyncStatus({ status }: { status: Status }) {
   const { t } = useTranslation();
-  const { online, pendingCount, reviewCount } = useSyncStatus();
-  const { droppedStatus, authRequired } = useSyncNotices();
+  const { online, pendingCount, reviewCount } = status;
 
   return (
     <div className="sync-status">
       <p role="status" className="muted sync-status__summary">
-        {!online && <span>{t('sync.offline')} </span>}
+        {!online && (
+          <span className="visually-hidden">{t('sync.offline')} </span>
+        )}
         {pendingCount > 0 && (
           <span>{t('sync.pending', { count: pendingCount })}</span>
         )}
         {reviewCount > 0 && (
-          <span> {t('sync.needsReview', { count: reviewCount })}</span>
+          <span> {t('sync.reviewSummary', { count: reviewCount })}</span>
         )}
       </p>
+    </div>
+  );
+}
+
+export function SyncAlerts() {
+  const { t } = useTranslation();
+  const { droppedStatus, authRequired } = useSyncNotices();
+
+  return (
+    <>
       {authRequired && (
         <p role="alert" className="error-text">
           {t('sync.authRequired')}{' '}
@@ -38,6 +48,6 @@ export function SyncStatus() {
           </button>
         </p>
       )}
-    </div>
+    </>
   );
 }

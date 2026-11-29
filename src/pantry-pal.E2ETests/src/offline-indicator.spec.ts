@@ -12,7 +12,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await context.setOffline(true);
 
     // When
-    const addItemInput = page.getByLabel('Add an item');
+    const addItemInput = page.getByRole('combobox', { name: 'Add an item' });
     await addItemInput.fill('apples');
     await page.getByRole('button', { name: 'Add item' }).click();
     // The form clears the draft once the add settles; typing earlier is overwritten.
@@ -21,9 +21,18 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await page.getByRole('button', { name: 'Add item' }).click();
 
     // Then
+    const details = page.getByRole('button', { name: 'Offline details' });
+    await details.click();
     await expect(
-      page.getByText('You are offline. Changes are saved on this device.'),
+      page
+        .getByRole('dialog', { name: 'Offline details' })
+        .getByText('You are offline. Changes are saved on this device.'),
     ).toBeVisible();
+    await details.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Offline details' }),
+    ).toHaveCount(0);
+    await expect(details).toBeFocused();
     await expect(page.getByText('2 changes waiting to sync')).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Cross off apples' }),
@@ -61,7 +70,9 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await openMarketList(page);
 
     // Then
-    await expect(page.getByText(/You are offline/)).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Offline details' }),
+    ).toHaveCount(0);
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
   });
 
@@ -83,7 +94,9 @@ test.describe('Offline indicator and sync errors @TEST', () => {
 
     // Then
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
-    await expect(page.getByText(/You are offline/)).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Offline details' }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Restore milk' }),
     ).toBeVisible();
@@ -110,11 +123,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     ).toBeVisible();
     await expect(review.getByText('Crossed off')).toBeVisible();
     await expect(review.getByText('Your value: Yes')).toBeVisible();
-    await expect(
-      page.getByText(
-        '1 change needs your review. Open its list to resolve it.',
-      ),
-    ).toBeVisible();
+    await expect(page.getByText('1 change needs review')).toBeVisible();
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(
@@ -169,7 +178,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
 
     // Then
     await expect(review).toHaveCount(0);
-    await expect(page.getByText(/needs? your review/)).toHaveCount(0);
+    await expect(page.getByText(/needs? review/)).toHaveCount(0);
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Cross off milk' }),

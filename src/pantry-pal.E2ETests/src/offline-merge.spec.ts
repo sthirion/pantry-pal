@@ -9,7 +9,6 @@ import {
   expect,
   joinList,
   jo,
-  OFFLINE_NOTICE,
   openList,
   openSignedInPage,
   renameItem,
@@ -63,7 +62,9 @@ async function offlineRenameAgainstOnlineRename(
   ]);
   await expect(crossOffButton(page, original)).toBeVisible();
   await page.context().setOffline(true);
-  await expect(page.getByText(OFFLINE_NOTICE)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Offline details' }),
+  ).toBeVisible();
 
   await renameItem(page, original, samName);
   if (crossOffToo) await crossOff(page, samName);
@@ -92,7 +93,9 @@ async function offlineEditWithFutureBase(page: Page, testInfo: TestInfo) {
   await seedItems(page, [{ name: original }]);
   await expect(crossOffButton(page, original)).toBeVisible();
   await page.context().setOffline(true);
-  await expect(page.getByText(OFFLINE_NOTICE)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Offline details' }),
+  ).toBeVisible();
 
   await renameItem(page, original, attempted);
   await expect(page.getByText('1 change waiting to sync')).toBeVisible();

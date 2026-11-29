@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { useOutletContext, useParams } from 'react-router';
 import type { ListItem } from '@pantry-pal/shared';
 import { AddItemForm } from '../components/AddItemForm';
 import { ClearCrossedOff } from '../components/ClearCrossedOff';
 import { ItemRecovery } from '../components/ItemRecovery';
 import { ItemRow } from '../components/ItemRow';
+import { ListTitleBar } from '../components/ListTitleBar';
+import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
 import { useItemRecovery } from '../hooks/useItemRecovery';
 import { useListItems } from '../hooks/useListItems';
@@ -16,6 +18,7 @@ import { splitItems } from '../services/itemsView';
 export function ItemsPage() {
   const { t } = useTranslation();
   const { listId = '' } = useParams();
+  const shell = useOutletContext<ShellContext | null>();
   const { loaded, error, list, items } = useListItems(listId);
   const actions = useItemActions(listId);
   const recovery = useItemRecovery(listId);
@@ -52,10 +55,12 @@ export function ItemsPage() {
   );
 
   return (
-    <main className="app-main">
-      <p>
-        <Link to="/lists">{t('items.back')}</Link>
-      </p>
+    <main className="app-main app-main--items">
+      <ListTitleBar
+        name={loaded && !error ? list?.name : undefined}
+        headingRef={headingRef}
+      />
+      {shell?.alerts}
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}
@@ -71,9 +76,6 @@ export function ItemsPage() {
       )}
       {loaded && !error && list !== null && (
         <>
-          <h1 ref={headingRef} tabIndex={-1}>
-            {list.name}
-          </h1>
           <ItemRecovery
             conflicts={recovery.conflicts}
             blocked={recovery.blocked}

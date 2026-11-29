@@ -44,6 +44,10 @@ export const en = {
   },
   items: {
     back: 'Back to lists',
+    replayName: 'Replay full list name: {{name}}',
+    showName: 'Show full list name: {{name}}',
+    fullName: 'Full list name',
+    close: 'Close',
     loadError: 'Could not load this list. Please reload the page.',
     notFound: 'This list no longer exists.',
     empty: 'No items yet. Add your first item above.',
@@ -131,8 +135,12 @@ export const en = {
   },
   sync: {
     offline: 'You are offline. Changes are saved on this device.',
+    offlineDetails: 'Offline details',
+    close: 'Close',
     pending_one: '{{count}} change waiting to sync',
     pending_other: '{{count}} changes waiting to sync',
+    reviewSummary_one: '{{count}} change needs review',
+    reviewSummary_other: '{{count}} changes need review',
     needsReview_one:
       '{{count}} change needs your review. Open its list to resolve it.',
     needsReview_other:
