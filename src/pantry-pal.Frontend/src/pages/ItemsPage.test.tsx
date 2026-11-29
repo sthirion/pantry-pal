@@ -66,6 +66,9 @@ describe('ItemsPage', () => {
     );
     expect(screen.queryByText('Back to lists')).not.toBeInTheDocument();
     expect(
+      within(screen.getByRole('link', { name: 'Back to lists' })).getByText('←'),
+    ).toHaveAttribute('aria-hidden', 'true');
+    expect(
       screen.getByRole('heading', { name: 'Market' }),
     ).not.toContainElement(screen.getByRole('link', { name: 'Back to lists' }));
   });

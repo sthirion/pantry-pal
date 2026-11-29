@@ -43,6 +43,8 @@ describe('ListsPage', () => {
     renderPage();
 
     expect(await screen.findByText(/No lists yet/)).toBeVisible();
+    expect(screen.getByText('New list name')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create list' })).toBeVisible();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
