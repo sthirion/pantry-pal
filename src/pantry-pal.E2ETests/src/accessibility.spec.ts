@@ -98,7 +98,10 @@ test.describe('Accessibility @TEST', () => {
     await context.setOffline(true);
 
     // When
-    await expect(page.getByText(/You are offline/)).toBeVisible();
+    await page.getByRole('button', { name: 'Offline details' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Offline details' }),
+    ).toBeVisible();
 
     // Then
     await expect(review).toBeVisible();

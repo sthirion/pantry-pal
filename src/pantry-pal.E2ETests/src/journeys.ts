@@ -357,9 +357,6 @@ export async function tabTo(page: Page, target: Locator): Promise<void> {
   throw new Error(`Tab did not reach the control within ${MAX_TABS} presses`);
 }
 
-export const OFFLINE_NOTICE =
-  'You are offline. Changes are saved on this device.';
-
 export const waitingToSync = (page: Page): Locator =>
   page.getByText(/waiting to sync/);
 
