@@ -12,7 +12,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await context.setOffline(true);
 
     // When
-    const addItemInput = page.getByLabel('Add an item');
+    const addItemInput = page.getByRole('combobox', { name: 'Add an item' });
     await addItemInput.fill('apples');
     await page.getByRole('button', { name: 'Add item' }).click();
     // The form clears the draft once the add settles; typing earlier is overwritten.

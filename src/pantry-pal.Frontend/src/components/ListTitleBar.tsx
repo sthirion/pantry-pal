@@ -100,8 +100,13 @@ export function ListTitleBar({ name, headingRef }: Props) {
       onBlur={popup.onBlur}
       onKeyDown={popup.onKeyDown}
     >
-      <Link to="/lists" tabIndex={0}>
-        {t('items.back')}
+      <Link
+        to="/lists"
+        className="items-title-bar__back"
+        aria-label={t('items.back')}
+        tabIndex={0}
+      >
+        <span aria-hidden="true">←</span>
       </Link>
       {name && (
         <h1

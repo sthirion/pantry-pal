@@ -64,6 +64,15 @@ beforeEach(async () => {
   await clearAllStores();
 });
 
+describe('AddItemForm presentation', () => {
+  it('uses a placeholder and accessible name without a visible label', () => {
+    renderForm();
+    expect(field()).toHaveAttribute('placeholder', 'Add an item');
+    expect(field().closest('form')?.querySelector('label')).toBeNull();
+    expect(screen.queryByText('Add an item')).not.toBeInTheDocument();
+  });
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

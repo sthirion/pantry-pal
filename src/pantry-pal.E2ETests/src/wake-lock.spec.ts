@@ -22,6 +22,9 @@ test.describe('Screen wake lock @TEST', () => {
 
     // Then
     await expect.poll(() => heldWakeLocks(page)).toBe(1);
+    await expect(page.getByText('Back to lists', { exact: true })).toHaveCount(
+      0,
+    );
 
     // When
     await page.getByRole('link', { name: 'Back to lists' }).click();
@@ -75,7 +78,7 @@ test.describe('Screen wake lock @TEST', () => {
 
     // When
     await openMarketList(page);
-    await page.getByLabel('Add an item').fill('apples');
+    await page.getByRole('combobox', { name: 'Add an item' }).fill('apples');
     await page.getByRole('button', { name: 'Add item' }).click();
 
     // Then
