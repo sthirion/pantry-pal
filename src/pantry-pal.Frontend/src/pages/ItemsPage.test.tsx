@@ -72,6 +72,7 @@ describe('ItemsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'no longer exists',
     );
+    expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
     expect(screen.queryByLabelText('Add an item')).not.toBeInTheDocument();
   });
 
@@ -82,6 +83,7 @@ describe('ItemsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not load this list',
     );
+    expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
     spy.mockRestore();
   });
 

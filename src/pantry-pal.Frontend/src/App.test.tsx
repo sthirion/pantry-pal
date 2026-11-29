@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,6 +74,20 @@ afterEach(() => {
 });
 
 describe('routing and session guard', () => {
+  it('shows offline details only while the browser reports offline', async () => {
+    server.signedIn = true;
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    renderApp('/lists');
+    expect(
+      await screen.findByRole('button', { name: 'Offline details' }),
+    ).toBeVisible();
+    online.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event('online')));
+    expect(
+      screen.queryByRole('button', { name: 'Offline details' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('shows a loading state while the session is checked', () => {
     renderApp('/lists');
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
