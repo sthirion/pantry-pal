@@ -75,7 +75,7 @@ export function createApp({
       auth,
       db,
       sync: new SyncService(db),
-      suggestions: new SuggestionService(db),
+      suggestions: new SuggestionService(db, now),
     });
   }
   registerRoutes?.(app, { auth, db });

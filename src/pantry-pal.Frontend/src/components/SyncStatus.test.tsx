@@ -2,13 +2,15 @@ import 'fake-indexeddb/auto';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SyncAlerts, SyncStatus } from './SyncStatus';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { clearAllStores, db } from '../services/db';
 import { saveList } from '../services/mutations';
+import { syncEngine } from '../services/sync-engine';
 import {
   reportDropped,
+  reportSyncFailure,
   requireAuth,
   resetNotices,
 } from '../services/syncNotices';
@@ -97,6 +99,20 @@ describe('SyncStatus', () => {
       'href',
       '/sign-in',
     );
+  });
+
+  it('reports a local sync failure and lets the user retry', async () => {
+    const user = userEvent.setup();
+    const retry = vi.spyOn(syncEngine, 'sync').mockResolvedValue();
+    renderStatus();
+
+    act(() => reportSyncFailure());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Sync could not finish',
+    );
+    await user.click(screen.getByRole('button', { name: 'Try syncing again' }));
+    expect(retry).toHaveBeenCalledOnce();
+    retry.mockRestore();
   });
 
   it('reports a dropped change and lets the user dismiss it', async () => {

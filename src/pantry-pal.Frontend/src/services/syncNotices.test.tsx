@@ -18,6 +18,7 @@ describe('syncNotices', () => {
     expect(result.current).toEqual({
       droppedStatus: null,
       authRequired: false,
+      syncError: false,
     });
   });
 
@@ -38,9 +39,17 @@ describe('syncNotices', () => {
       reportDropped(400);
       requireAuth();
     });
-    expect(result.current).toEqual({ droppedStatus: 400, authRequired: true });
+    expect(result.current).toEqual({
+      droppedStatus: 400,
+      authRequired: true,
+      syncError: false,
+    });
 
     act(() => clearAuthRequired());
-    expect(result.current).toEqual({ droppedStatus: 400, authRequired: false });
+    expect(result.current).toEqual({
+      droppedStatus: 400,
+      authRequired: false,
+      syncError: false,
+    });
   });
 });

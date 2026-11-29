@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useSession } from './useSession';
 import { syncEngine } from '../services/sync-engine';
+import { reportSyncFailure } from '../services/syncNotices';
 
 /** Runs the sync engine while a user is signed in: resumes the queue, then listens for triggers. */
 export function useSyncEngine(): void {
@@ -12,7 +13,7 @@ export function useSyncEngine(): void {
   useEffect(() => {
     if (!userId || !householdId) return;
     syncEngine.start();
-    void syncEngine.resume({ userId, householdId });
+    void syncEngine.resume({ userId, householdId }).catch(reportSyncFailure);
     return () => syncEngine.stop();
   }, [userId, householdId]);
 }

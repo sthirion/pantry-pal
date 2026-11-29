@@ -4,6 +4,7 @@ import {
   deleteItemsBodySchema,
   itemChangesSchema,
   itemMutationBodySchema,
+  preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
   sinceQuerySchema,
@@ -13,6 +14,8 @@ import {
 const changedAt = '2026-11-09T18:00:00.000Z';
 const uuid = '0192f0c3-7b1e-7000-8000-000000000001';
 const uuids = (n: number) => Array.from({ length: n }, () => uuid);
+const preserveId = (n: number) =>
+  `0192f0c3-7b1e-7000-8000-${n.toString(16).padStart(12, '0')}`;
 
 function failingPath(result: {
   success: boolean;
@@ -20,6 +23,59 @@ function failingPath(result: {
 }): string[] {
   return (result.error?.issues ?? []).map((i) => i.path.join('.'));
 }
+
+describe('preserveSuggestionsBodySchema', () => {
+  it('accepts one through 100 names and normalizes display whitespace', () => {
+    const names = Array.from({ length: 100 }, (_, i) => ({
+      id: preserveId(i),
+      name: '  Whole   milk  ',
+    }));
+    expect(
+      preserveSuggestionsBodySchema.parse({ names: names.slice(0, 1) }),
+    ).toEqual({ names: [{ id: names[0]!.id, name: 'Whole milk' }] });
+    expect(preserveSuggestionsBodySchema.safeParse({ names }).success).toBe(
+      true,
+    );
+  });
+
+  it('rejects empty and oversized batches', () => {
+    expect(preserveSuggestionsBodySchema.safeParse({ names: [] }).success).toBe(
+      false,
+    );
+    const names = Array.from({ length: 101 }, (_, i) => ({
+      id: preserveId(i),
+      name: 'Milk',
+    }));
+    expect(preserveSuggestionsBodySchema.safeParse({ names }).success).toBe(
+      false,
+    );
+  });
+
+  it('rejects invalid names, repeated ids and client-supplied scope', () => {
+    const invalid = preserveSuggestionsBodySchema.safeParse({
+      names: [{ id: uuid, name: ' ' }],
+    });
+    expect(failingPath(invalid)).toContain('names.0.name');
+    const repeated = preserveSuggestionsBodySchema.safeParse({
+      names: [
+        { id: uuid, name: 'Milk' },
+        { id: uuid.toUpperCase(), name: 'Eggs' },
+      ],
+    });
+    expect(failingPath(repeated)).toContain('names.1.id');
+    expect(
+      preserveSuggestionsBodySchema.safeParse({
+        householdId: 'other',
+        names: [{ id: uuid, name: 'Milk' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      preserveSuggestionsBodySchema.safeParse({
+        names: [{ id: uuid, name: 'Milk', householdId: 'other' }],
+      }).success,
+    ).toBe(false);
+  });
+});
 
 describe('putListBodySchema', () => {
   it('accepts 1 and 100 characters and outputs the displayName form', () => {

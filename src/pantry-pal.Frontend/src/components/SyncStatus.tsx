@@ -1,6 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { useSyncNotices, dismissDropped } from '../services/syncNotices';
+import {
+  useSyncNotices,
+  dismissDropped,
+  reportSyncFailure,
+} from '../services/syncNotices';
+import { syncEngine } from '../services/sync-engine';
 import type { SyncStatus as Status } from '../hooks/useSyncStatus';
 
 export function SyncStatus({ status }: { status: Status }) {
@@ -26,7 +31,7 @@ export function SyncStatus({ status }: { status: Status }) {
 
 export function SyncAlerts() {
   const { t } = useTranslation();
-  const { droppedStatus, authRequired } = useSyncNotices();
+  const { droppedStatus, authRequired, syncError } = useSyncNotices();
 
   return (
     <>
@@ -34,6 +39,18 @@ export function SyncAlerts() {
         <p role="alert" className="error-text">
           {t('sync.authRequired')}{' '}
           <Link to="/sign-in">{t('sync.signInLink')}</Link>
+        </p>
+      )}
+      {syncError && (
+        <p role="alert" className="error-text">
+          {t('sync.failure')}{' '}
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => void syncEngine.sync().catch(reportSyncFailure)}
+          >
+            {t('sync.retry')}
+          </button>
         </p>
       )}
       {droppedStatus !== null && (

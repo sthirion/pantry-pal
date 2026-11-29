@@ -1,12 +1,24 @@
-import { useEffect, useId, useLayoutEffect, useState } from 'react';
-import type { RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { displayName } from '@pantry-pal/shared';
+import type { ShoppingList } from '@pantry-pal/shared';
 import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
+import { LIST_NAME_MAX, validateListName } from '../services/listsView';
+
+interface ListActions {
+  readonly list: ShoppingList;
+  readonly allLists: readonly ShoppingList[];
+  readonly itemCount: number;
+  readonly onRename: (name: string) => Promise<unknown>;
+  readonly onDelete: () => Promise<unknown>;
+}
 
 interface Props {
   name?: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  actions?: ListActions;
 }
 
 function useReducedMotion() {
@@ -27,14 +39,102 @@ function useReducedMotion() {
   return reduced;
 }
 
-export function ListTitleBar({ name, headingRef }: Props) {
+export function ListTitleBar({ name, headingRef, actions }: Props) {
   const { t } = useTranslation();
   const id = useId();
+  const menuId = useId();
+  const inputId = useId();
+  const errorId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const [mode, setMode] = useState<'view' | 'rename' | 'confirm'>('view');
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [overflow, setOverflow] = useState(false);
   const [animating, setAnimating] = useState(false);
   const [replay, setReplay] = useState(0);
   const reducedMotion = useReducedMotion();
   const popup = useDismissiblePopup(true);
+  const menu = useDismissiblePopup();
+
+  useEffect(() => {
+    if (!actions) setMode('view');
+  }, [actions]);
+
+  useEffect(() => {
+    if (mode === 'rename') {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else if (mode === 'confirm') {
+      cancelDeleteRef.current?.focus();
+    }
+  }, [mode]);
+
+  const closeEditor = () => {
+    setError(null);
+    setMode('view');
+    requestAnimationFrame(() => menu.triggerRef.current?.focus());
+  };
+
+  const saveRename = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!actions || busy) return;
+    const problem = validateListName(draft, actions.allLists, actions.list.id);
+    if (problem) {
+      setError(t(`lists.errors.${problem}`, { max: LIST_NAME_MAX }));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await actions.onRename(displayName(draft));
+      closeEditor();
+    } catch {
+      setError(t('lists.errors.saveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!actions || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await actions.onDelete();
+    } catch {
+      setError(t('lists.errors.deleteFailed'));
+      setBusy(false);
+    }
+  };
+
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    menu.onKeyDown(event);
+    if (
+      !menu.open ||
+      !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
+    )
+      return;
+    const buttons = Array.from(
+      menu.panelRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]',
+      ) ?? [],
+    );
+    if (buttons.length === 0) return;
+    event.preventDefault();
+    const current = buttons.findIndex(
+      (button) => button === document.activeElement,
+    );
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? buttons.length - 1
+          : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) %
+            buttons.length;
+    buttons[next]?.focus();
+  };
 
   useLayoutEffect(() => {
     const heading = headingRef.current;
@@ -59,7 +159,7 @@ export function ListTitleBar({ name, headingRef }: Props) {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [headingRef, name, overflow, popup.triggerRef]);
+  }, [headingRef, mode, name, overflow, popup.triggerRef]);
 
   useEffect(() => {
     const heading = headingRef.current;
@@ -88,11 +188,11 @@ export function ListTitleBar({ name, headingRef }: Props) {
       cancelAnimationFrame(frame);
       heading.scrollLeft = 0;
     };
-  }, [headingRef, name, overflow, reducedMotion, replay]);
+  }, [headingRef, mode, name, overflow, reducedMotion, replay]);
 
   useEffect(() => {
-    if (!overflow || !reducedMotion) popup.close(false);
-  }, [overflow, reducedMotion, popup.close]);
+    if (!overflow || !reducedMotion || mode === 'rename') popup.close(false);
+  }, [mode, overflow, reducedMotion, popup.close]);
 
   return (
     <div
@@ -106,9 +206,9 @@ export function ListTitleBar({ name, headingRef }: Props) {
         aria-label={t('items.back')}
         tabIndex={0}
       >
-        <span aria-hidden="true">←</span>
+        <span aria-hidden="true">&lt;</span>
       </Link>
-      {name && (
+      {name && mode !== 'rename' && (
         <h1
           ref={headingRef}
           tabIndex={-1}
@@ -117,7 +217,44 @@ export function ListTitleBar({ name, headingRef }: Props) {
           {name}
         </h1>
       )}
-      {name && overflow && (
+      {name && actions && mode === 'rename' && (
+        <form
+          className="list-row__edit items-title-bar__edit"
+          onSubmit={(event) => void saveRename(event)}
+          noValidate
+        >
+          <label htmlFor={inputId} className="visually-hidden">
+            {t('lists.rename.label', { name })}
+          </label>
+          <input
+            ref={inputRef}
+            id={inputId}
+            value={draft}
+            aria-invalid={error !== null}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          {error && (
+            <p id={errorId} role="alert" className="error-text">
+              {error}
+            </p>
+          )}
+          <div className="list-row__actions">
+            <button type="submit" className="button" disabled={busy}>
+              {t('lists.rename.save')}
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              disabled={busy}
+              onClick={closeEditor}
+            >
+              {t('lists.cancel')}
+            </button>
+          </div>
+        </form>
+      )}
+      {name && mode !== 'rename' && overflow && (
         <button
           ref={popup.triggerRef}
           type="button"
@@ -154,6 +291,107 @@ export function ListTitleBar({ name, headingRef }: Props) {
           >
             {t('items.close')}
           </button>
+        </div>
+      )}
+      {name && actions && mode !== 'rename' && (
+        <div
+          className="items-title-bar__menu"
+          onBlur={menu.onBlur}
+          onKeyDown={onMenuKeyDown}
+        >
+          <button
+            ref={menu.triggerRef}
+            type="button"
+            className="icon-button"
+            aria-label={t('lists.menu.button', { name })}
+            aria-haspopup="menu"
+            aria-expanded={menu.open}
+            disabled={mode === 'confirm'}
+            aria-controls={menu.open ? menuId : undefined}
+            onPointerDown={menu.onTriggerPointerDown}
+            onClick={() => (menu.open ? menu.close(true) : menu.setOpen(true))}
+          >
+            <span aria-hidden="true">⋯</span>
+          </button>
+          {menu.open && (
+            <div
+              id={menuId}
+              ref={menu.panelRef}
+              role="menu"
+              className="popup items-title-bar__menu-panel"
+              onPointerDown={(event) => {
+                // Keep WebKit from blurring and dismissing the menu before click.
+                if (event.button === 0) event.preventDefault();
+              }}
+            >
+              <button
+                ref={menu.closeRef}
+                type="button"
+                role="menuitem"
+                className="button button--secondary"
+                onClick={() => {
+                  menu.close(false);
+                  setError(null);
+                  setDraft(name);
+                  setMode('rename');
+                }}
+              >
+                {t('lists.rename.short')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="button button--secondary"
+                onClick={() => {
+                  menu.close(false);
+                  setError(null);
+                  setMode('confirm');
+                }}
+              >
+                {t('lists.delete.short')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {name && actions && mode === 'confirm' && (
+        <div
+          role="group"
+          aria-label={t('lists.delete.group', { name })}
+          className="popup items-title-bar__dialog"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !busy) {
+              event.preventDefault();
+              event.stopPropagation();
+              closeEditor();
+            }
+          }}
+        >
+          <p>{t('lists.delete.confirm', { name, count: actions.itemCount })}</p>
+          {error && (
+            <p role="alert" className="error-text">
+              {error}
+            </p>
+          )}
+          <div className="list-row__actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void confirmDelete()}
+            >
+              {t('lists.delete.confirmButton')}
+            </button>
+            <button
+              ref={cancelDeleteRef}
+              type="button"
+              className="button button--secondary"
+              disabled={busy}
+              onClick={closeEditor}
+            >
+              {t('lists.cancel')}
+            </button>
+          </div>
         </div>
       )}
     </div>

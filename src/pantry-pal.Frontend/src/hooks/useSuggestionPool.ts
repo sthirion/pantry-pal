@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
+import { nameKey } from '@pantry-pal/shared';
 import type { Suggestion } from '@pantry-pal/shared';
 import { db } from '../services/db';
 import { buildPool, refreshSuggestions } from '../services/suggestions';
@@ -10,11 +11,27 @@ export function useSuggestionPool(): Suggestion[] {
 
   useEffect(() => {
     const subscription = liveQuery(async () => {
-      const [stored, items] = await Promise.all([
+      const [stored, items, household] = await Promise.all([
         db.suggestions.toArray(),
         db.items.toArray(),
+        db.meta.get('householdId'),
       ]);
-      return buildPool(stored, items);
+      const retained =
+        typeof household?.value === 'string'
+          ? await db.preservedNames
+              .where('householdId')
+              .equals(household.value)
+              .toArray()
+          : [];
+      const existing = new Set(stored.map((entry) => nameKey(entry.name)));
+      const localNames = retained
+        .filter((entry) => !existing.has(nameKey(entry.name)))
+        .map((entry) => ({
+          name: entry.name,
+          useCount: 1,
+          lastUsedAt: entry.createdAt,
+        }));
+      return buildPool([...stored, ...localNames], items);
     }).subscribe({ next: setPool, error: () => setPool([]) });
     // Offline or signed out: the cached suggestions stay.
     void refreshSuggestions().catch(() => undefined);

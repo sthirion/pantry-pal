@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
 import type {
   ItemMutationResponse,
   ListItem,
@@ -7,11 +8,23 @@ import type {
   SyncResponse,
 } from '@pantry-pal/shared';
 import { ApiError } from './apiClient';
-import { clearAllStores, db, getMeta, PantryDb, setMeta } from './db';
-import { saveItem, saveList } from './mutations';
+import {
+  clearAllStores,
+  clearUserStores,
+  db,
+  getMeta,
+  PantryDb,
+  setMeta,
+} from './db';
+import { removeItem, removeList, saveItem, saveList } from './mutations';
+import { cancelPreservation } from './preservedNames';
 import { SyncEngine } from './sync-engine';
+import { resetNotices, useSyncNotices } from './syncNotices';
 
-beforeEach(clearAllStores);
+beforeEach(async () => {
+  await clearAllStores();
+  resetNotices();
+});
 
 const list = (id: string, name = id, version = 1): ShoppingList => ({
   id,
@@ -95,6 +108,7 @@ describe('flush', () => {
     const { removeItem, removeList, clearCrossedOff } = await import(
       './mutations'
     );
+    await setMeta('householdId', 'h1');
     const l = await saveList('L');
     const i = await saveItem(l, { name: 'a', crossedOff: true });
     await removeItem(l, i);
@@ -445,6 +459,700 @@ describe('resume after sign-in', () => {
     await engine.resume({ userId: 'u1', householdId: 'h1' });
     vi.unstubAllGlobals();
     expect(persist).toHaveBeenCalled();
+  });
+});
+
+describe('preserving item names', () => {
+  it('sends independent household-bound batches of at most 100 names', async () => {
+    const sent: { id: string; name: string }[][] = [];
+    const { engine, request } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: { id: string; name: string }[] };
+      sent.push(names);
+      return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.preservedNames.bulkAdd(
+      Array.from({ length: 101 }, (_, index) => ({
+        id: `name-${index}`,
+        householdId: 'h1',
+        name: `item-${index}`,
+        source: 'deleted-list' as const,
+        state: 'pending' as const,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      })),
+    );
+    await engine.flush();
+    expect(sent.map((batch) => batch.length)).toEqual([100, 1]);
+    expect(
+      request.mock.calls.filter(
+        ([path]) => path === '/api/suggestions/preserve-batch',
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          expect.any(String),
+          expect.objectContaining({ headers: { 'X-Pantry-Household': 'h1' } }),
+        ],
+      ]),
+    );
+    expect(await db.preservedNames.count()).toBe(0);
+  });
+
+  it('keeps the latest name and one not-added notice when an offline create receives 404', async () => {
+    const { engine, request } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      if (path === '/api/suggestions/preserve-batch') {
+        const { names } = init!.body as {
+          names: { id: string; name: string }[];
+        };
+        return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+      }
+      return new ApiError(404);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, itemId);
+    await engine.flush();
+    expect(await db.preservedNames.toArray()).toMatchObject([
+      {
+        householdId: 'h1',
+        name: 'oat milk',
+        source: 'item-not-added',
+        state: 'saved',
+      },
+    ]);
+    expect(
+      (await db.outbox.toArray()).filter(
+        ({ mutation }) => mutation.kind === 'putItem',
+      ),
+    ).toHaveLength(0);
+    expect(
+      request.mock.calls.filter(
+        ([path]) => path === '/api/suggestions/preserve-batch',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('preserves a rejected create after a remote deletion even if the next pull fails', async () => {
+    let pullFails = false;
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync'))
+        return pullFails ? new ApiError(503) : snapshot();
+      if (path === '/api/suggestions/preserve-batch') {
+        const { names } = init!.body as {
+          names: { id: string; name: string }[];
+        };
+        return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+      }
+      return new ApiError(404);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    await db.lists.update('l', { deletedAt: '2026-01-02T00:00:00.000Z' });
+    pullFails = true;
+
+    await engine.flush();
+
+    expect(await db.preservedNames.toArray()).toMatchObject([
+      {
+        householdId: 'h1',
+        name: 'milk',
+        source: 'item-not-added',
+        state: 'saved',
+      },
+    ]);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.items.get(itemId)).toBeUndefined();
+  });
+
+  it('does not preserve an offline item that was deleted locally before its create failed', async () => {
+    const { engine } = makeEngine((path) =>
+      path.startsWith('/api/sync') ? snapshot() : new ApiError(404),
+    );
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    await removeItem('l', itemId);
+
+    await engine.flush();
+
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('keeps a rejected create queued if there is no household session', async () => {
+    const { engine } = makeEngine((path) =>
+      path.startsWith('/api/sync') ? snapshot() : new ApiError(404),
+    );
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    const queued = await db.outbox.toArray();
+
+    await engine.flush();
+
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await db.outbox.toArray()).toEqual(queued);
+    expect(await db.items.get(itemId)).toMatchObject({ name: 'milk' });
+  });
+
+  it('rejects a deferred create with no original mutation without restoring it', async () => {
+    await db.preservedNames.add({
+      id: 'one',
+      householdId: 'h1',
+      name: 'milk',
+      source: 'unsynced-item',
+      state: 'awaiting-create',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const { engine } = makeEngine(() => snapshot());
+
+    await expect(
+      engine.resume({ userId: 'u1', householdId: 'h1' }),
+    ).rejects.toThrow('missing its original mutation');
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.preservedNames.get('one')).toMatchObject({
+      state: 'awaiting-create',
+    });
+    expect(await getMeta('householdId')).toBeUndefined();
+  });
+
+  it('preserves the latest unsent name after sign-out and a create 404', async () => {
+    await setMeta('householdId', 'h1');
+    await setMeta('userId', 'u1');
+    await db.lists.put(list('l'));
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, itemId);
+    await clearUserStores();
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      if (path === '/api/suggestions/preserve-batch') {
+        const { names } = init!.body as {
+          names: { id: string; name: string }[];
+        };
+        return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+      }
+      return new ApiError(404);
+    });
+
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    expect(await db.preservedNames.toArray()).toMatchObject([
+      {
+        householdId: 'h1',
+        name: 'oat milk',
+        source: 'item-not-added',
+        state: 'saved',
+      },
+    ]);
+  });
+
+  it('retains the original create and reports a persistence failure before retrying', async () => {
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      if (path === '/api/suggestions/preserve-batch') {
+        const { names } = init!.body as {
+          names: { id: string; name: string }[];
+        };
+        return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+      }
+      return new ApiError(404);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    await saveItem('l', { name: 'milk', crossedOff: false });
+    const [original] = await db.outbox.toArray();
+    const notice = renderHook(() => useSyncNotices());
+    const spy = vi
+      .spyOn(db.preservedNames, 'put')
+      .mockRejectedValueOnce(new Error('storage failed'));
+    await expect(engine.flush()).rejects.toThrow('storage failed');
+    expect(await db.outbox.get(original!.seq)).toMatchObject({
+      mutation: original!.mutation,
+    });
+    expect(notice.result.current.syncError).toBe(true);
+    spy.mockRestore();
+    await engine.flush();
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.preservedNames.get(original!.mutation.id)).toMatchObject({
+      name: 'milk',
+      source: 'item-not-added',
+      state: 'saved',
+    });
+    expect(notice.result.current.syncError).toBe(false);
+  });
+
+  it('reports a preservation acknowledgement storage failure and retries safely', async () => {
+    let attempts = 0;
+    const { engine, sleep } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: { id: string; name: string }[] };
+      attempts += 1;
+      return {
+        results: names.map(({ id }) => ({
+          id,
+          status: attempts === 1 ? 'added' : 'existing',
+        })),
+      };
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.preservedNames.add({
+      id: 'name-1',
+      householdId: 'h1',
+      name: 'milk',
+      source: 'deleted-list',
+      state: 'pending',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const notice = renderHook(() => useSyncNotices());
+    const spy = vi
+      .spyOn(db.preservedNames, 'delete')
+      .mockRejectedValueOnce(new Error('storage failed'));
+
+    await expect(engine.flush()).rejects.toThrow('storage failed');
+    expect(await db.preservedNames.get('name-1')).toMatchObject({
+      name: 'milk',
+      state: 'pending',
+    });
+    expect(notice.result.current.syncError).toBe(true);
+    expect(sleep).not.toHaveBeenCalled();
+
+    spy.mockRestore();
+    await engine.flush();
+    expect(attempts).toBe(2);
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(notice.result.current.syncError).toBe(false);
+  });
+
+  it('keeps a create rejected with 403 available for an explicit retry', async () => {
+    let forbidden = true;
+    const { engine, request } = makeEngine((path) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      return forbidden ? new ApiError(403) : undefined;
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    const itemId = await saveItem('l', { name: 'milk', crossedOff: false });
+    const [original] = await db.outbox.toArray();
+    await engine.flush();
+    expect(await db.outbox.get(original!.seq)).toMatchObject({
+      mutation: original!.mutation,
+      blocked: { status: 403 },
+    });
+    expect(await db.preservedNames.count()).toBe(0);
+    forbidden = false;
+    await db.outbox.update(original!.seq, { blocked: undefined });
+    await engine.flush();
+    expect(await db.outbox.count()).toBe(0);
+    expect(
+      request.mock.calls.filter(
+        ([path]) => path === `/api/lists/l/items/${itemId}`,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('still sends captured names and the deletion when an earlier item create receives 404', async () => {
+    const { engine, request } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      if (path === '/api/suggestions/preserve-batch') {
+        const { names } = init!.body as {
+          names: { id: string; name: string }[];
+        };
+        return { results: names.map(({ id }) => ({ id, status: 'added' })) };
+      }
+      if (path.includes('/items/')) return new ApiError(404);
+      return undefined;
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    await saveItem('l', { name: 'milk', crossedOff: false });
+    await removeList('l');
+    await engine.flush();
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+    expect(
+      request.mock.calls.some(([path]) =>
+        String(path).startsWith('/api/lists/l?changedAt='),
+      ),
+    ).toBe(true);
+    expect(
+      request.mock.calls.some(
+        ([path]) => path === '/api/suggestions/preserve-batch',
+      ),
+    ).toBe(true);
+  });
+
+  it('retains a rejected batch for review and retries network errors with the same identities', async () => {
+    let response: 'invalid' | 'retry' | 'success' = 'invalid';
+    const sent: string[][] = [];
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: { id: string; name: string }[] };
+      sent.push(names.map(({ id }) => id));
+      if (response === 'invalid') return new ApiError(400);
+      if (response === 'retry') {
+        response = 'success';
+        return new ApiError(503);
+      }
+      return { results: names.map(({ id }) => ({ id, status: 'existing' })) };
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.preservedNames.add({
+      id: 'name-1',
+      householdId: 'h1',
+      name: 'milk',
+      source: 'deleted-list',
+      state: 'pending',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    await engine.flush();
+    expect(await db.preservedNames.get('name-1')).toMatchObject({
+      state: 'review',
+      errorStatus: 400,
+    });
+    await db.preservedNames.update('name-1', {
+      state: 'pending',
+      errorStatus: undefined,
+    });
+    response = 'retry';
+    await engine.flush();
+    expect(sent).toEqual([['name-1'], ['name-1'], ['name-1']]);
+    expect(await db.preservedNames.count()).toBe(0);
+  });
+
+  it('keeps an in-flight create for its household if sign-out happens before a 401 arrives', async () => {
+    let rejectRequest!: (error: Error) => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    const { engine, onAuthRequired } = makeEngine((path) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      signalStarted();
+      return new Promise((_resolve, reject) => {
+        rejectRequest = reject;
+      });
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.lists.put(list('l'));
+    await saveItem('l', { name: 'milk', crossedOff: false });
+    const flushing = engine.flush();
+    await started;
+    engine.stop();
+    await clearUserStores();
+    rejectRequest(new ApiError(401));
+    await flushing;
+    expect(onAuthRequired).not.toHaveBeenCalled();
+    expect(await db.preservedNames.toArray()).toMatchObject([
+      { householdId: 'h1', name: 'milk', state: 'awaiting-create' },
+    ]);
+  });
+
+  it('does not erase a cancellation when an in-flight batch succeeds', async () => {
+    let resolveRequest!: (value: unknown) => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    const { engine } = makeEngine((path) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      signalStarted();
+      return new Promise((resolve) => {
+        resolveRequest = resolve;
+      });
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await db.preservedNames.add({
+      id: 'name-1',
+      householdId: 'h1',
+      name: 'milk',
+      source: 'deleted-list',
+      state: 'pending',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const flushing = engine.flush();
+    await started;
+    await cancelPreservation('name-1');
+    resolveRequest({ results: [{ id: 'name-1', status: 'added' }] });
+    await flushing;
+    expect(await db.preservedNames.get('name-1')).toMatchObject({
+      name: 'milk',
+      state: 'local-only',
+    });
+  });
+});
+
+describe('preserved name batch resilience', () => {
+  type Names = { id: string; name: string }[];
+  type Call = { household: unknown; names: Names };
+  const householdOf = (init: unknown) =>
+    (init as { headers?: Record<string, string> }).headers?.[
+      'X-Pantry-Household'
+    ];
+  const addName = (
+    id: string,
+    name: string,
+    householdId = 'h1',
+    state: 'pending' | 'awaiting-create' = 'pending',
+  ) =>
+    db.preservedNames.add({
+      id,
+      householdId,
+      name,
+      source: 'deleted-list',
+      state,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+  const accepted = (names: Names) => ({
+    results: names.map(({ id }) => ({ id, status: 'added' })),
+  });
+  const batchOf = (...pairs: [string, string][]): Names =>
+    pairs.map(([id, name]) => ({ id, name }));
+
+  it('pauses a batch on 401, keeps every name pending, and sends it again after sign-in', async () => {
+    let signedIn = false;
+    const sent: Names[] = [];
+    const { engine, onAuthRequired, sleep } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: Names };
+      sent.push(names);
+      return signedIn ? accepted(names) : new ApiError(401);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await addName('name-1', 'milk');
+    await addName('name-2', 'eggs');
+
+    await engine.flush();
+
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(engine.isPaused).toBe(true);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    const records = await db.preservedNames.orderBy('id').toArray();
+    expect(records).toMatchObject([
+      { id: 'name-1', name: 'milk', state: 'pending' },
+      { id: 'name-2', name: 'eggs', state: 'pending' },
+    ]);
+    expect(records.every(({ errorStatus }) => errorStatus === undefined)).toBe(
+      true,
+    );
+
+    await engine.flush();
+    expect(sent).toHaveLength(1);
+
+    signedIn = true;
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+
+    expect(engine.isPaused).toBe(false);
+    expect(sent).toEqual([sent[0], sent[0]]);
+    expect(await db.preservedNames.count()).toBe(0);
+  });
+
+  it('moves a batch rejected with 403 to review and does not resend it', async () => {
+    const sent: Names[] = [];
+    const { engine, sleep, onAuthRequired } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      sent.push((init!.body as { names: Names }).names);
+      return new ApiError(403);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await addName('name-1', 'milk');
+    await addName('name-2', 'eggs');
+
+    await engine.flush();
+    await engine.flush();
+
+    expect(sent).toHaveLength(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(onAuthRequired).not.toHaveBeenCalled();
+    expect(await db.preservedNames.orderBy('id').toArray()).toMatchObject([
+      { id: 'name-1', name: 'milk', state: 'review', errorStatus: 403 },
+      { id: 'name-2', name: 'eggs', state: 'review', errorStatus: 403 },
+    ]);
+  });
+
+  it.each<[string, () => Error]>([
+    ['408', () => new ApiError(408)],
+    ['429', () => new ApiError(429)],
+    ['a network error', () => new TypeError('Failed to fetch')],
+  ])(
+    'keeps a batch pending on %s and retries it with the same ids',
+    async (_label, failure) => {
+      const sent: Names[] = [];
+      let observed: Awaited<ReturnType<typeof db.preservedNames.toArray>> = [];
+      const { engine, sleep } = makeEngine((path, init) => {
+        if (path.startsWith('/api/sync')) return snapshot();
+        const { names } = init!.body as { names: Names };
+        sent.push(names);
+        if (sent.length === 1) return failure();
+        return async () => {
+          observed = await db.preservedNames.orderBy('id').toArray();
+          return accepted(names);
+        };
+      });
+      await engine.resume({ userId: 'u1', householdId: 'h1' });
+      await addName('name-1', 'milk');
+      await addName('name-2', 'eggs');
+
+      await engine.flush();
+
+      const expected = batchOf(['name-1', 'milk'], ['name-2', 'eggs']);
+      expect(sent).toEqual([expected, expected]);
+      expect(sleep).toHaveBeenCalledTimes(1);
+      expect(sleep).toHaveBeenCalledWith(1000);
+      expect(observed).toMatchObject([
+        { id: 'name-1', state: 'pending' },
+        { id: 'name-2', state: 'pending' },
+      ]);
+      expect(
+        observed.every(({ errorStatus }) => errorStatus === undefined),
+      ).toBe(true);
+      expect(await db.preservedNames.count()).toBe(0);
+    },
+  );
+
+  it.each<[string, (names: Names) => unknown]>([
+    ['an empty body', () => undefined],
+    ['a body without results', () => ({})],
+    ['results that are not a list', () => ({ results: 'added' })],
+    ['an empty result list', () => ({ results: [] })],
+    ['a partial result list', ([first]) => accepted([first!])],
+    [
+      'a duplicate id that hides a missing one',
+      ([first]) => accepted([first!, first!]),
+    ],
+    [
+      'an unknown id in place of a sent one',
+      ([first]) => accepted([first!, { id: 'unknown', name: 'x' }]),
+    ],
+    [
+      'an extra unknown id',
+      (names) => accepted([...names, { id: 'unknown', name: 'x' }]),
+    ],
+    [
+      'an unknown status',
+      ([first, second]) => ({
+        results: [
+          { id: first!.id, status: 'added' },
+          { id: second!.id, status: 'rejected' },
+        ],
+      }),
+    ],
+    [
+      'a null result entry',
+      ([first]) => ({ results: [{ id: first!.id, status: 'added' }, null] }),
+    ],
+  ])(
+    'keeps every name pending and retries the same batch after %s',
+    async (_label, malformed) => {
+      const sent: Names[] = [];
+      let observed: Awaited<ReturnType<typeof db.preservedNames.toArray>> = [];
+      const { engine, sleep, onAuthRequired } = makeEngine((path, init) => {
+        if (path.startsWith('/api/sync')) return snapshot();
+        const { names } = init!.body as { names: Names };
+        sent.push(names);
+        if (sent.length === 1) return malformed(names);
+        return async () => {
+          observed = await db.preservedNames.orderBy('id').toArray();
+          return accepted(names);
+        };
+      });
+      await engine.resume({ userId: 'u1', householdId: 'h1' });
+      await addName('name-1', 'milk');
+      await addName('name-2', 'eggs');
+
+      await engine.flush();
+
+      const expected = batchOf(['name-1', 'milk'], ['name-2', 'eggs']);
+      expect(sent).toEqual([expected, expected]);
+      expect(sleep).toHaveBeenCalledTimes(1);
+      expect(onAuthRequired).not.toHaveBeenCalled();
+      expect(observed).toMatchObject([
+        { id: 'name-1', name: 'milk', state: 'pending' },
+        { id: 'name-2', name: 'eggs', state: 'pending' },
+      ]);
+      expect(await db.preservedNames.count()).toBe(0);
+    },
+  );
+
+  it('never sends pending names of another household in a session', async () => {
+    const sent: Call[] = [];
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: Names };
+      sent.push({ household: householdOf(init), names });
+      return accepted(names);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await addName('h1-name', 'milk', 'h1');
+    await addName('h2-name', 'eggs', 'h2');
+    await addName('h2-deferred', 'bread', 'h2', 'awaiting-create');
+
+    await engine.flush();
+    await engine.sync();
+
+    expect(sent).toEqual([
+      { household: 'h1', names: batchOf(['h1-name', 'milk']) },
+    ]);
+    expect(await db.preservedNames.orderBy('id').toArray()).toMatchObject([
+      { id: 'h2-deferred', householdId: 'h2', state: 'awaiting-create' },
+      { id: 'h2-name', householdId: 'h2', name: 'eggs', state: 'pending' },
+    ]);
+  });
+
+  it('sends no names before a household session exists', async () => {
+    const { engine, request } = makeEngine(() => snapshot());
+    await addName('h2-name', 'eggs', 'h2');
+
+    await engine.flush();
+
+    expect(
+      request.mock.calls.some(
+        ([path]) => path === '/api/suggestions/preserve-batch',
+      ),
+    ).toBe(false);
+    expect(await db.preservedNames.get('h2-name')).toMatchObject({
+      state: 'pending',
+    });
+  });
+
+  it('keeps an in-flight batch pending when the household changes and then sends only the new household names', async () => {
+    const calls: Call[] = [];
+    let resolveFirst!: (value: unknown) => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    const { engine } = makeEngine((path, init) => {
+      if (path.startsWith('/api/sync')) return snapshot();
+      const { names } = init!.body as { names: Names };
+      calls.push({ household: householdOf(init), names });
+      if (calls.length === 1) {
+        signalStarted();
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return accepted(names);
+    });
+    await engine.resume({ userId: 'u1', householdId: 'h1' });
+    await addName('h1-name', 'milk', 'h1');
+    await addName('h2-name', 'eggs', 'h2');
+    const flushing = engine.flush();
+    await started;
+
+    await engine.resume({ userId: 'u1', householdId: 'h2' });
+    resolveFirst(accepted(batchOf(['h1-name', 'milk'])));
+    await flushing;
+
+    expect(calls).toEqual([
+      { household: 'h1', names: batchOf(['h1-name', 'milk']) },
+      { household: 'h2', names: batchOf(['h2-name', 'eggs']) },
+    ]);
+    expect(await db.preservedNames.toArray()).toMatchObject([
+      { id: 'h1-name', householdId: 'h1', name: 'milk', state: 'pending' },
+    ]);
   });
 });
 

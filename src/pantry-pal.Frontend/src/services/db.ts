@@ -1,6 +1,10 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ListItem, ShoppingList, Suggestion } from '@pantry-pal/shared';
-import type { ConflictRecord, OutboxEntry } from './outbox.types';
+import type {
+  ConflictRecord,
+  OutboxEntry,
+  QueuedMutation,
+} from './outbox.types';
 
 export type { OutboxEntry } from './outbox.types';
 
@@ -16,6 +20,18 @@ export interface StoredSuggestion extends Suggestion {
   nameKey: string;
 }
 
+export interface PreservedName {
+  id: string;
+  householdId: string;
+  name: string;
+  source: 'deleted-list' | 'item-not-added' | 'unsynced-item';
+  state: 'pending' | 'review' | 'local-only' | 'saved' | 'awaiting-create';
+  createdAt: string;
+  createMutation?: Extract<QueuedMutation, { kind: 'putItem' }>;
+  errorStatus?: number;
+  noticeDismissed?: boolean;
+}
+
 export class PantryDb extends Dexie {
   lists!: EntityTable<ShoppingList, 'id'>;
   items!: EntityTable<ListItem, 'id'>;
@@ -23,6 +39,7 @@ export class PantryDb extends Dexie {
   outbox!: EntityTable<OutboxEntry, 'seq'>;
   meta!: EntityTable<MetaRecord, 'key'>;
   itemConflicts!: EntityTable<ConflictRecord, 'mutationId'>;
+  preservedNames!: EntityTable<PreservedName, 'id'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -37,6 +54,9 @@ export class PantryDb extends Dexie {
       .stores({ itemConflicts: 'mutationId, listId' })
       // Rows stored before 2 lack `itemRevision`; the next pull starts from scratch to fill it in.
       .upgrade((tx) => tx.table('meta').delete('cursor'));
+    this.version(3).stores({
+      preservedNames: 'id, householdId, state, [householdId+state]',
+    });
   }
 }
 
@@ -55,11 +75,80 @@ export async function setMeta(
   await db.meta.put({ key, value });
 }
 
-/** Empties every store, including the outbox (used when a different user signs in). */
+/** Clears user data while keeping household-bound names that still need preservation or review. */
+export async function clearUserStores(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.lists,
+      db.items,
+      db.suggestions,
+      db.outbox,
+      db.meta,
+      db.itemConflicts,
+      db.preservedNames,
+    ],
+    async () => {
+      const entries = await db.outbox.orderBy('seq').toArray();
+      const creates = new Map(
+        entries.flatMap((entry) =>
+          entry.mutation.kind === 'putItem'
+            ? [[entry.mutation.itemId, entry] as const]
+            : [],
+        ),
+      );
+      if (creates.size > 0) {
+        const householdId = (await db.meta.get('householdId'))?.value;
+        if (typeof householdId !== 'string' || householdId.length === 0) {
+          throw new Error(
+            'Cannot retain pending item names without a household session.',
+          );
+        }
+        for (const { mutation } of creates.values()) {
+          if (mutation.kind !== 'putItem') continue;
+          if (!(await db.preservedNames.get(mutation.id))) {
+            const [item, list] = await Promise.all([
+              db.items.get(mutation.itemId),
+              db.lists.get(mutation.listId),
+            ]);
+            if (item?.deletedAt || list?.deletedAt) continue;
+            await db.preservedNames.add({
+              id: mutation.id,
+              householdId,
+              name: mutation.body.name,
+              source: 'unsynced-item',
+              state: 'awaiting-create',
+              createMutation: mutation,
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }
+      }
+      await Promise.all([
+        db.lists.clear(),
+        db.items.clear(),
+        db.suggestions.clear(),
+        db.outbox.clear(),
+        db.meta.clear(),
+        db.itemConflicts.clear(),
+      ]);
+    },
+  );
+}
+
+/** Empties every store, including retained names. */
 export async function clearAllStores(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.lists, db.items, db.suggestions, db.outbox, db.meta, db.itemConflicts],
+    [
+      db.lists,
+      db.items,
+      db.suggestions,
+      db.outbox,
+      db.meta,
+      db.itemConflicts,
+      db.preservedNames,
+    ],
     async () => {
       await Promise.all([
         db.lists.clear(),
@@ -68,6 +157,7 @@ export async function clearAllStores(): Promise<void> {
         db.outbox.clear(),
         db.meta.clear(),
         db.itemConflicts.clear(),
+        db.preservedNames.clear(),
       ]);
     },
   );

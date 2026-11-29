@@ -1,12 +1,14 @@
 import type {
   ItemMutationResponse,
   ListItem,
+  PreserveSuggestionsResponse,
   ShoppingList,
   SyncResponse,
 } from '@pantry-pal/shared';
+import { MAX_PRESERVE_NAMES } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
 import {
-  clearAllStores,
+  clearUserStores,
   db,
   getMeta,
   requestPersistentStorage,
@@ -28,7 +30,13 @@ import type {
   QueuedMutation,
   UpdateItemMutation,
 } from './outbox.types';
-import { clearAuthRequired, reportDropped, requireAuth } from './syncNotices';
+import {
+  clearAuthRequired,
+  clearSyncFailure,
+  reportDropped,
+  reportSyncFailure,
+  requireAuth,
+} from './syncNotices';
 
 interface WriteResponse {
   list?: ShoppingList;
@@ -37,7 +45,13 @@ interface WriteResponse {
   mergedFromId?: string;
 }
 
-type SendOutcome = 'sent' | 'blocked' | FailureAction;
+type SendOutcome =
+  | 'sent'
+  | 'blocked'
+  | 'blocked-create'
+  | 'missing-create'
+  | 'stale'
+  | FailureAction;
 
 interface SendResult {
   outcome: SendOutcome;
@@ -48,7 +62,11 @@ interface SendResult {
 export interface SyncEngineDeps {
   request: <T>(
     path: string,
-    init?: { method?: string; body?: unknown },
+    init?: {
+      method?: string;
+      body?: unknown;
+      headers?: Record<string, string>;
+    },
   ) => Promise<T>;
   sleep: (ms: number) => Promise<void>;
   /** Non-blocking error report (a dropped change, with the HTTP status). */
@@ -139,9 +157,14 @@ async function remapLocalId(
 
 export class SyncEngine {
   private flushing = false;
+  private flushRequested = false;
+  private preserving = false;
+  private preservationRequested = false;
   private pulling = false;
   private pullAgain = false;
   private paused = false;
+  private sessionHouseholdId: string | undefined;
+  private sessionGeneration = 0;
   private started = false;
   private stopRequested = false;
   private cleanups: Array<() => void> = [];
@@ -161,7 +184,7 @@ export class SyncEngine {
     this.started = true;
     this.stopRequested = false;
 
-    const onTrigger = () => void this.sync();
+    const onTrigger = () => void this.sync().catch(reportSyncFailure);
     window.addEventListener('online', onTrigger);
     window.addEventListener('focus', onTrigger);
     this.cleanups.push(
@@ -179,12 +202,14 @@ export class SyncEngine {
       this.cleanups.push(() => source.close());
     }
 
-    void this.sync();
+    void this.sync().catch(reportSyncFailure);
   }
 
   stop(): void {
     this.started = false;
     this.stopRequested = true;
+    this.sessionGeneration += 1;
+    this.sessionHouseholdId = undefined;
     this.cleanups.forEach((cleanup) => cleanup());
     this.cleanups = [];
   }
@@ -208,13 +233,40 @@ export class SyncEngine {
    * has all local data (including the outbox) cleared first.
    */
   async resume(user: { userId: string; householdId: string }): Promise<void> {
+    this.sessionGeneration += 1;
+    this.sessionHouseholdId = undefined;
     const storedUser = await getMeta<string>('userId');
     if (storedUser !== undefined && storedUser !== user.userId) {
-      await clearAllStores();
+      await clearUserStores();
     }
-    await setMeta('userId', user.userId);
-    await setMeta('householdId', user.householdId);
+    await db.transaction(
+      'rw',
+      [db.meta, db.outbox, db.preservedNames],
+      async () => {
+        await setMeta('userId', user.userId);
+        await setMeta('householdId', user.householdId);
+        const deferred = await db.preservedNames
+          .where('[householdId+state]')
+          .equals([user.householdId, 'awaiting-create'])
+          .toArray();
+        const entries = await db.outbox.toArray();
+        for (const record of deferred) {
+          if (!record.createMutation) {
+            throw new Error(
+              'Pending item create is missing its original mutation.',
+            );
+          }
+          if (!entries.some(({ mutation }) => mutation.id === record.id)) {
+            await db.outbox.add({
+              mutation: record.createMutation,
+            } as OutboxEntry);
+          }
+          await db.preservedNames.delete(record.id);
+        }
+      },
+    );
     await requestPersistentStorage();
+    this.sessionHouseholdId = user.householdId;
     this.paused = false;
     clearAuthRequired();
     await this.sync();
@@ -222,16 +274,38 @@ export class SyncEngine {
 
   /** Sends queued changes one at a time, oldest first. Only one flush runs at once. */
   async flush(): Promise<void> {
-    if (this.flushing || this.paused) return;
+    try {
+      await Promise.all([this.flushMutations(), this.flushPreservedNames()]);
+      await this.flushPreservedNames();
+      if (!this.flushing && !this.preserving) clearSyncFailure();
+    } catch (error) {
+      reportSyncFailure();
+      throw error;
+    }
+  }
+
+  private async flushMutations(): Promise<void> {
+    if (this.flushing) {
+      this.flushRequested = true;
+      return;
+    }
+    if (this.paused) return;
     this.flushing = true;
+    this.flushRequested = false;
     let attempt = 0;
     try {
       while (!this.paused) {
         const entry = await nextSendable();
         if (!entry) return;
+        const householdId = this.sessionHouseholdId;
+        const generation = this.sessionGeneration;
         const { outcome, response, rejection } = await this.send(
           entry.mutation,
+          generation,
         );
+        if (this.sessionGeneration !== generation || this.stopRequested) {
+          return;
+        }
         if (outcome === 'sent') {
           attempt = 0;
           if (entry.mutation.kind === 'updateItem') {
@@ -247,6 +321,54 @@ export class SyncEngine {
               response as WriteResponse | undefined,
             );
           }
+        } else if (outcome === 'missing-create') {
+          const mutation = entry.mutation;
+          if (!householdId || mutation.kind !== 'putItem') return;
+          await db.transaction(
+            'rw',
+            [db.lists, db.items, db.outbox, db.preservedNames],
+            async () => {
+              if (this.sessionGeneration !== generation) return;
+              const entries = await db.outbox.orderBy('seq').toArray();
+              const queued = entries.filter(
+                ({ mutation: pending }) =>
+                  pending.kind === 'putItem' &&
+                  pending.listId === mutation.listId &&
+                  pending.itemId === mutation.itemId,
+              );
+              const latest = queued.at(-1)?.mutation;
+              if (!latest || latest.kind !== 'putItem') return;
+              const item = await db.items.get(mutation.itemId);
+              const existing = await db.preservedNames.get(latest.id);
+              const locallyDeleted = entries.some(
+                ({ mutation: pending }) =>
+                  pending.kind === 'deleteList' &&
+                  pending.listId === mutation.listId,
+              );
+              if (
+                !item?.deletedAt &&
+                !locallyDeleted &&
+                (!existing || existing.source === 'unsynced-item')
+              ) {
+                await db.preservedNames.put({
+                  id: latest.id,
+                  householdId,
+                  name: item?.name ?? latest.body.name,
+                  source: 'item-not-added',
+                  state: 'pending',
+                  createdAt: new Date().toISOString(),
+                });
+              }
+              if (item && !item.deletedAt) {
+                await db.items.delete(item.id);
+              }
+              await db.outbox.bulkDelete(queued.map(({ seq }) => seq));
+            },
+          );
+          attempt = 0;
+          if (this.sessionGeneration !== generation) return;
+          await this.flushPreservedNames();
+          await this.pull({ replace: true });
         } else if (outcome === 'retry') {
           await this.deps.sleep(backoffDelayMs(attempt));
           if (this.stopRequested) return;
@@ -254,6 +376,11 @@ export class SyncEngine {
         } else if (outcome === 'blocked' && rejection) {
           attempt = 0;
           await this.blockUpdate(entry, rejection);
+        } else if (outcome === 'blocked-create') {
+          attempt = 0;
+          await db.outbox.update(entry.seq, {
+            blocked: { reason: 'rejected', status: 403 },
+          });
         } else if (outcome === 'drop') {
           attempt = 0;
           await removeEntry(entry.seq);
@@ -264,10 +391,120 @@ export class SyncEngine {
       }
     } finally {
       this.flushing = false;
+      if (this.flushRequested) await this.flushMutations();
     }
   }
 
-  private async send(mutation: QueuedMutation): Promise<SendResult> {
+  private async flushPreservedNames(): Promise<void> {
+    if (this.preserving) {
+      this.preservationRequested = true;
+      return;
+    }
+    if (this.paused || !this.sessionHouseholdId) return;
+    this.preserving = true;
+    this.preservationRequested = false;
+    const householdId = this.sessionHouseholdId;
+    const generation = this.sessionGeneration;
+    let attempt = 0;
+    try {
+      while (!this.paused && this.sessionHouseholdId === householdId) {
+        const batch = await db.preservedNames
+          .where('[householdId+state]')
+          .equals([householdId, 'pending'])
+          .limit(MAX_PRESERVE_NAMES)
+          .toArray();
+        if (batch.length === 0) return;
+        try {
+          const response = await this.deps.request<PreserveSuggestionsResponse>(
+            '/api/suggestions/preserve-batch',
+            {
+              method: 'POST',
+              headers: { 'X-Pantry-Household': householdId },
+              body: { names: batch.map(({ id, name }) => ({ id, name })) },
+            },
+          );
+          if (this.sessionGeneration !== generation) return;
+          const statuses = new Map(
+            response?.results?.map(({ id, status }) => [id, status]),
+          );
+          if (
+            response?.results?.length !== batch.length ||
+            statuses.size !== batch.length ||
+            batch.some(
+              ({ id }) =>
+                statuses.get(id) !== 'added' && statuses.get(id) !== 'existing',
+            )
+          ) {
+            throw new Error('Invalid preservation response.');
+          }
+        } catch (error) {
+          if (this.sessionGeneration !== generation) return;
+          if (error instanceof ApiError && error.status === 401) {
+            this.paused = true;
+            this.deps.onAuthRequired();
+            return;
+          }
+          if (
+            error instanceof ApiError &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            error.status !== 408 &&
+            error.status !== 429
+          ) {
+            await db.transaction('rw', db.preservedNames, async () => {
+              for (const sent of batch) {
+                const current = await db.preservedNames.get(sent.id);
+                if (
+                  current?.state === 'pending' &&
+                  current.name === sent.name
+                ) {
+                  await db.preservedNames.update(sent.id, {
+                    state: 'review',
+                    errorStatus: error.status,
+                  });
+                }
+              }
+            });
+            attempt = 0;
+            continue;
+          }
+          await this.deps.sleep(backoffDelayMs(attempt));
+          if (this.stopRequested) return;
+          attempt += 1;
+          continue;
+        }
+        await db.transaction('rw', db.preservedNames, async () => {
+          if (this.sessionGeneration !== generation) return;
+          for (const sent of batch) {
+            const current = await db.preservedNames.get(sent.id);
+            if (
+              !current ||
+              current.state !== 'pending' ||
+              current.name !== sent.name
+            )
+              continue;
+            if (
+              current.source === 'item-not-added' &&
+              !current.noticeDismissed
+            ) {
+              await db.preservedNames.update(sent.id, { state: 'saved' });
+            } else {
+              await db.preservedNames.delete(sent.id);
+            }
+          }
+        });
+        attempt = 0;
+      }
+    } finally {
+      this.preserving = false;
+      if (this.preservationRequested) await this.flushPreservedNames();
+    }
+  }
+
+  private async send(
+    mutation: QueuedMutation,
+    generation: number,
+  ): Promise<SendResult> {
     const { path, init } = toRequest(mutation);
     try {
       const response = await this.deps.request<
@@ -282,7 +519,16 @@ export class SyncEngine {
       }
       return { outcome: 'sent', response };
     } catch (error) {
+      if (this.sessionGeneration !== generation || this.stopRequested) {
+        return { outcome: 'stale' };
+      }
       if (!(error instanceof ApiError)) return { outcome: 'retry' }; // network error
+      if (mutation.kind === 'putItem' && error.status === 404) {
+        return { outcome: 'missing-create' };
+      }
+      if (mutation.kind === 'putItem' && error.status === 403) {
+        return { outcome: 'blocked-create' };
+      }
       const action = classifyStatus(error.status);
       if (action === 'auth') {
         this.paused = true;

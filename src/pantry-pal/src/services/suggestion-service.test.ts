@@ -30,6 +30,59 @@ describe('SuggestionService.list', () => {
     expect(service.list('h1')).toEqual([]);
   });
 
+  describe('SuggestionService.preserve', () => {
+    it('retries without changing existing names, counts or recency', () => {
+      add('h1', 'milk', 1000, 4, 'Milk');
+      service = new SuggestionService(db, () => 5000);
+      const names = [
+        { id: 'one', name: 'MILK' },
+        { id: 'two', name: 'Eggs' },
+        { id: 'three', name: 'eggs' },
+      ];
+
+      expect(service.preserve('h1', names)).toEqual([
+        { id: 'one', status: 'existing' },
+        { id: 'two', status: 'added' },
+        { id: 'three', status: 'existing' },
+      ]);
+      expect(
+        service.preserve('h1', names).map((result) => result.status),
+      ).toEqual(['existing', 'existing', 'existing']);
+      expect(service.list('h1')).toEqual([
+        { name: 'Eggs', useCount: 1, lastUsedAt: new Date(5000).toISOString() },
+        { name: 'Milk', useCount: 4, lastUsedAt: new Date(1000).toISOString() },
+      ]);
+    });
+
+    it('isolates households and normalizes Unicode names', () => {
+      service = new SuggestionService(db, () => 5000);
+      service.preserve('h1', [{ id: 'one', name: 'Café' }]);
+
+      expect(
+        service.preserve('h1', [{ id: 'two', name: 'Cafe\u0301' }])[0]?.status,
+      ).toBe('existing');
+      expect(
+        service.preserve('h2', [{ id: 'three', name: 'Café' }])[0]?.status,
+      ).toBe('added');
+      expect(service.list('h1')).toHaveLength(1);
+      expect(service.list('h2')).toHaveLength(1);
+    });
+
+    it('rolls back the entire batch if a later insert fails', () => {
+      db.$client.exec(
+        "CREATE TRIGGER reject_preservation BEFORE INSERT ON item_suggestion WHEN NEW.name_key = 'reject' BEGIN SELECT RAISE(ABORT, 'rejected'); END",
+      );
+
+      expect(() =>
+        service.preserve('h1', [
+          { id: 'one', name: 'keep' },
+          { id: 'two', name: 'reject' },
+        ]),
+      ).toThrow();
+      expect(service.list('h1')).toEqual([]);
+    });
+  });
+
   it('returns display name, use count and ISO last-used time, most recent first', () => {
     add('h1', 'milk', 1000, 2, 'Milk');
     add('h1', 'eggs', 3000, 12, 'Eggs');

@@ -365,6 +365,25 @@ body::before {
   left: 0;
 }
 
+.items-title-bar__edit {
+  min-width: 0;
+}
+
+.items-title-bar__menu {
+  position: relative;
+  flex: none;
+}
+
+.items-title-bar__menu-panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: flex;
+  min-width: 10rem;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .items-title-bar__back {
   flex: 0 0 44px;
   width: 44px;

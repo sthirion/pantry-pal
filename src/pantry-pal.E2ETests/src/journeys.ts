@@ -169,6 +169,15 @@ export async function openList(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('heading', { name })).toBeVisible();
 }
 
+export async function chooseListAction(
+  page: Page,
+  name: string,
+  action: 'Rename' | 'Delete',
+): Promise<void> {
+  await page.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
 export async function addItem(page: Page, name: string): Promise<void> {
   await page.getByRole('combobox', { name: 'Add an item' }).fill(name);
   await page.getByRole('button', { name: 'Add item' }).click();

@@ -4,6 +4,7 @@ import type {
   deleteItemsBodySchema,
   itemChangesSchema,
   itemMutationBodySchema,
+  preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
 } from './schemas.js';
@@ -13,7 +14,14 @@ export type PutItemBody = z.infer<typeof putItemBodySchema>;
 export type DeleteItemsBody = z.infer<typeof deleteItemsBodySchema>;
 export type ItemChanges = z.infer<typeof itemChangesSchema>;
 export type ItemMutationBody = z.infer<typeof itemMutationBodySchema>;
+export type PreserveSuggestionsBody = z.infer<
+  typeof preserveSuggestionsBodySchema
+>;
 export type ItemField = keyof ItemChanges;
+
+export interface PreserveSuggestionsResponse {
+  results: { id: string; status: 'added' | 'existing' }[];
+}
 
 export interface MeResponse {
   user: { id: string; name: string; email: string };
