@@ -37,8 +37,11 @@ describe('ItemRow controls', () => {
     expect(onToggle).not.toHaveBeenCalled();
     const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
     await user.click(toggle);
+    expect(onToggle).toHaveBeenCalledTimes(1);
     toggle.focus();
-    await user.keyboard('{Enter} ');
+    await user.keyboard('{Enter}');
+    expect(onToggle).toHaveBeenCalledTimes(2);
+    await user.keyboard(' ');
     expect(onToggle).toHaveBeenCalledTimes(3);
   });
 });

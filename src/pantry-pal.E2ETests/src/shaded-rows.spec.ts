@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 
 function colorContrast(
@@ -7,11 +7,16 @@ function colorContrast(
   backgroundColor: string,
 ): number {
   const luminance = (color: string) => {
-    const components = color.match(/[\d.]+/g);
-    if (!components || components.length < 3) {
+    const components = color.match(
+      /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/,
+    );
+    if (
+      !components ||
+      (components[4] !== undefined && Number(components[4]) !== 1)
+    ) {
       throw new Error(`Unexpected color: ${color}`);
     }
-    const [red, green, blue] = components.slice(0, 3).map((value) => {
+    const [red, green, blue] = components.slice(1, 4).map((value) => {
       const channel = Number(value) / 255;
       return channel <= 0.04045
         ? channel / 12.92
@@ -43,6 +48,7 @@ async function clickBlankSpace(
   page: Page,
   primary: Locator,
   secondary: Locator,
+  assertUnchanged: () => Promise<void>,
 ): Promise<void> {
   const left = await primary.boundingBox();
   const right = await secondary.boundingBox();
@@ -65,7 +71,54 @@ async function clickBlankSpace(
     ),
   ).toBe(true);
   await page.mouse.click(x, y);
+  await assertUnchanged();
   await page.touchscreen.tap(x, y);
+  await assertUnchanged();
+}
+
+async function checkItemBlankSpace(
+  page: Page,
+  target: Locator,
+  targetId: string,
+  secondary: Locator,
+  sentinel: Locator,
+  toggledSentinel: Locator,
+  sentinelId: string,
+) {
+  const unexpected: Request[] = [];
+  const recordWrite = (request: Request) => {
+    if (
+      request.method() === 'PUT' &&
+      new URL(request.url()).pathname.endsWith(`/items/${targetId}`)
+    ) {
+      unexpected.push(request);
+    }
+  };
+  page.on('request', recordWrite);
+  try {
+    await clickBlankSpace(page, target, secondary, async () => {
+      const sent = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).pathname.endsWith(`/items/${sentinelId}`),
+      );
+      await sentinel.click();
+      expect((await sent).ok()).toBe(true);
+      await expect(toggledSentinel).toBeVisible();
+      expect(unexpected).toHaveLength(0);
+      await expect(target).toBeVisible();
+      const restored = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).pathname.endsWith(`/items/${sentinelId}`),
+      );
+      await toggledSentinel.click();
+      expect((await restored).ok()).toBe(true);
+      await expect(sentinel).toBeVisible();
+    });
+  } finally {
+    page.off('request', recordWrite);
+  }
 }
 
 test.describe('Shaded list and item rows @TEST', () => {
@@ -106,6 +159,9 @@ test.describe('Shaded list and item rows @TEST', () => {
         page,
         link,
         page.getByRole('button', { name: 'Rename Market' }),
+        async () => {
+          await expect(page).toHaveURL(/\/lists$/);
+        },
       );
       await expect(page).toHaveURL(/\/lists$/);
       await page.getByLabel('New list name').fill('Pantry');
@@ -146,18 +202,24 @@ test.describe('Shaded list and item rows @TEST', () => {
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.height).toBeGreaterThanOrEqual(44);
       }
-      await clickBlankSpace(
+      await checkItemBlankSpace(
         page,
         active,
+        '0192f0c3-0000-7000-8000-000000000001',
         page.getByRole('button', { name: 'Actions for milk' }),
+        crossed,
+        page.getByRole('button', { name: 'Cross off bread' }),
+        '0192f0c3-0000-7000-8000-000000000003',
       );
-      await expect(active).toBeVisible();
-      await clickBlankSpace(
+      await checkItemBlankSpace(
         page,
         crossed,
+        '0192f0c3-0000-7000-8000-000000000003',
         page.getByRole('button', { name: 'Actions for bread' }),
+        active,
+        page.getByRole('button', { name: 'Restore milk' }),
+        '0192f0c3-0000-7000-8000-000000000001',
       );
-      await expect(crossed).toBeVisible();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
       await active.focus();
