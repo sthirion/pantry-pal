@@ -64,11 +64,21 @@ describe('ItemsPage', () => {
       'href',
       '/lists',
     );
+    expect(screen.queryByText('Back to lists')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('link', { name: 'Back to lists' })).getByText(
+        '←',
+      ),
+    ).toHaveAttribute('aria-hidden', 'true');
+    expect(
+      screen.getByRole('heading', { name: 'Market' }),
+    ).not.toContainElement(screen.getByRole('link', { name: 'Back to lists' }));
   });
 
   it('shows a not-found message for a missing or deleted list', async () => {
     renderPage('missing');
 
+    expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'no longer exists',
     );

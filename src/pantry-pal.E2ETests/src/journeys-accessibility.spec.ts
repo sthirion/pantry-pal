@@ -49,6 +49,9 @@ test.describe('Accessibility of the real screens @TEST', () => {
   test('lists screen has no axe violations', async ({ page }) => {
     // Given / When
     await startWithList(page, sam, 'Axe');
+    await expect(page.getByText('Back to lists', { exact: true })).toHaveCount(
+      0,
+    );
     await page.getByRole('link', { name: 'Back to lists' }).click();
     await expect(page.getByRole('heading', { name: 'Lists' })).toBeVisible();
 
