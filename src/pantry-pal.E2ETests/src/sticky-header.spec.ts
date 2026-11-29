@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, MARKET_ID, test } from './fixtures.js';
 
 const longName =
@@ -55,6 +56,7 @@ test.describe('Sticky list header @TEST', () => {
     const replayBox = await replay.boundingBox();
     expect(replayBox?.width).toBeGreaterThanOrEqual(44);
     expect(replayBox?.height).toBeGreaterThanOrEqual(44);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await expect(heading).not.toHaveClass(/items-title-bar__name--animating/, {
       timeout: 5000,
     });
@@ -101,12 +103,66 @@ test.describe('Sticky list header @TEST', () => {
     expect(
       (await last.boundingBox())!.y + (await last.boundingBox())!.height,
     ).toBeLessThan(640);
+    const bottomClearance = await last.evaluate((element) => {
+      const scroller = element.closest('.app-scroll')!;
+      return {
+        gap:
+          scroller.getBoundingClientRect().bottom -
+          element.getBoundingClientRect().bottom,
+        padding: parseFloat(getComputedStyle(scroller).paddingBottom),
+      };
+    });
+    expect(bottomClearance.gap).toBeGreaterThanOrEqual(bottomClearance.padding);
     const first = page.getByRole('button', { name: 'Cross off Item 00' });
     await first.evaluate((element) => element.focus());
     await expect(first).toBeFocused();
     const focusedBox = await first.boundingBox();
     const titleBox = await page.locator('.items-title-bar').boundingBox();
     expect(focusedBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
+  });
+
+  test('keeps the header fixed while the Lists screen scrolls', async ({
+    page,
+    api,
+  }) => {
+    void api;
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.route('**/api/sync**', (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          full: true,
+          lists: Array.from({ length: 30 }, (_, index) => ({
+            id: `list-${index}`,
+            name: `List ${String(index).padStart(2, '0')}`,
+            version: 1,
+            updatedAt,
+            deletedAt: null,
+          })),
+          items: [],
+        },
+      }),
+    );
+    await page.goto('/lists');
+    await expect(page.getByRole('link', { name: /List 29/ })).toBeVisible();
+    const header = page.getByRole('banner');
+    const before = await header.boundingBox();
+    const scroller = page.locator('.app-scroll');
+    const canScroll = await scroller.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    );
+    expect(canScroll).toBe(true);
+    await scroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(page.getByRole('link', { name: /List 29/ })).toBeInViewport();
+    expect((await header.boundingBox())?.y).toBeCloseTo(before!.y);
+    await page.context().setOffline(true);
+    const offline = page.getByRole('button', { name: 'Offline details' });
+    await expect(offline).toBeVisible();
+    const offlineBox = await offline.boundingBox();
+    expect(offlineBox!.width).toBeGreaterThanOrEqual(44);
+    expect(offlineBox!.height).toBeGreaterThanOrEqual(44);
   });
 
   test('keeps the input and active suggestion visible in a short viewport', async ({
@@ -212,6 +268,7 @@ test.describe('Sticky list header @TEST', () => {
     const dialog = page.getByRole('dialog', { name: 'Full list name' });
     await expect(dialog).toContainText(longName);
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     const box = await dialog.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(23);
     expect(box!.x + box!.width).toBeLessThanOrEqual(297);
