@@ -452,6 +452,118 @@ describe('Sync, suggestions and purge API', () => {
     });
   });
 
+  describe('POST /api/suggestions/preserve-batch', () => {
+    const names = [
+      { id: itemId(1), name: '  Whole   Milk  ' },
+      { id: itemId(2), name: 'whole milk' },
+    ];
+
+    function preserve(body: unknown, cookie: string | null = cookieA) {
+      const headers: Record<string, string> = {
+        Origin: ORIGIN,
+        'Content-Type': 'application/json',
+      };
+      if (cookie) headers.Cookie = cookie;
+      return ctx.get('/api/suggestions/preserve-batch', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('saves normalized names only once and keeps them household scoped', async () => {
+      const first = await preserve({ names });
+      expect(first.status).toBe(200);
+      expect(await first.json()).toEqual({
+        results: [
+          { id: itemId(1), status: 'added' },
+          { id: itemId(2), status: 'existing' },
+        ],
+      });
+      const retry = await preserve({ names });
+      expect(await retry.json()).toEqual({
+        results: [
+          { id: itemId(1), status: 'existing' },
+          { id: itemId(2), status: 'existing' },
+        ],
+      });
+      expect(await (await get('/api/suggestions', cookieA)).json()).toEqual({
+        suggestions: [
+          {
+            name: 'Whole Milk',
+            useCount: 1,
+            lastUsedAt: new Date(NOW).toISOString(),
+          },
+        ],
+      });
+      expect(await (await get('/api/suggestions', cookieB)).json()).toEqual({
+        suggestions: [],
+      });
+    });
+
+    it('rejects invalid entries and client-supplied household scope without writing', async () => {
+      const invalid = await preserve({
+        names: [
+          { id: itemId(1), name: 'Valid' },
+          { id: itemId(2), name: '' },
+        ],
+      });
+      expect(invalid.status).toBe(400);
+      const body = (await invalid.json()) as {
+        error: { code: string; details: { path: string }[] };
+      };
+      expect(body.error.code).toBe('validation_failed');
+      expect(body.error.details.map((detail) => detail.path)).toContain(
+        'names.1.name',
+      );
+      expect((await preserve({ names, householdId: h2 })).status).toBe(400);
+      expect(
+        (
+          await ctx.get('/api/suggestions/preserve-batch?householdId=other', {
+            method: 'POST',
+            headers: {
+              Origin: ORIGIN,
+              'Content-Type': 'application/json',
+              Cookie: cookieA,
+            },
+            body: JSON.stringify({ names }),
+          })
+        ).status,
+      ).toBe(400);
+      expect(await (await get('/api/suggestions')).json()).toEqual({
+        suggestions: [],
+      });
+    });
+
+    it('accepts 100 entries and rejects empty and oversized batches', async () => {
+      const batch = Array.from({ length: 101 }, (_, index) => ({
+        id: itemId(index + 1),
+        name: `Item ${index + 1}`,
+      }));
+      expect((await preserve({ names: [] })).status).toBe(400);
+      expect((await preserve({ names: batch })).status).toBe(400);
+      expect((await preserve({ names: batch.slice(0, 100) })).status).toBe(200);
+      const result = (await (await get('/api/suggestions')).json()) as {
+        suggestions: unknown[];
+      };
+      expect(result.suggestions).toHaveLength(100);
+    });
+
+    it('rejects unauthenticated and non-member requests before accessing suggestions', async () => {
+      cookieNoHousehold = await signedInCookie('n@test.com', h1, true);
+      const trace = ctx.h.traceQueries();
+      try {
+        expect((await preserve({ names }, null)).status).toBe(401);
+        expect((await preserve({ names }, cookieNoHousehold)).status).toBe(403);
+        expect(
+          trace.queries.some((query) => query.sql.includes('item_suggestion')),
+        ).toBe(false);
+      } finally {
+        trace.stop();
+      }
+    });
+  });
+
   describe('Daily purge', () => {
     // Old (31 days) and recent (29 days) tombstones for h1, plus an old one for h2.
     beforeEach(() => {
