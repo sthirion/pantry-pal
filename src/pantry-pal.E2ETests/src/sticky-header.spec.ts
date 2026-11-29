@@ -48,11 +48,13 @@ test.describe('Sticky list header @TEST', () => {
     await openLongList(page);
     const header = page.getByRole('banner');
     const heading = page.getByRole('heading', { name: longName });
+    const back = page.getByRole('link', { name: 'Back to lists' });
     const replay = page.getByRole('button', {
       name: `Replay full list name: ${longName}`,
     });
     const beforeHeader = await header.boundingBox();
     const beforeHeading = await heading.boundingBox();
+    const beforeBack = await back.boundingBox();
     const replayBox = await replay.boundingBox();
     expect(replayBox?.width).toBeGreaterThanOrEqual(44);
     expect(replayBox?.height).toBeGreaterThanOrEqual(44);
@@ -100,6 +102,7 @@ test.describe('Sticky list header @TEST', () => {
     await expect(last).toBeInViewport();
     expect((await header.boundingBox())?.y).toBeCloseTo(beforeHeader!.y);
     expect((await heading.boundingBox())?.y).toBeCloseTo(beforeHeading!.y);
+    expect((await back.boundingBox())?.y).toBeCloseTo(beforeBack!.y);
     expect(
       (await last.boundingBox())!.y + (await last.boundingBox())!.height,
     ).toBeLessThan(640);
@@ -119,6 +122,8 @@ test.describe('Sticky list header @TEST', () => {
     const focusedBox = await first.boundingBox();
     const titleBox = await page.locator('.items-title-bar').boundingBox();
     expect(focusedBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
+    await back.click();
+    await expect(page.getByRole('heading', { name: 'Lists' })).toBeVisible();
   });
 
   test('keeps the header fixed while the Lists screen scrolls', async ({
@@ -196,7 +201,13 @@ test.describe('Sticky list header @TEST', () => {
     const activeBox = await active.boundingBox();
     const titleBox = await page.locator('.items-title-bar').boundingBox();
     const optionsBox = await options.boundingBox();
-    expect(inputBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
+    const outlineOutset = await input.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    });
+    expect(inputBox!.y - outlineOutset).toBeGreaterThanOrEqual(
+      titleBox!.y + titleBox!.height,
+    );
     expect(activeBox!.y).toBeGreaterThanOrEqual(optionsBox!.y);
     expect(activeBox!.y + activeBox!.height).toBeLessThanOrEqual(
       optionsBox!.y + optionsBox!.height,

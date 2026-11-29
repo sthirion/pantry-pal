@@ -20,7 +20,11 @@ async function readErrorBody(response: Response): Promise<unknown> {
 /** Sends a same-origin JSON request; throws `ApiError` for any non-2xx response. */
 export async function apiRequest<T>(
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<T> {
   const hasBody = init.body !== undefined;
   const response = await fetch(path, {
@@ -29,6 +33,7 @@ export async function apiRequest<T>(
     headers: {
       Accept: 'application/json',
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
     },
     body: hasBody ? JSON.stringify(init.body) : undefined,
   });

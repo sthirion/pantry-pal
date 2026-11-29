@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ShoppingList } from '@pantry-pal/shared';
 import { ListRow } from './ListRow';
 
@@ -23,13 +23,7 @@ function renderRow(remaining: number) {
     <MemoryRouter initialEntries={['/lists']}>
       <Location />
       <ul>
-        <ListRow
-          list={list}
-          remaining={remaining}
-          allLists={[list]}
-          onRename={vi.fn()}
-          onDelete={vi.fn()}
-        />
+        <ListRow list={list} remaining={remaining} />
       </ul>
     </MemoryRouter>,
   );
@@ -62,9 +56,6 @@ describe('ListRow count', () => {
     renderRow(3);
     await user.click(screen.getByRole('listitem'));
     expect(screen.getByLabelText('Current path')).toHaveTextContent('/lists');
-    await user.click(screen.getByRole('button', { name: 'Rename Market' }));
-    expect(screen.getByLabelText('Current path')).toHaveTextContent('/lists');
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     const link = screen.getByRole('link', { name: 'Market 3 items left' });
     link.focus();
     await user.keyboard('{Enter}');

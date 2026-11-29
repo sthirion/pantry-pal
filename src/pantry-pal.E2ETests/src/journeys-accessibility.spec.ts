@@ -2,12 +2,13 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import {
   addItem,
-  clickRowControl,
+  chooseListAction,
   createList,
   emptyStatePersona,
   expect,
   jo,
   openSignedInPage,
+  openList,
   sam,
   signIn,
   startWithList,
@@ -140,9 +141,10 @@ test.describe('Accessibility of the real screens @TEST', () => {
     const name = uniqueName('Axe');
     await signIn(page, sam);
     await createList(page, name);
+    await openList(page, name);
 
     // When
-    await clickRowControl(page.getByRole('button', { name: `Delete ${name}` }));
+    await chooseListAction(page, name, 'Delete');
     await expect(
       page.getByRole('group', { name: `Confirm deleting ${name}` }),
     ).toBeVisible();
@@ -151,18 +153,59 @@ test.describe('Accessibility of the real screens @TEST', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('list actions menu has no axe violations', async ({ page }) => {
+    const name = await startWithList(page, sam, 'Axe menu');
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
   test('list rename edit state has no axe violations', async ({ page }) => {
     // Given
     const name = uniqueName('Axe');
     await signIn(page, sam);
     await createList(page, name);
+    await openList(page, name);
 
     // When
-    await clickRowControl(page.getByRole('button', { name: `Rename ${name}` }));
+    await chooseListAction(page, name, 'Rename');
     await expect(page.getByLabel(`New name for ${name}`)).toBeFocused();
 
     // Then
     await expectNoAxeViolations(page);
+  });
+
+  test.describe('list actions in dark mode', () => {
+    test.use({ colorScheme: 'dark' });
+
+    test('menu, rename, and confirmation have no axe violations', async ({
+      page,
+    }) => {
+      const name = await startWithList(page, sam, 'Dark menu');
+      expect(
+        await page.evaluate(
+          () => matchMedia('(prefers-color-scheme: dark)').matches,
+        ),
+      ).toBe(true);
+      const trigger = page.getByRole('button', { name: `Actions for ${name}` });
+      await trigger.click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      const input = page.getByLabel(`New name for ${name}`);
+      await expect(input).toBeFocused();
+      await expectNoAxeViolations(page);
+      await input.fill('');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await chooseListAction(page, name, 'Delete');
+      await expect(
+        page.getByRole('group', { name: `Confirm deleting ${name}` }),
+      ).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
   });
 
   test('item rename edit state has no axe violations', async ({ page }) => {

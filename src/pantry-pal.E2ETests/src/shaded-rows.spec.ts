@@ -47,18 +47,18 @@ async function contrast(
 async function clickBlankSpace(
   page: Page,
   primary: Locator,
-  secondary: Locator,
+  secondary: Locator | null,
   assertUnchanged: () => Promise<void>,
 ): Promise<void> {
   const left = await primary.boundingBox();
-  const right = await secondary.boundingBox();
+  const right = secondary ? await secondary.boundingBox() : null;
   const row = await primary.locator('..').boundingBox();
   expect(left).not.toBeNull();
-  expect(right).not.toBeNull();
+  if (secondary) expect(right).not.toBeNull();
   expect(row).not.toBeNull();
   const y = left!.y + left!.height / 2;
-  const sameLine = right!.y <= y && y <= right!.y + right!.height;
-  const edge = sameLine ? right!.x : row!.x + row!.width - 12;
+  const sameLine = right && right.y <= y && y <= right.y + right.height;
+  const edge = sameLine ? right.x : row!.x + row!.width - 12;
   const space = edge - left!.x - left!.width;
   expect(space).toBeGreaterThan(4);
   const x = left!.x + left!.width + space / 2;
@@ -155,14 +155,9 @@ test.describe('Shaded list and item rows @TEST', () => {
       const linkBox = await link.boundingBox();
       expect(linkBox!.width).toBeGreaterThanOrEqual(44);
       expect(linkBox!.height).toBeGreaterThanOrEqual(44);
-      await clickBlankSpace(
-        page,
-        link,
-        page.getByRole('button', { name: 'Rename Market' }),
-        async () => {
-          await expect(page).toHaveURL(/\/lists$/);
-        },
-      );
+      await clickBlankSpace(page, link, null, async () => {
+        await expect(page).toHaveURL(/\/lists$/);
+      });
       await expect(page).toHaveURL(/\/lists$/);
       await page.getByLabel('New list name').fill('Pantry');
       await page.getByRole('button', { name: 'Create list' }).click();

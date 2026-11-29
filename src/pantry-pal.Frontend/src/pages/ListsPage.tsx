@@ -7,7 +7,7 @@ import { CreateListForm } from '../components/CreateListForm';
 import { ListRow } from '../components/ListRow';
 import type { ShellContext } from '../components/AppShell';
 
-/** Home screen: the household's lists with counts, plus create, rename, and delete. */
+/** Home screen: the household's lists with counts and list creation. */
 export function ListsPage() {
   const { t } = useTranslation();
   const shell = useOutletContext<ShellContext | null>();
@@ -45,14 +45,7 @@ export function ListsPage() {
           ) : (
             <ul className="list-rows" aria-label={t('lists.title')}>
               {summaries.map(({ list, remaining }) => (
-                <ListRow
-                  key={list.id}
-                  list={list}
-                  remaining={remaining}
-                  allLists={lists}
-                  onRename={actions.rename}
-                  onDelete={actions.remove}
-                />
+                <ListRow key={list.id} list={list} remaining={remaining} />
               ))}
             </ul>
           )}

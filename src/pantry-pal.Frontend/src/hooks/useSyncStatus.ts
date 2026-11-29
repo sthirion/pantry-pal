@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
-import { db } from '../services/db';
+import { db, getMeta } from '../services/db';
 import { pendingCount as countPending } from '../services/outbox';
 
 export interface SyncStatus {
@@ -11,11 +11,32 @@ export interface SyncStatus {
 }
 
 async function countNeedingReview(): Promise<number> {
-  const [blocked, conflicts] = await Promise.all([
+  const [blocked, conflicts, householdId] = await Promise.all([
     db.outbox.filter((entry) => entry.blocked !== undefined).count(),
     db.itemConflicts.count(),
+    getMeta<string>('householdId'),
   ]);
-  return blocked + conflicts;
+  const retained = householdId
+    ? await db.preservedNames
+        .where('[householdId+state]')
+        .equals([householdId, 'review'])
+        .count()
+    : 0;
+  return blocked + conflicts + retained;
+}
+
+async function countAllPending(): Promise<number> {
+  const [outbox, householdId] = await Promise.all([
+    countPending(),
+    getMeta<string>('householdId'),
+  ]);
+  const retained = householdId
+    ? await db.preservedNames
+        .where('[householdId+state]')
+        .equals([householdId, 'pending'])
+        .count()
+    : 0;
+  return outbox + retained;
 }
 
 /** Online state, the changes still waiting in the outbox, and the ones needing review. */
@@ -36,7 +57,7 @@ export function useSyncStatus(): SyncStatus {
   }, []);
 
   useEffect(() => {
-    const subscription = liveQuery(countPending).subscribe({
+    const subscription = liveQuery(countAllPending).subscribe({
       next: setPendingCount,
     });
     return () => subscription.unsubscribe();

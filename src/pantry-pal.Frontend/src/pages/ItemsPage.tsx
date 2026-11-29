@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOutletContext, useParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams } from 'react-router';
 import type { ListItem } from '@pantry-pal/shared';
 import { AddItemForm } from '../components/AddItemForm';
 import { ClearCrossedOff } from '../components/ClearCrossedOff';
@@ -11,6 +11,8 @@ import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
 import { useItemRecovery } from '../hooks/useItemRecovery';
 import { useListItems } from '../hooks/useListItems';
+import { useListActions } from '../hooks/useListActions';
+import { useLists } from '../hooks/useLists';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
 
@@ -18,9 +20,12 @@ import { splitItems } from '../services/itemsView';
 export function ItemsPage() {
   const { t } = useTranslation();
   const { listId = '' } = useParams();
+  const navigate = useNavigate();
   const shell = useOutletContext<ShellContext | null>();
   const { loaded, error, list, items } = useListItems(listId);
   const actions = useItemActions(listId);
+  const listActions = useListActions();
+  const lists = useLists();
   const recovery = useItemRecovery(listId);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
@@ -59,8 +64,27 @@ export function ItemsPage() {
       <ListTitleBar
         name={loaded && !error ? list?.name : undefined}
         headingRef={headingRef}
+        actions={
+          loaded && !error && list && lists.loaded && !lists.error
+            ? {
+                list,
+                allLists: lists.summaries.map((summary) => summary.list),
+                itemCount: items.length,
+                onRename: (name) => listActions.rename(listId, name),
+                onDelete: async () => {
+                  await listActions.remove(listId);
+                  navigate('/lists', { replace: true });
+                },
+              }
+            : undefined
+        }
       />
       {shell?.alerts}
+      {lists.error && (
+        <p role="alert" className="error-text">
+          {t('lists.loadError')}
+        </p>
+      )}
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}

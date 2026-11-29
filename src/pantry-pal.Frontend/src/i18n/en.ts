@@ -29,7 +29,10 @@ export const en = {
       empty: 'Enter a list name.',
       tooLong: 'A list name can have at most {{max}} characters.',
       duplicate: 'You already have a list with this name.',
+      saveFailed: 'Could not save this list name. Please try again.',
+      deleteFailed: 'Could not delete this list. Please try again.',
     },
+    menu: { button: 'Actions for {{name}}' },
     rename: {
       button: 'Rename {{name}}',
       short: 'Rename',
@@ -40,7 +43,8 @@ export const en = {
       button: 'Delete {{name}}',
       short: 'Delete',
       group: 'Confirm deleting {{name}}',
-      confirm: 'Delete "{{name}}" and all its items?',
+      confirm_one: 'Delete "{{name}}" and its {{count}} item?',
+      confirm_other: 'Delete "{{name}}" and its {{count}} items?',
       confirmButton: 'Delete list',
     },
   },
@@ -132,6 +136,39 @@ export const en = {
     pending: 'Signing out…',
     error: 'Could not sign out. Local data was not cleared. Please try again.',
   },
+  preservation: {
+    heading: 'Names and items needing attention',
+    loadError: 'Could not load names waiting to be saved. Please reload.',
+    actionError: 'Could not update this name. Please try again.',
+    invalidName: 'Enter a name of 1 to 200 characters.',
+    pending: 'Saving "{{name}}" for suggestions.',
+    review:
+      'Could not save "{{name}}" for suggestions (error {{status}}). Review the name and retry.',
+    access:
+      'Could not save "{{name}}" because household access was denied. Restore access or sign in again, then retry.',
+    createAccess:
+      'The change for "{{name}}" is waiting because list access was denied. Restore access or sign in again, then retry.',
+    retryCreate: 'Retry adding item',
+    name: 'Suggestion name',
+    retry: 'Save and retry',
+    cancel: 'Cancel saving name',
+    cancelLabel: 'Cancel saving {{name}}',
+    cancelWarning:
+      'The name stays on this device. A request already in progress may still have succeeded.',
+    confirmCancel: 'Confirm cancellation',
+    keepTrying: 'Keep trying',
+    dismiss: 'Dismiss',
+    notAdded: {
+      pending:
+        '"{{name}}" was not added to the list. Its name is waiting to be saved for suggestions.',
+      review:
+        '"{{name}}" was not added to the list. Its name needs attention before it can be saved.',
+      'local-only':
+        '"{{name}}" was not added to the list. Its name remains on this device.',
+      saved:
+        '"{{name}}" was not added to the list. Its name was saved for suggestions.',
+    },
+  },
   session: {
     error: 'We could not check your sign-in status. Please try again.',
   },
@@ -149,6 +186,8 @@ export const en = {
       '{{count}} changes need your review. Open their lists to resolve them.',
     authRequired: 'Your session has expired. Sign in to keep syncing.',
     signInLink: 'Sign in',
+    failure: 'Sync could not finish. Check local storage and try again.',
+    retry: 'Try syncing again',
     dropped:
       "One of your changes couldn't be saved because the server didn't accept it (error {{status}}). Your lists were refreshed from the server.",
     dismiss: 'Dismiss',

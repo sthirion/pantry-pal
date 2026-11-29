@@ -27,6 +27,30 @@ export const putItemBodySchema = z.object({
   changedAt: changedAtSchema,
 });
 
+export const MAX_PRESERVE_NAMES = 100;
+
+export const preserveSuggestionsBodySchema = z
+  .strictObject({
+    names: z
+      .array(z.strictObject({ id: uuidSchema, name: boundedName(200) }))
+      .min(1)
+      .max(MAX_PRESERVE_NAMES),
+  })
+  .superRefine(({ names }, ctx) => {
+    const ids = new Set<string>();
+    names.forEach(({ id }, index) => {
+      const key = id.toLowerCase();
+      if (ids.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['names', index, 'id'],
+          message: 'Each id must be unique.',
+        });
+      }
+      ids.add(key);
+    });
+  });
+
 /** Changed-field patch of an item mutation: only allowlisted fields, at least one. */
 export const itemChangesSchema = z
   .strictObject({

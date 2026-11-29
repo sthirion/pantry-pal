@@ -1,5 +1,9 @@
 import type { Hono } from 'hono';
-import { sinceQuerySchema } from '@pantry-pal/shared';
+import { HTTPException } from 'hono/http-exception';
+import {
+  preserveSuggestionsBodySchema,
+  sinceQuerySchema,
+} from '@pantry-pal/shared';
 import type { ApiErrorDetail } from '@pantry-pal/shared';
 import type { Auth } from '../auth.js';
 import type { AppDatabase } from '../db/database.js';
@@ -7,9 +11,9 @@ import { ValidationError } from '../errors.js';
 import { requireHousehold, requireSession } from '../middleware.js';
 import type { SuggestionService } from '../services/suggestion-service.js';
 import type { SyncService } from '../services/sync-service.js';
-import { collect, parseWith } from '../validation.js';
+import { collect, parseJsonBody, parseWith } from '../validation.js';
 
-/** Mounts `GET /api/sync` and `GET /api/suggestions`, scoped to the session user's household. */
+/** Mounts sync and suggestion routes scoped to the session user's household. */
 export function registerSyncRoutes(
   app: Hono,
   deps: {
@@ -34,4 +38,20 @@ export function registerSyncRoutes(
   app.get('/api/suggestions', session, household, (c) =>
     c.json({ suggestions: deps.suggestions.list(c.get('householdId')) }),
   );
+
+  app.post('/api/suggestions/preserve-batch', session, household, async (c) => {
+    // The header is a precondition; the authenticated session determines the scope.
+    if (c.req.header('X-Pantry-Household') !== c.get('householdId')) {
+      throw new HTTPException(403);
+    }
+    if (Object.keys(c.req.query()).length > 0) {
+      throw new ValidationError([
+        { path: '', message: 'Query parameters are not supported.' },
+      ]);
+    }
+    const body = await parseJsonBody(c, preserveSuggestionsBodySchema);
+    return c.json({
+      results: deps.suggestions.preserve(c.get('householdId'), body.names),
+    });
+  });
 }
