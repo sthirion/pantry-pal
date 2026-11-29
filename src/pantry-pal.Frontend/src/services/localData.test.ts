@@ -57,6 +57,20 @@ describe('clearLocalData', () => {
     expect(await db.items.count()).toBe(0);
   });
 
+  it('does not clear a pending item when its household is unknown', async () => {
+    const list = await saveList('L');
+    const item = await saveItem(list, { name: 'milk', crossedOff: false });
+    const queued = await db.outbox.toArray();
+
+    await expect(clearLocalData()).rejects.toThrow(
+      'without a household session',
+    );
+
+    expect(await db.items.get(item)).toMatchObject({ name: 'milk' });
+    expect(await db.outbox.toArray()).toEqual(queued);
+    expect(localStorage.getItem('a')).toBe('1');
+  });
+
   it('rejects when a database deletion fails', async () => {
     vi.stubGlobal('indexedDB', {
       databases: () => Promise.resolve([{ name: 'lists' }]),

@@ -51,15 +51,16 @@ export async function removeList(listId: string): Promise<void> {
       if (!list || list.deletedAt !== null) {
         throw new Error('The list is no longer available.');
       }
-      const householdId = (await db.meta.get('householdId'))?.value;
-      if (typeof householdId !== 'string' || householdId.length === 0) {
-        throw new Error('Cannot preserve names without a household session.');
-      }
-      const items = await db.items.where('listId').equals(listId).toArray();
-      await db.preservedNames.bulkAdd(
-        items
-          .filter((item) => item.deletedAt === null)
-          .map((item) => ({
+      const items = (
+        await db.items.where('listId').equals(listId).toArray()
+      ).filter((item) => item.deletedAt === null);
+      if (items.length > 0) {
+        const householdId = (await db.meta.get('householdId'))?.value;
+        if (typeof householdId !== 'string' || householdId.length === 0) {
+          throw new Error('Cannot preserve names without a household session.');
+        }
+        await db.preservedNames.bulkAdd(
+          items.map((item) => ({
             id: uuidv7(),
             householdId,
             name: item.name,
@@ -67,7 +68,8 @@ export async function removeList(listId: string): Promise<void> {
             state: 'pending' as const,
             createdAt: changedAt,
           })),
-      );
+        );
+      }
       await db.lists.update(listId, {
         deletedAt: changedAt,
         updatedAt: changedAt,

@@ -206,7 +206,7 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
         aria-label={t('items.back')}
         tabIndex={0}
       >
-        <span aria-hidden="true">←</span>
+        <span aria-hidden="true">&lt;</span>
       </Link>
       {name && mode !== 'rename' && (
         <h1

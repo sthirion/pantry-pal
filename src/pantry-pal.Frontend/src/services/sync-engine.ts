@@ -329,7 +329,8 @@ export class SyncEngine {
             [db.lists, db.items, db.outbox, db.preservedNames],
             async () => {
               if (this.sessionGeneration !== generation) return;
-              const queued = (await db.outbox.orderBy('seq').toArray()).filter(
+              const entries = await db.outbox.orderBy('seq').toArray();
+              const queued = entries.filter(
                 ({ mutation: pending }) =>
                   pending.kind === 'putItem' &&
                   pending.listId === mutation.listId &&
@@ -337,14 +338,16 @@ export class SyncEngine {
               );
               const latest = queued.at(-1)?.mutation;
               if (!latest || latest.kind !== 'putItem') return;
-              const [item, list] = await Promise.all([
-                db.items.get(mutation.itemId),
-                db.lists.get(mutation.listId),
-              ]);
+              const item = await db.items.get(mutation.itemId);
               const existing = await db.preservedNames.get(latest.id);
+              const locallyDeleted = entries.some(
+                ({ mutation: pending }) =>
+                  pending.kind === 'deleteList' &&
+                  pending.listId === mutation.listId,
+              );
               if (
                 !item?.deletedAt &&
-                !list?.deletedAt &&
+                !locallyDeleted &&
                 (!existing || existing.source === 'unsynced-item')
               ) {
                 await db.preservedNames.put({
@@ -355,6 +358,9 @@ export class SyncEngine {
                   state: 'pending',
                   createdAt: new Date().toISOString(),
                 });
+              }
+              if (item && !item.deletedAt) {
+                await db.items.delete(item.id);
               }
               await db.outbox.bulkDelete(queued.map(({ seq }) => seq));
             },

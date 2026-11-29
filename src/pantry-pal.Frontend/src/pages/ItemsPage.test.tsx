@@ -69,7 +69,7 @@ describe('ItemsPage', () => {
     expect(screen.queryByText('Back to lists')).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('link', { name: 'Back to lists' })).getByText(
-        '←',
+        '<',
       ),
     ).toHaveAttribute('aria-hidden', 'true');
     expect(
@@ -81,11 +81,17 @@ describe('ItemsPage', () => {
     renderPage('missing');
 
     expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^Actions for/ }),
+    ).not.toBeInTheDocument();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'no longer exists',
     );
     expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
     expect(screen.queryByLabelText('Add an item')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Actions for/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows an error when the local store cannot be read', async () => {
@@ -96,6 +102,25 @@ describe('ItemsPage', () => {
       'Could not load this list',
     );
     expect(screen.getByRole('link', { name: 'Back to lists' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^Actions for/ }),
+    ).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it('hides the list menu when the local lists cannot be read', async () => {
+    await seed();
+    const spy = vi
+      .spyOn(db.lists, 'toArray')
+      .mockRejectedValue(new Error('boom'));
+    renderPage();
+
+    expect(
+      await screen.findByText(/Could not load your lists/),
+    ).toHaveAttribute('role', 'alert');
+    expect(
+      screen.queryByRole('button', { name: /^Actions for/ }),
+    ).not.toBeInTheDocument();
     spy.mockRestore();
   });
 

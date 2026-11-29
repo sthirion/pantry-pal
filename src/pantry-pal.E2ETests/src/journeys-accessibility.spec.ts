@@ -175,6 +175,39 @@ test.describe('Accessibility of the real screens @TEST', () => {
     await expectNoAxeViolations(page);
   });
 
+  test.describe('list actions in dark mode', () => {
+    test.use({ colorScheme: 'dark' });
+
+    test('menu, rename, and confirmation have no axe violations', async ({
+      page,
+    }) => {
+      const name = await startWithList(page, sam, 'Dark menu');
+      expect(
+        await page.evaluate(
+          () => matchMedia('(prefers-color-scheme: dark)').matches,
+        ),
+      ).toBe(true);
+      const trigger = page.getByRole('button', { name: `Actions for ${name}` });
+      await trigger.click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      const input = page.getByLabel(`New name for ${name}`);
+      await expect(input).toBeFocused();
+      await expectNoAxeViolations(page);
+      await input.fill('');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await chooseListAction(page, name, 'Delete');
+      await expect(
+        page.getByRole('group', { name: `Confirm deleting ${name}` }),
+      ).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  });
+
   test('item rename edit state has no axe violations', async ({ page }) => {
     // Given
     await startWithList(page, sam, 'Axe');

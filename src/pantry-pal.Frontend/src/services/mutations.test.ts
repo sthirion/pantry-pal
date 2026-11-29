@@ -103,6 +103,36 @@ describe('mutations', () => {
     expect(await queue()).toEqual(before);
   });
 
+  it('deletes a list with no live items without a household session', async () => {
+    const list = await saveList('L');
+    const item = await saveItem(list, { name: 'milk', crossedOff: false });
+    await removeItem(list, item);
+
+    await removeList(list);
+
+    expect((await db.lists.get(list))?.deletedAt).not.toBeNull();
+    expect(await db.preservedNames.count()).toBe(0);
+    expect((await queue()).at(-1)).toMatchObject({
+      kind: 'deleteList',
+      listId: list,
+    });
+  });
+
+  it('keeps the list and queue unchanged when live names lack a household', async () => {
+    const list = await saveList('L');
+    const item = await saveItem(list, { name: 'milk', crossedOff: false });
+    const before = await queue();
+
+    await expect(removeList(list)).rejects.toThrow(
+      'without a household session',
+    );
+
+    expect((await db.lists.get(list))?.deletedAt).toBeNull();
+    expect((await db.items.get(item))?.deletedAt).toBeNull();
+    expect(await db.preservedNames.count()).toBe(0);
+    expect(await queue()).toEqual(before);
+  });
+
   it('rejects a stale list deletion without capturing or queuing anything', async () => {
     await setMeta('householdId', 'h1');
     await expect(removeList('missing')).rejects.toThrow('no longer available');
