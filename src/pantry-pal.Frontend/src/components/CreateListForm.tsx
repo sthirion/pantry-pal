@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
 import type { ShoppingList } from '@pantry-pal/shared';
@@ -8,9 +8,10 @@ import { LIST_NAME_MAX, validateListName } from '../services/listsView';
 interface Props {
   lists: readonly ShoppingList[];
   onCreate: (name: string) => Promise<unknown>;
+  inputRef: RefObject<HTMLInputElement | null>;
 }
 
-export function CreateListForm({ lists, onCreate }: Props) {
+export function CreateListForm({ lists, onCreate, inputRef }: Props) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export function CreateListForm({ lists, onCreate }: Props) {
       <div className="field">
         <label htmlFor={inputId}>{t('lists.create.label')}</label>
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           autoComplete="off"

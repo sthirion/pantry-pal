@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, RefObject } from 'react';
+import * as backIcon from '@fortawesome/free-solid-svg-icons/faChevronLeft';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { displayName } from '@pantry-pal/shared';
@@ -206,7 +207,16 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
         aria-label={t('items.back')}
         tabIndex={0}
       >
-        <span aria-hidden="true">&lt;</span>
+        <svg
+          viewBox={`0 0 ${backIcon.width} ${backIcon.height}`}
+          width="15"
+          height="24"
+          fill="currentColor"
+          data-icon={backIcon.iconName}
+          aria-hidden="true"
+        >
+          <path d={backIcon.svgPathData} />
+        </svg>
       </Link>
       {name && mode !== 'rename' && (
         <h1

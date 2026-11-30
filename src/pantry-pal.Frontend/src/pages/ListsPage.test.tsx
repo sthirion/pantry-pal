@@ -43,9 +43,29 @@ describe('ListsPage', () => {
     renderPage();
 
     expect(await screen.findByText(/No lists yet/)).toBeVisible();
-    expect(screen.getByText('New list name')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Create list' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Add new list' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('New list name')).not.toBeVisible();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('reveals and focuses the form, preserving a draft when collapsed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const add = await screen.findByRole('button', { name: 'Add new list' });
+
+    expect(add).toHaveAttribute('title', 'Add new list');
+    await user.click(add);
+    const input = screen.getByLabelText('New list name');
+    expect(add).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveFocus();
+    await user.type(input, 'Market');
+    await user.click(add);
+    expect(input).not.toBeVisible();
+    await user.click(add);
+    expect(input).toBeVisible();
+    expect(input).toHaveValue('Market');
   });
 
   it('orders lists case-insensitively and counts items not crossed off', async () => {
@@ -103,6 +123,7 @@ describe('ListsPage', () => {
     renderPage();
     await screen.findByText(/No lists yet/);
 
+    await user.click(screen.getByRole('button', { name: 'Add new list' }));
     await user.type(
       screen.getByLabelText('New list name'),
       '  Hardware   Store ',
@@ -134,6 +155,7 @@ describe('ListsPage', () => {
       renderPage();
       await screen.findByRole('link', { name: /Market/ });
 
+      await user.click(screen.getByRole('button', { name: 'Add new list' }));
       await user.type(screen.getByLabelText('New list name'), text);
       await user.click(screen.getByRole('button', { name: 'Create list' }));
 
@@ -152,6 +174,7 @@ describe('ListsPage', () => {
     renderPage();
     await screen.findByText(/No lists yet/);
 
+    await user.click(screen.getByRole('button', { name: 'Add new list' }));
     await user.type(screen.getByLabelText('New list name'), 'a'.repeat(100));
     await user.click(screen.getByRole('button', { name: 'Create list' }));
 

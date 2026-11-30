@@ -119,7 +119,9 @@ test.describe('Accessibility of the real screens @TEST', () => {
       testInfo.project.use,
     );
     await expect(
-      emptyPage.getByText('No lists yet. Create your first list above.'),
+      emptyPage.getByText(
+        'No lists yet. Use Add new list to create your first list.',
+      ),
     ).toBeVisible();
 
     // Then

@@ -10,11 +10,14 @@ test.describe('Sign in and out @TEST', () => {
 
     // Then
     await expect(
-      page.getByText(`Signed in as Sam (${seed.households.a}).`),
+      page.getByRole('button', { name: `Sam (${seed.households.a})` }),
     ).toBeVisible();
 
     // When
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page
+      .getByRole('button', { name: `Sam (${seed.households.a})` })
+      .click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
 
     // Then
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -57,9 +60,9 @@ test.describe('Sign in and out @TEST', () => {
 
       // Then
       await expect(
-        page.getByText(
-          `Signed in as ${persona.name} (${seed.households[persona.household]}).`,
-        ),
+        page.getByRole('button', {
+          name: `${persona.name} (${seed.households[persona.household]})`,
+        }),
       ).toBeVisible();
     });
   }

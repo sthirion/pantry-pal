@@ -131,6 +131,25 @@ test.describe('Shaded list and item rows @TEST', () => {
       await page.setViewportSize({ width: 320, height: 800 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/lists');
+      const addList = page.getByRole('button', { name: 'Add new list' });
+      await expect(addList).toHaveAttribute('title', 'Add new list');
+      await expect(addList).toHaveAttribute('aria-expanded', 'false');
+      const addBox = await addList.boundingBox();
+      const headingBox = await page
+        .getByRole('heading', { name: 'Lists' })
+        .boundingBox();
+      expect(addBox).not.toBeNull();
+      expect(headingBox).not.toBeNull();
+      expect(addBox!.width).toBeGreaterThanOrEqual(44);
+      expect(addBox!.height).toBeGreaterThanOrEqual(44);
+      expect(addBox!.x).toBeGreaterThan(headingBox!.x + headingBox!.width);
+      expect(
+        Math.abs(
+          addBox!.y +
+            addBox!.height / 2 -
+            (headingBox!.y + headingBox!.height / 2),
+        ),
+      ).toBeLessThanOrEqual(1);
       const link = page.getByRole('link', {
         name: 'Market 1 item left',
         exact: true,
@@ -159,6 +178,7 @@ test.describe('Shaded list and item rows @TEST', () => {
         await expect(page).toHaveURL(/\/lists$/);
       });
       await expect(page).toHaveURL(/\/lists$/);
+      await addList.click();
       await page.getByLabel('New list name').fill('Pantry');
       await page.getByRole('button', { name: 'Create list' }).click();
       const otherList = page.getByRole('link', {
@@ -184,6 +204,20 @@ test.describe('Shaded list and item rows @TEST', () => {
       await expect(active).toBeVisible();
       const activeRow = active.locator('..');
       const crossedRow = crossed.locator('..');
+      for (const [control, name] of [
+        [active, 'milk'],
+        [crossed, 'bread'],
+      ] as const) {
+        const label = await control
+          .getByText(name, { exact: true })
+          .boundingBox();
+        const row = await control.locator('..').boundingBox();
+        expect(label).not.toBeNull();
+        expect(row).not.toBeNull();
+        expect(
+          Math.abs(label!.y + label!.height / 2 - (row!.y + row!.height / 2)),
+        ).toBeLessThanOrEqual(1);
+      }
       expect(await contrast(active, activeRow)).toBeGreaterThanOrEqual(4.5);
       expect(
         await contrast(crossed.getByText('bread'), crossedRow),

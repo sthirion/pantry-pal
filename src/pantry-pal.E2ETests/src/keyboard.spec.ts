@@ -52,7 +52,9 @@ test.describe('Keyboard-only journey @TEST', () => {
     await expect(page.getByRole('heading', { name: 'Lists' })).toBeVisible();
 
     // When: create a list (Space on the button)
-    await tabTo(page, page.getByLabel('New list name'));
+    await tabTo(page, page.getByRole('button', { name: 'Add new list' }));
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('New list name')).toBeFocused();
     await page.keyboard.type(name);
     await tabTo(page, page.getByRole('button', { name: 'Create list' }));
     await page.keyboard.press('Space');

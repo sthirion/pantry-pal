@@ -131,3 +131,10 @@ Do not commit database files, backups, `.env` files, or secrets. Production uses
 persistent data and a separate deployment process; see the [operations runbook](docs/runbook.md)
 for deployment, backups, rollback, restore, and administrator procedures. Local
 development commands are not production deployment commands.
+
+## Third-party licenses
+
+The back icon uses [Font Awesome Free](https://fontawesome.com/) by Fonticons,
+Inc., licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The [Font Awesome Free license](src/pantry-pal.Frontend/public/licenses/font-awesome-free.txt)
+is also included in the deployed app under `/licenses/`.

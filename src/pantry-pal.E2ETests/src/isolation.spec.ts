@@ -32,7 +32,7 @@ test.describe('Household data isolation @TEST', () => {
 
     // Then
     await expect(
-      joPage.getByText(`Signed in as Jo (${seed.households.b}).`),
+      joPage.getByRole('button', { name: `Jo (${seed.households.b})` }),
     ).toBeVisible();
     await expect(joPage.getByRole('link', { name })).toHaveCount(0);
     await joPage.reload();
@@ -97,7 +97,9 @@ test.describe('Household data isolation @TEST', () => {
 
     // Then
     await expect(
-      emptyPage.getByText('No lists yet. Create your first list above.'),
+      emptyPage.getByText(
+        'No lists yet. Use Add new list to create your first list.',
+      ),
     ).toBeVisible();
     await emptyPage.context().close();
   });
