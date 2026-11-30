@@ -96,9 +96,11 @@ function isSameMutation(
 
 /**
  * Applies one item mutation inside a write transaction: household authorization first, then idempotency,
- * base-revision checks and a field-level merge in which the server value wins overlapping fields.
- * A favourite change is ordered by its action time (favoriteChangedAt); an explicit unfavourite on an item that
- * is already not a favourite changes nothing visible but is recorded before the request is acknowledged.
+ * base-revision checks and a field-level merge in which the server value wins overlapping name and crossed-off
+ * fields. A favourite change is ordered by its action time (favoriteChangedAt) and never reported as a conflict:
+ * the later intent wins, an exact tie goes to unfavourite, and a superseded intent is acknowledged with the item
+ * unchanged. An explicit unfavourite on an item that is already not a favourite changes nothing visible but is
+ * recorded before the request is acknowledged.
  */
 export function applyItemMutation(
   tx: AppTransaction,

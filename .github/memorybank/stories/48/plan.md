@@ -35,9 +35,9 @@ The authoritative refined supplement in the GitHub issue (preserved in `context.
 - No local E2E run (the parent serialises E2E later). No push, PR or tracker writes.
 - Scope: full-stack (determined from the issue).
 - Requirements Should Fix (logged, not blocking): add short BDD scenarios for AC-1 tombstoned migration rows, AC-3 rejected toggle to review, AC-4 no-favourites list, AC-13 explicit boolean upsert; AC-7 negative needs an observable (non-2xx and no receipt stored); AC-15 name the announcement mechanism; AC-10 state which side detects missing ordering information; AC-11 negative wording 'every item deleted or visible and clearable'.
-- Tooling note: subagents have no file create/edit tool in this environment; files are written via PowerShell with explicit @story authorization.
+- Tooling note: dedicated editing tools (replace_string_in_file / multi_replace_string_in_file) are required for file edits; shell and remote writes are prohibited.
 - Implementation design is documented in `design.md` (storage `list_item.favorite` + `favorite_intent_at` LWW register; `favoriteChangedAt` on the item mutation; missing history = existing 409 BASE_VERSION_EXPIRED; Clear reuses delete-batch in chunks of 500; Dexie v4).
-- OPEN DECISION (blocks the code gate): when two devices share a base revision, favourite true at T arrives first and a favourite false at T (or later) arrives second, the server keeps true and sends the false to review (AC-6) while the reverse arrival order ends false (AC-9). Proposed fix: apply an intent the register says wins (later, or equal and false) even if the field changed since base; keep review only for the lost outcome; add same-base both-orders tests. Awaiting owner confirmation.
+- OWNER DECISION (approved, implemented in the backend): matching changes and changes to independent fields need no review. Opposing favourite intents resolve automatically by timestamp: the later wins, and unfavourite wins exact ties, in either arrival order. Neither the winning nor the losing ordered intent goes to review; missing ordering information still does, and other actual conflicts (differing overlapping name or crossed-off) are preserved. `requirements.md` and `design.md` carry the updated rules. The frontend must treat a superseded favourite as a normal confirmation, not a review item.
 
 ## Implementation Notes
 
@@ -75,11 +75,11 @@ Full text: `requirements.md` in this folder. Keep only this summary here.
 [x] Requirements clear
 [x] Tracker story updated (or confirmed not needed)
 [x] Implementation complete (app code + unit tests)
-[ ] Code reviewed (app code)
+[x] Code reviewed (app code)
 [ ] Draft PR created
-[ ] Integration tests written
-[ ] E2E tests written
-[ ] Code reviewed (test code)
+[x] Integration tests written
+[x] E2E tests written
+[x] Code reviewed (test code)
 [ ] Test cases registered (or skipped)
 [ ] PR ready
 
@@ -89,5 +89,10 @@ Full text: `requirements.md` in this folder. Keep only this summary here.
 | -------------- | ------- | ------ | ------- | -------------------- | ----- |
 | requirements | 1 | 3 | REFINE | @requirements-review | Must Fix: AC-15 focus target, Clear batch-count scenarios, AC-12 negative overstated |
 | requirements | 2 | 4 | APPROVE | @requirements-review | Should Fix items logged in Assumptions |
-| implementation | 1 | 3 | REFINE (open) | @code-review | Must Fix: favourite ordering depends on arrival order when two devices share a base revision (item-rules.ts mergeChanges ~116-132: a register-winning intent becomes a conflict when the field changed since base). Needs owner decision AC-6 vs AC-9; fix proposed, NOT applied |
-| implementation | 1 | 4 | APPROVE | @test-review (unit) | Should Fix: toggle a crossed-off row via the menu (ItemRow/ItemsPage tests); already-deleted row in clear batching test; put/same-name equal-timestamp tie test in both orders; types.test.ts ts-expect-error cases are compile-time only |
+| implementation | 1 | 3 | REFINE | @code-review | Must Fix: favourite ordering depended on arrival order when two devices share a base revision (item-rules.ts mergeChanges: a register-winning intent became a conflict when the field changed since base). Resolved by the owner decision: backend and frontend fixes applied. |
+| implementation | 2 | 3 | REFINE | @code-review | Remaining frontend recovery/sync conflict arm could record a favourite conflict for review. Removed by the frontend implementation. |
+| implementation | 3 | 5 | APPROVE | @code-review | Owner-approved ordering and settlement behavior verified; no must-fix findings. |
+| implementation | 1 | 4 | APPROVE | @test-review (unit) | Initial unit gate. Should Fix items were tracked, and later winning/loss acknowledgment and no-review coverage were added. |
+| implementation | 2 | 5 | APPROVE | @test-review (unit) | Backend and frontend unit coverage approved. |
+| tests | 1 | 5 | APPROVE | @test-review (integration) | Integration coverage for timestamps, ties, arrival order, stale equal values, independent fields, tombstones and deleted 404s. |
+| tests | 1 | 5 | APPROVE | @test-review (E2E) | 90 repeated browser executions passed; tombstone/re-add and keyboard/axe gaps closed. |

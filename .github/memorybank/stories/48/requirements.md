@@ -3,6 +3,7 @@
 ## Source and Scope
 
 - Source of truth: `.github/memorybank/stories/48/context.md` (GitHub issue #48, including the authoritative **Refined requirements (supplement)**) and `plan.md`. Where the supplement and the seven original AC differ, the supplement wins (it only changes the reading of AC1's "top of the list's items": favourites sort first among *active* items; crossed-off items stay in their section).
+- **Owner decision (approved, supersedes any contradicting wording below and in `context.md`)**: matching changes and changes to independent fields need no review. Opposing favourite intents resolve automatically by timestamp: the later intent wins, an exact tie goes to unfavourite, in either arrival order. Neither the winning nor the losing valid ordered intent goes to review. Missing ordering information still goes to review; every other actual conflict (a differing name or crossed-off value that overlaps a newer change) is preserved.
 - Classification: full stack (migration, shared schemas/types, item mutation merge rules, legacy upsert, sync and tombstones, offline store and outbox, item menu, list page).
 - Out of scope: favourite lists (related, same pattern, separate story), reordering (#49), and any owner-only policy.
 - Overlap with #47 (migrations/shared schemas/sync) is a merge-time concern (migration number and drizzle journal renumbering); it is not a requirement.
@@ -11,7 +12,7 @@
 
 - Shared: `itemChangesSchema` in `src/pantry-pal.Shared/src/schemas.ts` is strict and only knows `name` and `crossedOff`; `ItemField = keyof ItemChanges`; `ItemMutationConflict` is expected to be extended with a `favorite` arm so that a differing overlapping `favorite` can use the same conflict rejection (design detail, not an acceptance criterion).
 - Backend: `services/item-rules.ts` (`mergeChanges`, `canonicalChanges`, `changedFields`) and `services/item-mutation.ts` (receipts and `MUTATION_ID_REUSED`, `BASE_VERSION_AHEAD`, `BASE_VERSION_EXPIRED`, 404 for a deleted item, version and journal entry only when a field changed). Routes: `PUT /api/lists/:listId/items/:itemId`, `POST .../delete-batch`, `GET /api/sync`. Legacy upsert in `services/item-service.ts` (`put`, `putExisting`, same-name merge); `deleteBatch` and `toListItem` build tombstones.
-- Today any stale overlap on one field is a conflict even when the values are equal. For `favorite`, an equal-valued stale request must be a no-op instead (AC-6).
+- Today any stale overlap on one field is a conflict even when the values are equal. Under the owner decision an equal-valued request is a no-op for every field (`name`, `crossedOff`, `favorite`; AC-6).
 - Frontend: `services/mutations.ts` (`queueItemUpdate`, `saveItem`, `clearCrossedOff`), `outbox.ts` (blocked entries, `remapPendingIds`), `sync-engine.ts` (a 4xx on an update blocks it for review), `itemRecovery.ts` and `ItemRecovery.tsx` (only know name and crossedOff), `splitItems` (active items ordered by id), `ItemRow` (menu has Rename and Delete only), Dexie v1-v3 (the v2 upgrade resets the sync cursor so rows refill). Only `i18n/en.ts` exists (no other locale).
 - Defect found: `clearCrossedOff` does `.slice(0, 500)` (`mutations.ts:198`), so only the first 500 crossed-off items are cleared. AC-11 requires clearing all of them in batches.
 
@@ -27,7 +28,7 @@
 | Original AC6 (offline saved locally, syncs later) | AC-8 |
 | Original AC7 (screen reader announces favourite) | AC-15 |
 | Supplement 1 (household-wide, defaults, ordering, state preserved, accessible text) | AC-1, AC-3, AC-4, AC-15 |
-| Supplement 2 (independent merge, no-op rules, stale equal request, review for differing) | AC-5, AC-6, AC-7 |
+| Supplement 2 (independent merge, no-op rules, stale equal request, review for differing) | AC-5, AC-6, AC-7 (review for differing `name`/`crossedOff` only; favourite follows the owner decision) |
 | Supplement 3 (offline, same-name copies, timestamps, tie rule, equal-valued intents) | AC-8, AC-9 |
 | Supplement 4 (Alex/Sam ordering example) | AC-9 |
 | Supplement 5 (missing ordering information) | AC-10 |
@@ -54,14 +55,14 @@
 ### REQ-FAV-003: Field-level merge and conflict rules
 - Precondition: Two devices change the same item from the same or different bases.
 - Actor: Two household members (or one member on two devices).
-- Requirement: `favorite` shall merge as a field of its own with rename and cross-off; a stale same-value request is a no-op; a differing overlapping value goes to the existing review.
+- Requirement: `favorite` shall merge as a field of its own with rename and cross-off; a stale request whose value equals the server value is a no-op for every field; a differing overlapping `name` or `crossedOff` goes to the existing review; a differing `favorite` never does, because it is ordered by REQ-FAV-004.
 - Priority: Must
 - Tracker Story: 48
 
 ### REQ-FAV-004: Deterministic cross-device ordering of favourite intents
 - Precondition: Offline or stale devices submit favourite intents with action times.
 - Actor: Household members' devices.
-- Requirement: The system shall resolve concurrent favourite intents by later intent wins, equal timestamps resolve to unfavourite, and shall never treat omitted/default false as an unfavourite intent. If ordering information is unavailable it shall keep the current value and surface the attempted change for review.
+- Requirement: The system shall resolve concurrent favourite intents automatically by action time: the later intent wins, equal timestamps resolve to unfavourite, in either arrival order, and neither the winning nor the losing intent is sent to review (a superseded intent is acknowledged and the item left unchanged). It shall never treat omitted/default false as an unfavourite intent. If ordering information is unavailable it shall keep the current value and surface the attempted change for review.
 - Priority: Must
 - Tracker Story: 48
 
@@ -104,7 +105,7 @@ Given a household member viewing an active or crossed-off item on the list page,
 when they choose the favourite toggle in the item's menu (the menu keeps Rename and Delete),
 then the item's `favorite` becomes the opposite value, a star is shown for a favourite and removed for a non-favourite, the item version advances and a sync event is emitted so every other household member sees the change, and the item's name and crossed-off state are unchanged.
 
-- Negative: Given the toggle request is rejected (for example 403 or 404, or a differing overlapping value per AC-6), when the rejection arrives, then the item is not shown as a confirmed favourite change, the attempted change is presented for review, and nothing is silently dropped.
+- Negative: Given the toggle request is rejected (for example 403, 404 or 409 `BASE_VERSION_EXPIRED`), when the rejection arrives, then the item is not shown as a confirmed favourite change, the attempted change is presented for review, and nothing is silently dropped. A toggle superseded by a later favourite intent is not a rejection: it is acknowledged, the item shows the server state, and nothing goes to review (AC-6, AC-9).
 
 ### AC-4: Ordering of favourites
 
@@ -130,7 +131,7 @@ Given an item whose current `favorite` value was set after the client's base ver
 when a stale request from the same item sets `favorite` to the value the server already holds,
 then the request is accepted without a conflict, the visible version does not change, no journal/event entry is written for the favourite field, and the client treats the change as confirmed.
 
-- Negative: Given a stale request whose `favorite` value differs from the server's current value on a field changed since the client's base, when the request is evaluated, then the existing review path is used (the same review the name and crossed-off fields use), nothing is applied, and the attempted change is presented for review. Existing receipt/idempotency rules (`MUTATION_ID_REUSED`) and `BASE_VERSION_AHEAD` still apply.
+- Negative: Given a stale request whose `name` or `crossedOff` value differs from the server's current value on a field changed since the client's base, when the request is evaluated, then the existing review path is used, that field is not applied, and the attempted change is presented for review. A stale request whose `name` or `crossedOff` value equals the server's value is accepted as a no-op without a conflict (matching change). A stale request whose `favorite` value differs is never a conflict: it follows the ordering rules of AC-9 (a later intent applies even though the field changed since the base; a superseded intent is acknowledged with the item, version and journal unchanged and no review). Existing receipt/idempotency rules (`MUTATION_ID_REUSED`) and `BASE_VERSION_AHEAD` still apply.
 
 ### AC-7: No-op rules and ordering metadata
 
@@ -171,7 +172,7 @@ then the following rules decide the final value regardless of arrival order:
 
 Worked example (as stated in the issue): Alex creates a favourite copy at 10:01. Sam independently creates another copy as favourite at 10:01:30. Alex explicitly unfavourites at 10:02. A second Sam device, last synced before Sam's create and still showing false, performs Add at 10:03 with a `favorite: true` that equals the server's value when it is evaluated, so it is a reachable no-op. Result: the item is not favourite - Alex's 10:02 unfavourite beats Sam's older 10:01:30 create-as-favourite intent; Sam's 10:03 no-op does not become a newer ordering event; the result is the same whichever order the 10:01:30 and 10:02 intents arrive in.
 
-- Negative: Given a true intent and a false intent with exactly equal timestamps, when both are resolved in either arrival order, then the result is false. Given a same-name copy that omits `favorite`, when it merges into a favourite item, then the item stays favourite.
+- Negative: Given a true intent and a false intent with exactly equal timestamps, when both are resolved in either arrival order, then the result is false. Given a same-name copy that omits `favorite`, when it merges into a favourite item, then the item stays favourite. Given two valid ordered intents from one base revision, when both are submitted in either arrival order, then both are acknowledged without a conflict, neither goes to review, and the item ends at the winner's value (later wins; unfavourite wins an exact tie); equal-valued intents end at that value.
 
 ### AC-10: Missing ordering information is never applied or silently discarded
 
@@ -323,10 +324,22 @@ Feature: Favourite items pinned to the top of a list
     And the visible version does not change
 
   Scenario: A stale request with a differing value goes to review
-    Given another device changed favorite to false after this device's base version
-    When this device sends favorite true from the older base
-    Then the change is rejected with the existing conflict handling
+    Given another device changed the name after this device's base version
+    When this device sends a different name from the older base
+    Then the change is reported as a conflict with the existing conflict handling
     And it is presented for review and not applied
+
+  Scenario: A stale request equal to the server name or cross-off state is not a conflict
+    Given another device renamed or crossed off the item after this device's base version
+    When this device sends the value the server already holds
+    Then the request is accepted without a conflict
+    And the visible version does not change
+
+  Scenario: A stale favourite change is ordered by time, not reviewed
+    Given another device changed favorite after this device's base version
+    When this device sends a differing favorite from the older base
+    Then a later action time applies the change and an earlier one is acknowledged without a change
+    And neither outcome is presented for review
 
   Scenario: A reachable no-op favourite adds no ordering metadata
     Given an item that is already a favourite
@@ -362,6 +375,7 @@ Feature: Favourite items pinned to the top of a list
     Given two devices change the same item's favourite value at different action times
     When both reach the server in either order
     Then the value from the later action time is the final value
+    And neither request is presented for review
 
   Scenario: Equal conflicting timestamps resolve to unfavourite
     Given a favourite intent and an unfavourite intent with equal timestamps

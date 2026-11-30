@@ -169,6 +169,14 @@ describe('isItemMutationResponse', () => {
     expect(isItemMutationResponse(stale, sent)).toBe(false);
   });
 
+  it('rejects a fresh outcome where a submitted name or cross-off is neither applied nor conflicted and still differs', () => {
+    const lost = response(
+      { appliedFields: ['crossedOff'] },
+      { name: 'Online name' },
+    );
+    expect(isItemMutationResponse(lost, sent)).toBe(false);
+  });
+
   it('rejects a patch field reported as both applied and conflicting', () => {
     const both = response({
       conflicts: [
@@ -453,40 +461,64 @@ describe('favourite changes', () => {
       expect(isItemMutationResponse(noop, favourite())).toBe(true);
     });
 
-    it('rejects a no-op that leaves a different value without a conflict', () => {
-      const noop = response(
+    it('accepts a losing ordered intent that applied nothing and left the server value', () => {
+      const losing = response(
         { appliedFields: [], itemRevision: 14 },
         { favorite: false, itemRevision: 14 },
       );
-      expect(isItemMutationResponse(noop, favourite())).toBe(false);
+      expect(isItemMutationResponse(losing, favourite())).toBe(true);
     });
 
-    it('accepts a favourite conflict that keeps the server value', () => {
-      const conflicted = response(
+    it('accepts a superseded favourite next to an applied field as a normal outcome', () => {
+      const sent = {
+        ...edit('f1', { name: 'Offline name', favorite: true }),
+        favoriteChangedAt: AT,
+      };
+      const merged = response(
+        { appliedFields: ['name'] },
+        { name: 'Offline name', favorite: false },
+      );
+      expect(isItemMutationResponse(merged, sent)).toBe(true);
+    });
+
+    it.each([
+      ['the server value kept', true, false],
+      ['an attempted value equal to the server value', true, true],
+    ])(
+      'never accepts a favourite conflict, even with %s',
+      (_case, attemptedValue, serverValue) => {
+        const conflicted = response(
+          {
+            appliedFields: [],
+            itemRevision: 14,
+            conflicts: [{ field: 'favorite', attemptedValue, serverValue }],
+          },
+          { favorite: serverValue, itemRevision: 14 },
+        );
+        expect(isItemMutationResponse(conflicted, favourite())).toBe(false);
+      },
+    );
+
+    it('never accepts a favourite conflict next to a real name conflict', () => {
+      const sent = {
+        ...edit('f1', { name: 'Offline name', favorite: true }),
+        favoriteChangedAt: AT,
+      };
+      const mixed = response(
         {
           appliedFields: [],
-          itemRevision: 14,
           conflicts: [
+            {
+              field: 'name',
+              attemptedValue: 'Offline name',
+              serverValue: 'Online name',
+            },
             { field: 'favorite', attemptedValue: true, serverValue: false },
           ],
         },
-        { favorite: false, itemRevision: 14 },
+        { name: 'Online name', favorite: false },
       );
-      expect(isItemMutationResponse(conflicted, favourite())).toBe(true);
-    });
-
-    it('rejects a favourite conflict whose attempted value is not the one sent', () => {
-      const conflicted = response(
-        {
-          appliedFields: [],
-          itemRevision: 14,
-          conflicts: [
-            { field: 'favorite', attemptedValue: false, serverValue: false },
-          ],
-        },
-        { favorite: false, itemRevision: 14 },
-      );
-      expect(isItemMutationResponse(conflicted, favourite())).toBe(false);
+      expect(isItemMutationResponse(mixed, sent)).toBe(false);
     });
 
     it('rejects an applied favourite that was not submitted', () => {
@@ -584,35 +616,40 @@ describe('favourite changes', () => {
         recordedAt: '2026-01-01T00:00:00.000Z',
       });
 
-    it('queues the attempted favourite as a new explicit change with a fresh time', async () => {
+    it('never queues a favourite change from a stored favourite conflict', async () => {
       await db.items.put(row({ favorite: false }));
       await record(true);
 
       await resubmitAttemptedValues('m1');
 
-      expect(await queued()).toMatchObject([
-        {
-          mutation: {
-            kind: 'updateItem',
-            itemId: 'i1',
-            baseItemRevision: 16,
-            changes: { favorite: true },
-            favoriteChangedAt: expect.any(String),
-          },
-        },
-      ]);
-      expect((await db.items.get('i1'))?.favorite).toBe(true);
-      expect(await db.itemConflicts.count()).toBe(0);
+      expect(await queued()).toEqual([]);
+      expect((await db.items.get('i1'))?.favorite).toBe(false);
     });
 
-    it('queues nothing when the item already has the attempted favourite value', async () => {
-      await db.items.put(row({ favorite: true }));
-      await record(true);
+    it('queues only the real conflicts of a record that also holds a favourite conflict', async () => {
+      await db.items.put(row({ favorite: false }));
+      await db.itemConflicts.put({
+        mutationId: 'm1',
+        listId: 'l',
+        itemId: 'i1',
+        conflicts: [
+          {
+            field: 'name',
+            attemptedValue: 'Offline',
+            serverValue: 'Online name',
+          },
+          { field: 'favorite', attemptedValue: true, serverValue: false },
+        ],
+        recordedAt: '2026-01-01T00:00:00.000Z',
+      });
 
       await resubmitAttemptedValues('m1');
 
-      expect(await queued()).toEqual([]);
-      expect(await db.itemConflicts.count()).toBe(0);
+      const [entry] = await queued();
+      expect(entry!.mutation).toMatchObject({ changes: { name: 'Offline' } });
+      expect(entry!.mutation).not.toHaveProperty('favoriteChangedAt');
+      expect(entry!.mutation).not.toHaveProperty('changes.favorite');
+      expect((await db.items.get('i1'))?.favorite).toBe(false);
     });
   });
 });

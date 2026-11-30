@@ -1271,42 +1271,120 @@ describe('ItemService favourite', () => {
       expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
     });
 
-    it('reports a stale differing favourite as a conflict and applies nothing', () => {
+    it('applies a later stale differing favourite without a conflict, advancing the version once', () => {
       accepted(favMutate(1, 1, true, T1001));
 
       const response = accepted(favMutate(2, 1, false, T1003));
 
-      expect(response.appliedFields).toEqual([]);
-      expect(response.conflicts).toEqual([
-        { field: 'favorite', attemptedValue: false, serverValue: true },
-      ]);
+      expect(response).toMatchObject({
+        appliedFields: ['favorite'],
+        conflicts: [],
+        itemRevision: 3,
+        version: START_VERSION + 2,
+      });
+      expect(response.item.favorite).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1003,
+      });
+      expect(journal(ITEM)).toHaveLength(2);
+    });
+
+    it('acknowledges an older stale differing favourite without a conflict, a change or a version', () => {
+      accepted(favMutate(1, 1, true, T1002));
+      const before = { counter: counter(), published: [...published] };
+
+      const response = accepted(favMutate(2, 1, false, T1001));
+
+      expect(response).toMatchObject({
+        appliedFields: [],
+        conflicts: [],
+        itemRevision: 2,
+        version: START_VERSION + 1,
+        replayed: false,
+      });
       expect(response.item.favorite).toBe(true);
       expect(itemRow(ITEM)).toMatchObject({
         favorite: true,
-        favoriteIntentAt: T1001,
+        favoriteIntentAt: T1002,
         itemRevision: 2,
       });
-      expect(counter()).toBe(START_VERSION + 1);
+      expect(counter()).toBe(before.counter);
+      expect(published).toEqual(before.published);
+      expect(journal(ITEM)).toHaveLength(1);
       expect(receipts()[1]).toMatchObject({
         appliedFields: '[]',
-        conflicts:
-          '[{"field":"favorite","attemptedValue":false,"serverValue":true}]',
+        conflicts: '[]',
       });
     });
 
-    it('splits one stale request into an applied rename and a favourite conflict', () => {
-      accepted(favMutate(1, 1, true, T1001));
+    it('replays the acknowledgement of a superseded favourite without a conflict or a version', () => {
+      accepted(favMutate(1, 1, true, T1002));
+      accepted(favMutate(2, 1, false, T1001));
+      const countBefore = counter();
+
+      const replay = accepted(favMutate(2, 1, false, T1001));
+
+      expect(replay).toMatchObject({
+        replayed: true,
+        appliedFields: [],
+        conflicts: [],
+      });
+      expect(counter()).toBe(countBefore);
+    });
+
+    it('applies a stale rename and a later favourite while keeping a conflicting rename reported', () => {
+      accepted(favMutate(1, 1, true, T1001, { name: 'Online name' }));
 
       const response = accepted(
         favMutate(2, 1, false, T1003, { name: 'Pears' }),
       );
 
-      expect(response.appliedFields).toEqual(['name']);
+      expect(response.appliedFields).toEqual(['favorite']);
       expect(response.conflicts).toEqual([
-        { field: 'favorite', attemptedValue: false, serverValue: true },
+        { field: 'name', attemptedValue: 'Pears', serverValue: 'Online name' },
       ]);
+      expect(itemRow(ITEM)).toMatchObject({
+        name: 'Online name',
+        favorite: false,
+      });
+    });
+
+    it('applies a rename and acknowledges a superseded favourite from one stale request', () => {
+      accepted(favMutate(1, 1, true, T1002));
+
+      const response = accepted(
+        favMutate(2, 1, false, T1001, { name: 'Pears' }),
+      );
+
+      expect(response.appliedFields).toEqual(['name']);
+      expect(response.conflicts).toEqual([]);
       expect(itemRow(ITEM)).toMatchObject({ name: 'Pears', favorite: true });
     });
+
+    it.each<[string, ItemMutationBody['changes']]>([
+      ['name', { name: 'Online name' }],
+      ['crossedOff', { crossedOff: true }],
+    ])(
+      'accepts a stale %s change equal to the server value without a conflict, a version or a journal entry',
+      (_field, change) => {
+        accepted(mutate(1, 1, change));
+        const countBefore = counter();
+        published.length = 0;
+
+        const response = accepted(mutate(2, 1, change));
+
+        expect(response).toMatchObject({
+          appliedFields: [],
+          conflicts: [],
+          itemRevision: 2,
+          version: countBefore,
+        });
+        expect(counter()).toBe(countBefore);
+        expect(published).toEqual([]);
+        expect(journal(ITEM)).toHaveLength(1);
+      },
+    );
 
     it('does not advance the ordering metadata for a no-op favourite', () => {
       setFavorite(ITEM, true, T1001);
@@ -1394,14 +1472,17 @@ describe('ItemService favourite', () => {
   });
 
   describe('ordering of intents', () => {
-    it('lets a later explicit unfavourite recorded first beat an older favourite arriving after it', () => {
+    it('lets a later explicit unfavourite recorded first beat an older favourite arriving after it, with no review', () => {
       accepted(favMutate(1, 1, false, T1002));
 
       const response = accepted(favMutate(2, 1, true, T1001_30));
 
-      expect(response.conflicts).toEqual([
-        { field: 'favorite', attemptedValue: true, serverValue: false },
-      ]);
+      expect(response).toMatchObject({
+        appliedFields: [],
+        conflicts: [],
+        version: START_VERSION,
+      });
+      expect(response.item.favorite).toBe(false);
       expect(itemRow(ITEM)).toMatchObject({
         favorite: false,
         favoriteIntentAt: T1002,
@@ -1415,6 +1496,20 @@ describe('ItemService favourite', () => {
       const response = accepted(favMutate(2, 1, true, T1002));
 
       expect(response.appliedFields).toEqual(['favorite']);
+      expect(response.conflicts).toEqual([]);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1002,
+      });
+    });
+
+    it('lets a later favourite applied first win over an older unfavourite arriving after it, with no review', () => {
+      accepted(favMutate(1, 1, true, T1002));
+
+      const response = accepted(favMutate(2, 1, false, T1001));
+
+      expect(response.appliedFields).toEqual([]);
+      expect(response.conflicts).toEqual([]);
       expect(itemRow(ITEM)).toMatchObject({
         favorite: true,
         favoriteIntentAt: T1002,
@@ -1424,19 +1519,21 @@ describe('ItemService favourite', () => {
     it('resolves equal timestamps to unfavourite when the favourite arrives first', () => {
       accepted(favMutate(1, 1, true, T1002));
 
-      const response = accepted(favMutate(2, 2, false, T1002));
+      const response = accepted(favMutate(2, 1, false, T1002));
 
       expect(response.appliedFields).toEqual(['favorite']);
+      expect(response.conflicts).toEqual([]);
       expect(itemRow(ITEM).favorite).toBe(false);
     });
 
-    it('resolves equal timestamps to unfavourite when the unfavourite arrives first', () => {
+    it('resolves equal timestamps to unfavourite when the unfavourite arrives first, with no review', () => {
       accepted(favMutate(1, 1, false, T1002));
 
       const response = accepted(favMutate(2, 1, true, T1002));
 
-      expect(response.conflicts).toHaveLength(1);
+      expect(response).toMatchObject({ appliedFields: [], conflicts: [] });
       expect(itemRow(ITEM).favorite).toBe(false);
+      expect(counter()).toBe(START_VERSION);
     });
 
     it.each([

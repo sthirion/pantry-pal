@@ -70,7 +70,7 @@ export function resolveFavorite(
 export interface MergeDecision {
   /** Fields whose value actually changes; empty when the mutation is a no-op. */
   changed: ItemField[];
-  /** Overlapping fields: the server value wins and the attempted value is reported. */
+  /** Overlapping name or crossed-off fields: the server value wins and the attempted value is reported. */
   conflicts: ItemMutationConflict[];
   /** New favourite register time to store (an applied intent or a recorded explicit no-op unfavourite). */
   favoriteIntentAt?: number;
@@ -78,9 +78,9 @@ export interface MergeDecision {
 
 /**
  * Splits a patch into fields to apply and fields that overlap a change newer than the patch's base.
- * An overlapping name or crossed-off field is always a conflict; a non-overlapping field already at its target
- * value is a no-op. A favourite already at its target value is a no-op even when stale; a differing favourite
- * is a conflict when it overlaps a newer change or loses to a newer intent (favoriteAt is its action time).
+ * A field already at its target value is a no-op, even when it overlaps a newer change. A differing name or
+ * crossed-off field that overlaps a newer change is a conflict. A differing favourite never is: it is ordered by
+ * its action time (favoriteAt) alone, so it either applies or is acknowledged as superseded, without review.
  */
 export function mergeChanges(
   current: ItemValues & { favoriteIntentAt: number | null },
@@ -91,25 +91,28 @@ export function mergeChanges(
   const changed: ItemField[] = [];
   const conflicts: ItemMutationConflict[] = [];
   let favoriteIntentAt: number | undefined;
-  if (changes.name !== undefined) {
+  if (changes.name !== undefined && changes.name !== current.name) {
     if (intervening.has('name')) {
       conflicts.push({
         field: 'name',
         attemptedValue: changes.name,
         serverValue: current.name,
       });
-    } else if (changes.name !== current.name) {
+    } else {
       changed.push('name');
     }
   }
-  if (changes.crossedOff !== undefined) {
+  if (
+    changes.crossedOff !== undefined &&
+    changes.crossedOff !== current.crossedOff
+  ) {
     if (intervening.has('crossedOff')) {
       conflicts.push({
         field: 'crossedOff',
         attemptedValue: changes.crossedOff,
         serverValue: current.crossedOff,
       });
-    } else if (changes.crossedOff !== current.crossedOff) {
+    } else {
       changed.push('crossedOff');
     }
   }
@@ -118,18 +121,9 @@ export function mergeChanges(
       value: changes.favorite,
       at: favoriteAt,
     });
-    if (resolution.outcome === 'noop') {
-      favoriteIntentAt = resolution.recordAt;
-    } else if (resolution.outcome === 'lost' || intervening.has('favorite')) {
-      conflicts.push({
-        field: 'favorite',
-        attemptedValue: changes.favorite,
-        serverValue: current.favorite,
-      });
-    } else {
-      changed.push('favorite');
-      favoriteIntentAt = resolution.recordAt;
-    }
+    if (resolution.outcome === 'apply') changed.push('favorite');
+    // A lost intent is acknowledged without a change or a conflict: the register already holds a later one.
+    if (resolution.outcome !== 'lost') favoriteIntentAt = resolution.recordAt;
   }
   return {
     changed,

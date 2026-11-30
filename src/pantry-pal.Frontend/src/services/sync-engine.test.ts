@@ -1920,29 +1920,90 @@ describe('favourite changes', () => {
     expect(body).not.toHaveProperty('favoriteChangedAt');
   });
 
-  it('records a favourite conflict for review and shows the server value', async () => {
+  it('confirms a superseded favourite as a normal settlement, shows the server value, and records nothing for review', async () => {
+    await db.items.put(rowOf('i1'));
+    await saveFavorite('i1', true);
+    const server = rowOf('i1', { favorite: false });
+    const { engine, request, sleep } = makeEngine(() => accepted(server));
+    await engine.flush();
+    expect(writes(request)).toHaveLength(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.itemConflicts.count()).toBe(0);
+    expect(await db.items.get('i1')).toEqual(server);
+  });
+
+  it('confirms an applied rename and a superseded favourite one after the other without a review entry', async () => {
+    await db.items.put(rowOf('i1'));
+    await saveItem('l1', { name: 'Renamed', crossedOff: false }, 'i1');
+    await saveFavorite('i1', true);
+    const renamed = rowOf('i1', { name: 'Renamed', itemRevision: 15 });
+    const results = [
+      accepted(renamed, { appliedFields: ['name'] }),
+      accepted(renamed),
+    ];
+    const { engine, request } = makeEngine(() => results.shift());
+    await engine.flush();
+    expect(writes(request)).toHaveLength(2);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.itemConflicts.count()).toBe(0);
+    expect(await db.items.get('i1')).toEqual(renamed);
+  });
+
+  it('never settles or reviews a response that reports a favourite conflict, and retries the same mutation until a valid answer', async () => {
     await db.items.put(rowOf('i1'));
     await saveFavorite('i1', true);
     const queued = await queuedMutation();
-    const { engine } = makeEngine(() =>
-      accepted(rowOf('i1', { favorite: false }), {
-        conflicts: [
-          { field: 'favorite', attemptedValue: true, serverValue: false },
-        ],
-      }),
-    );
+    const server = rowOf('i1', { favorite: false });
+    const staleAnswer = accepted(server, {
+      conflicts: [
+        { field: 'favorite', attemptedValue: true, serverValue: false },
+      ],
+    });
+    const results = [staleAnswer, accepted(server)];
+    const { engine, request, sleep } = makeEngine(() => results.shift());
+    sleep.mockImplementation(async () => {
+      // While the stale answer is being retried, nothing is blocked, recorded or changed.
+      expect(await db.itemConflicts.count()).toBe(0);
+      expect(await db.outbox.toArray()).toMatchObject([{ mutation: queued }]);
+      expect((await db.outbox.toArray())[0]!.blocked).toBeUndefined();
+      expect((await db.items.get('i1'))?.favorite).toBe(true);
+    });
+    await engine.flush();
+    const [first, second] = writes(request).map(([, init]) => init.body);
+    expect(second).toEqual(first);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.itemConflicts.count()).toBe(0);
+    expect(await db.items.get('i1')).toEqual(server);
+  });
+
+  it('still records a real name conflict for review when the same edit also lost on favourite', async () => {
+    await db.items.put(rowOf('i1'));
+    const mutation: UpdateItemMutation = {
+      id: 'm1',
+      kind: 'updateItem',
+      listId: 'l1',
+      itemId: 'i1',
+      baseItemRevision: 14,
+      changes: { name: 'Offline name', favorite: true },
+      favoriteChangedAt: '2026-11-13T10:01:30.123Z',
+    };
+    await db.outbox.add({ mutation } as never);
+    const conflicts: ItemMutationResponse['conflicts'] = [
+      {
+        field: 'name',
+        attemptedValue: 'Offline name',
+        serverValue: 'Online name',
+      },
+    ];
+    const server = rowOf('i1', { name: 'Online name', favorite: false });
+    const { engine } = makeEngine(() => accepted(server, { conflicts }));
     await engine.flush();
     expect(await db.outbox.count()).toBe(0);
     expect(await db.itemConflicts.toArray()).toMatchObject([
-      {
-        mutationId: queued.id,
-        itemId: 'i1',
-        conflicts: [
-          { field: 'favorite', attemptedValue: true, serverValue: false },
-        ],
-      },
+      { mutationId: 'm1', itemId: 'i1', conflicts },
     ]);
-    expect((await db.items.get('i1'))?.favorite).toBe(false);
   });
 
   it('blocks a favourite on BASE_VERSION_EXPIRED for review, keeping the change and its time', async () => {

@@ -400,6 +400,8 @@ describe('Items API', () => {
     householdId?: string;
     name?: string;
     crossedOffAt?: number | null;
+    favorite?: boolean;
+    favoriteIntentAt?: number | null;
     updatedAt?: number;
     deletedAt?: number | null;
   }) {
@@ -414,6 +416,8 @@ describe('Items API', () => {
         name,
         nameKey: nameKey(name),
         crossedOffAt: o.crossedOffAt ?? null,
+        favorite: o.favorite ?? false,
+        favoriteIntentAt: o.favoriteIntentAt ?? null,
         version,
         createdAt: STORED,
         updatedAt: o.updatedAt ?? STORED,
@@ -2263,6 +2267,335 @@ describe('Items API', () => {
           replayed: true,
         });
         expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+    });
+
+    describe('favorite', () => {
+      const EARLY = minutes(-20);
+      const LATE = minutes(-10);
+
+      const intent = (value: boolean, at: number, n: number, o: Send = {}) =>
+        mutate(
+          mutationBody({
+            mutationId: mid(n),
+            changes: { favorite: value },
+            favoriteChangedAt: iso(at),
+          }),
+          o,
+        );
+
+      const favoriteState = () => {
+        const { favorite, favoriteIntentAt } = itemRow(ITEM_1)!;
+        return { favorite, favoriteIntentAt };
+      };
+
+      async function arrive(intents: Array<[boolean, number]>) {
+        const bodies: Array<{ appliedFields: string[]; conflicts: unknown[] }> =
+          [];
+        for (const [index, [value, at]] of intents.entries()) {
+          const res = await intent(value, at, index + 1);
+          expect(res.status).toBe(200);
+          bodies.push(await res.json());
+        }
+        return bodies;
+      }
+
+      type Ordering = [
+        label: string,
+        intents: Array<[boolean, number]>,
+        applied: string[][],
+        favorite: boolean,
+      ];
+
+      const laterWins: Ordering[] = [
+        [
+          'an earlier favourite then a later unfavourite',
+          [
+            [true, EARLY],
+            [false, LATE],
+          ],
+          [['favorite'], ['favorite']],
+          false,
+        ],
+        [
+          'a later unfavourite then an earlier favourite',
+          [
+            [false, LATE],
+            [true, EARLY],
+          ],
+          [[], []],
+          false,
+        ],
+        [
+          'an earlier unfavourite then a later favourite',
+          [
+            [false, EARLY],
+            [true, LATE],
+          ],
+          [[], ['favorite']],
+          true,
+        ],
+        [
+          'a later favourite then an earlier unfavourite',
+          [
+            [true, LATE],
+            [false, EARLY],
+          ],
+          [['favorite'], []],
+          true,
+        ],
+      ];
+
+      it.each(laterWins)(
+        'PUT item mutation with %s settles on the later action time',
+        async (_label, intents, applied, favorite) => {
+          // Given a non-favourite item with no recorded intent
+          seedItem({ id: ITEM_1, name: 'Apples' });
+
+          // When the two intents arrive in this order
+          const bodies = await arrive(intents);
+
+          // Then the later action time decides, with no conflict reported
+          expect(bodies.map((b) => b.appliedFields)).toEqual(applied);
+          expect(bodies.flatMap((b) => b.conflicts)).toEqual([]);
+          expect(favoriteState()).toEqual({ favorite, favoriteIntentAt: LATE });
+        },
+      );
+
+      const ties: Ordering[] = [
+        [
+          'a favourite then an unfavourite at the same instant',
+          [
+            [true, LATE],
+            [false, LATE],
+          ],
+          [['favorite'], ['favorite']],
+          false,
+        ],
+        [
+          'an unfavourite then a favourite at the same instant',
+          [
+            [false, LATE],
+            [true, LATE],
+          ],
+          [[], []],
+          false,
+        ],
+      ];
+
+      it.each(ties)(
+        'PUT item mutation with %s resolves to unfavourite',
+        async (_label, intents, applied, favorite) => {
+          // Given a non-favourite item with no recorded intent
+          seedItem({ id: ITEM_1, name: 'Apples' });
+
+          // When both intents carry the exact same action time
+          const bodies = await arrive(intents);
+
+          // Then the unfavourite wins whichever arrived first
+          expect(bodies.map((b) => b.appliedFields)).toEqual(applied);
+          expect(bodies.flatMap((b) => b.conflicts)).toEqual([]);
+          expect(favoriteState()).toEqual({ favorite, favoriteIntentAt: LATE });
+        },
+      );
+
+      it.each([
+        ['a later repeat', EARLY, LATE],
+        ['an earlier repeat', LATE, EARLY],
+      ])(
+        'PUT item mutation with a favourite sent again as %s is a no-op that keeps the first register time',
+        async (_label, first, second) => {
+          // Given a non-favourite item that already applied a favourite
+          seedItem({ id: ITEM_1, name: 'Apples' });
+          expect((await intent(true, first, 1)).status).toBe(200);
+          const events = watch(h1);
+          const before = mutationState();
+
+          // When the same favourite arrives again
+          const res = await intent(true, second, 2);
+
+          // Then it is acknowledged with nothing applied and the register is unchanged
+          expect(res.status).toBe(200);
+          expect((await res.json()).appliedFields).toEqual([]);
+          const after = mutationState();
+          expect(after.items).toEqual(before.items);
+          expect(after.counter).toBe(before.counter);
+          expect(after.journal).toEqual(before.journal);
+          expect(favoriteState()).toEqual({
+            favorite: true,
+            favoriteIntentAt: first,
+          });
+          expect(events).toEqual([]);
+        },
+      );
+
+      it.each([
+        ['an older then a newer', EARLY, LATE],
+        ['a newer then an older', LATE, EARLY],
+      ])(
+        'PUT item mutation with %s unfavourite on a non-favourite item records only the latest time',
+        async (_label, first, second) => {
+          // Given a non-favourite item
+          seedItem({ id: ITEM_1, name: 'Apples' });
+          const stored = itemRow(ITEM_1)!;
+          const v = counter();
+
+          // When two unfavourites arrive
+          const bodies = await arrive([
+            [false, first],
+            [false, second],
+          ]);
+
+          // Then nothing visible changes and the register holds the later time
+          expect(bodies.map((b) => b.appliedFields)).toEqual([[], []]);
+          expect(counter()).toBe(v);
+          expect(itemRow(ITEM_1)).toMatchObject({
+            favorite: false,
+            favoriteIntentAt: LATE,
+            itemRevision: stored.itemRevision,
+            version: stored.version,
+          });
+        },
+      );
+
+      it.each([
+        ['favourite', true],
+        ['unfavourite', false],
+      ])(
+        'PUT item mutation with a stale %s equal to the stored value returns 200 and changes nothing',
+        async (_label, value) => {
+          // Given an item that holds the value from a later intent
+          seedItem({
+            id: ITEM_1,
+            name: 'Apples',
+            favorite: value,
+            favoriteIntentAt: LATE,
+          });
+          const events = watch(h1);
+          const before = mutationState();
+
+          // When an older intent with the same value arrives
+          const res = await intent(value, EARLY, 1);
+
+          // Then it is acknowledged with nothing applied, the register and journal untouched
+          expect(res.status).toBe(200);
+          expect(await res.json()).toEqual(
+            accepted({
+              mutationId: mid(1),
+              item: projection(itemRow(ITEM_1)!),
+              version: cursor(h1),
+              appliedFields: [],
+            }),
+          );
+          const after = mutationState();
+          expect(after.items).toEqual(before.items);
+          expect(after.counter).toBe(before.counter);
+          expect(after.journal).toEqual(before.journal);
+          expect(events).toEqual([]);
+        },
+      );
+
+      const independent = [
+        ['name', { name: 'Granny Smith apples' }, 'Granny Smith apples', null],
+        ['crossedOff', { crossedOff: true }, 'Apples', NOW],
+      ] as const;
+
+      it.each(
+        independent.flatMap(([field, changes, name, crossedOffAt]) =>
+          [true, false].map(
+            (favoriteFirst) =>
+              [
+                `${field} ${favoriteFirst ? 'after' : 'before'} a favourite`,
+                field,
+                changes,
+                name,
+                crossedOffAt,
+                favoriteFirst,
+              ] as const,
+          ),
+        ),
+      )(
+        'PUT item mutation changing %s merges both changes without a conflict',
+        async (_label, field, changes, name, crossedOffAt, favoriteFirst) => {
+          // Given two members based on the same itemRevision
+          seedItem({ id: ITEM_1, name: 'Apples' });
+          const favorite = () => intent(true, EARLY, 1);
+          const other = () =>
+            mutate(mutationBody({ mutationId: mid(2), changes }), { as: 'a2' });
+
+          // When one favourites and the other changes the field, in either arrival order
+          const responses = favoriteFirst
+            ? [await favorite(), await other()]
+            : [await other(), await favorite()];
+
+          // Then both changes are applied and neither reports a conflict
+          expect(responses.map((r) => r.status)).toEqual([200, 200]);
+          const bodies = await Promise.all(responses.map((r) => r.json()));
+          expect(bodies.map((b) => b.appliedFields)).toEqual(
+            favoriteFirst ? [['favorite'], [field]] : [[field], ['favorite']],
+          );
+          expect(bodies.flatMap((b) => b.conflicts)).toEqual([]);
+          expect(itemRow(ITEM_1)).toMatchObject({
+            name,
+            crossedOffAt,
+            favorite: true,
+            favoriteIntentAt: EARLY,
+            itemRevision: 3,
+          });
+        },
+      );
+
+      it.each([
+        ['DELETE item', () => delItem(LIST_ID, ITEM_1, NEWER)],
+        ['delete-batch', () => batch(LIST_ID, batchBody())],
+      ])(
+        '%s on a favourite item stores a tombstone with favorite false and no register time',
+        async (_label, remove) => {
+          // Given a favourite item with a recorded intent
+          seedItem({
+            id: ITEM_1,
+            name: 'Apples',
+            favorite: true,
+            favoriteIntentAt: LATE,
+          });
+
+          // When it is deleted
+          const res = await remove();
+
+          // Then the tombstone carries no favourite state
+          expect(res.status).toBe(204);
+          expect(itemRow(ITEM_1)).toMatchObject({
+            favorite: false,
+            favoriteIntentAt: null,
+            deletedAt: NEWER_MS,
+          });
+        },
+      );
+
+      it('PUT item mutation favouriting a deleted item returns 404 and changes nothing', async () => {
+        // Given a favourite item that was then deleted
+        seedItem({
+          id: ITEM_1,
+          name: 'Apples',
+          favorite: true,
+          favoriteIntentAt: EARLY,
+        });
+        expect((await delItem(LIST_ID, ITEM_1, NEWER)).status).toBe(204);
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When a later favourite intent targets the deleted id
+        const res = await intent(true, LATE, 1);
+
+        // Then it is not found and the tombstone stays unfavourited
+        expect(res.status).toBe(404);
+        expect(await res.text()).toBe(NOT_FOUND);
+        expect(mutationState()).toEqual(before);
+        expect(favoriteState()).toEqual({
+          favorite: false,
+          favoriteIntentAt: null,
+        });
         expect(events).toEqual([]);
       });
     });

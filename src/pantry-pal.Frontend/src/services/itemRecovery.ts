@@ -39,7 +39,10 @@ function isListItem(value: unknown): value is ListItem {
   );
 }
 
-function isConflict(value: unknown): value is ItemMutationConflict {
+type ReviewableConflict = Exclude<ItemMutationConflict, { field: 'favorite' }>;
+
+/** A favourite conflict is never valid: opposing favourite intents are ordered by time, never reviewed. */
+function isConflict(value: unknown): value is ReviewableConflict {
   if (!isRecord(value)) return false;
   if (value.field === 'name') {
     return (
@@ -48,7 +51,7 @@ function isConflict(value: unknown): value is ItemMutationConflict {
     );
   }
   return (
-    (value.field === 'crossedOff' || value.field === 'favorite') &&
+    value.field === 'crossedOff' &&
     typeof value.attemptedValue === 'boolean' &&
     typeof value.serverValue === 'boolean'
   );
@@ -59,12 +62,6 @@ function isSafeInt(value: unknown, min: number): value is number {
     typeof value === 'number' && Number.isSafeInteger(value) && value >= min
   );
 }
-
-const SUBMITTABLE_FIELDS: readonly ItemField[] = [
-  'name',
-  'crossedOff',
-  'favorite',
-];
 
 function isItemField(value: unknown): value is ItemField {
   return value === 'name' || value === 'crossedOff' || value === 'favorite';
@@ -155,16 +152,14 @@ export function isItemMutationResponse(
     conflicts.every(
       (conflict) => conflict.serverValue === currentValue(item, conflict.field),
     ) &&
-    // A submitted field in neither list is a no-op only if the item already holds the attempted value.
-    SUBMITTABLE_FIELDS.every((field) => {
-      const attempted = attemptedValue(mutation.changes, field);
-      return (
-        attempted === undefined ||
+    // Only a favourite may lose silently to a later intent; a name or cross-off in neither list must already match.
+    (['name', 'crossedOff'] as const).every(
+      (field) =>
+        attemptedValue(mutation.changes, field) === undefined ||
         applied.includes(field) ||
         conflictFields.includes(field) ||
-        currentValue(item, field) === attempted
-      );
-    })
+        currentValue(item, field) === attemptedValue(mutation.changes, field),
+    )
   );
 }
 
@@ -279,11 +274,6 @@ export async function resubmitAttemptedValues(
           conflict.attemptedValue !== (row.crossedOffAt !== null)
         ) {
           changes.crossedOff = conflict.attemptedValue;
-        } else if (
-          conflict.field === 'favorite' &&
-          conflict.attemptedValue !== row.favorite
-        ) {
-          changes.favorite = conflict.attemptedValue;
         }
       }
       await queueItemUpdate(row, changes);

@@ -191,11 +191,24 @@ describe('mergeChanges', () => {
     },
   );
 
-  it('reports an overlapping field as a conflict even when the values are equal', () => {
+  it.each<[ItemField, Record<string, unknown>]>([
+    ['name', { name: 'Milk' }],
+    ['crossedOff', { crossedOff: false }],
+  ])(
+    'accepts an overlapping %s already at the attempted value without a conflict or a change',
+    (field, changes) => {
+      expect(mergeChanges(current, changes, new Set([field]))).toEqual({
+        changed: [],
+        conflicts: [],
+      });
+    },
+  );
+
+  it('still conflicts a differing case-only rename that overlaps a newer change', () => {
     expect(
-      mergeChanges(current, { name: 'Milk' }, new Set<ItemField>(['name']))
+      mergeChanges(current, { name: 'milk' }, new Set<ItemField>(['name']))
         .conflicts,
-    ).toEqual([{ field: 'name', attemptedValue: 'Milk', serverValue: 'Milk' }]);
+    ).toEqual([{ field: 'name', attemptedValue: 'milk', serverValue: 'Milk' }]);
   });
 
   it('splits one patch into an applied field and a conflict', () => {
@@ -483,7 +496,7 @@ describe('mergeChanges favorite', () => {
     ).toEqual({ changed: [], conflicts: [] });
   });
 
-  it('reports a differing favorite that overlaps a newer change as a conflict and applies nothing', () => {
+  it('applies a later differing favorite even though the field changed since the base, without a conflict', () => {
     expect(
       mergeChanges(
         fav(true, T0),
@@ -492,28 +505,105 @@ describe('mergeChanges favorite', () => {
         T0 + 5,
       ),
     ).toEqual({
-      changed: [],
-      conflicts: [
-        { field: 'favorite', attemptedValue: false, serverValue: true },
-      ],
+      changed: ['favorite'],
+      conflicts: [],
+      favoriteIntentAt: T0 + 5,
     });
   });
 
-  it('reports a favourite that loses to a newer registered unfavourite as a conflict', () => {
+  it.each<[string, ReturnType<typeof fav>, boolean, number]>([
+    ['a newer registered unfavourite', fav(false, T0), true, T0 - 1],
+    ['an exact tie with a registered unfavourite', fav(false, T0), true, T0],
+    ['a newer registered favourite', fav(true, T0), false, T0 - 1],
+  ])(
+    'acknowledges a favourite superseded by %s without a conflict, a change or a register update',
+    (_label, state, value, at) => {
+      for (const intervening of [none, new Set<ItemField>(['favorite'])]) {
+        expect(
+          mergeChanges(state, { favorite: value }, intervening, at),
+        ).toEqual({ changed: [], conflicts: [] });
+      }
+    },
+  );
+
+  it('still applies the other fields when the favourite is superseded', () => {
     expect(
-      mergeChanges(fav(false, T0), { favorite: true }, none, T0 - 1),
-    ).toEqual({
-      changed: [],
-      conflicts: [
-        { field: 'favorite', attemptedValue: true, serverValue: false },
-      ],
-    });
+      mergeChanges(
+        fav(false, T0),
+        { name: 'Bread', favorite: true },
+        none,
+        T0 - 1,
+      ),
+    ).toEqual({ changed: ['name'], conflicts: [] });
   });
 
-  it('reports a favourite that ties a registered unfavourite as a conflict', () => {
-    expect(
-      mergeChanges(fav(false, T0), { favorite: true }, none, T0).conflicts,
-    ).toHaveLength(1);
+  describe('two intents from the same base in either arrival order', () => {
+    type Intent = { value: boolean; at: number };
+    type Register = { favorite: boolean; favoriteIntentAt: number | null };
+
+    // The second arrival always overlaps the first, as both come from one base revision.
+    function settle(first: Intent, second: Intent) {
+      let state: Register = { favorite: false, favoriteIntentAt: null };
+      const conflicts: unknown[] = [];
+      [first, second].forEach((intent, index) => {
+        const decision = mergeChanges(
+          { ...current, ...state },
+          { favorite: intent.value },
+          index === 0 ? none : new Set<ItemField>(['favorite']),
+          intent.at,
+        );
+        conflicts.push(...decision.conflicts);
+        state = {
+          favorite: decision.changed.includes('favorite')
+            ? intent.value
+            : state.favorite,
+          favoriteIntentAt: decision.favoriteIntentAt ?? state.favoriteIntentAt,
+        };
+      });
+      return { favorite: state.favorite, conflicts };
+    }
+
+    it.each<[string, boolean, number, boolean, number, boolean]>([
+      [
+        'a newer favourite beats an older unfavourite',
+        false,
+        T0,
+        true,
+        T0 + 1,
+        true,
+      ],
+      [
+        'a newer unfavourite beats an older favourite',
+        true,
+        T0,
+        false,
+        T0 + 1,
+        false,
+      ],
+      ['an unfavourite wins an exact tie', true, T0, false, T0, false],
+      ['equal favourites stay favourite', true, T0, true, T0 + 1, true],
+      [
+        'equal unfavourites stay not favourite',
+        false,
+        T0,
+        false,
+        T0 + 1,
+        false,
+      ],
+    ])('%s', (_label, valueA, atA, valueB, atB, expected) => {
+      const a = { value: valueA, at: atA };
+      const b = { value: valueB, at: atB };
+
+      for (const [first, second] of [
+        [a, b],
+        [b, a],
+      ]) {
+        expect(settle(first!, second!)).toEqual({
+          favorite: expected,
+          conflicts: [],
+        });
+      }
+    });
   });
 
   it('records, without a change, an explicit no-op unfavourite newer than the register', () => {

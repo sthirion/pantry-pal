@@ -30,7 +30,12 @@ interface SyncBody {
   version: number;
   full: boolean;
   lists: Array<{ id: string; version: number; deletedAt: string | null }>;
-  items: Array<{ id: string; version: number; deletedAt: string | null }>;
+  items: Array<{
+    id: string;
+    version: number;
+    deletedAt: string | null;
+    favorite: boolean;
+  }>;
 }
 
 describe('Sync, suggestions and purge API', () => {
@@ -111,6 +116,7 @@ describe('Sync, suggestions and purge API', () => {
     list: number;
     householdId?: string;
     version: number;
+    favorite?: boolean;
     deletedAt?: number | null;
   }) {
     const name = `Item ${o.n}`;
@@ -123,6 +129,7 @@ describe('Sync, suggestions and purge API', () => {
         name,
         nameKey: nameKey(name),
         crossedOffAt: null,
+        favorite: o.favorite ?? false,
         version: o.version,
         createdAt: NOW,
         updatedAt: NOW,
@@ -213,6 +220,27 @@ describe('Sync, suggestions and purge API', () => {
       expect(body.version).toBe(4);
       expect(body.lists).toEqual([]);
       expect(body.items).toEqual([]);
+    });
+
+    it('Sync_WithFavouriteItems_ReportsFavoriteTrueForLiveAndFalseForTombstones', async () => {
+      // Given a live favourite item and a tombstone whose row still holds favorite true
+      seedItem({ n: 3, list: 1, version: 7, favorite: true });
+      seedItem({
+        n: 4,
+        list: 1,
+        version: 8,
+        favorite: true,
+        deletedAt: NOW - DAY,
+      });
+
+      // When the household syncs from the earlier cursor
+      const { res, body } = await sync('4');
+
+      // Then only the live item is a favourite
+      expect(res.status).toBe(200);
+      expect(
+        Object.fromEntries(body.items.map((i) => [i.id, i.favorite])),
+      ).toEqual({ [itemId(3)]: true, [itemId(4)]: false });
     });
 
     it('Sync_ForAnotherHousehold_NeverReturnsForeignRows', async () => {

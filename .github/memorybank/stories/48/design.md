@@ -1,6 +1,6 @@
 # Story 48 Design: Favourite items (backend + shared contract)
 
-Status: implemented in the backend and shared packages; the frontend (@code-frontend) follows this contract.
+Status: implemented in the backend and shared packages; the frontend (@code-frontend) follows this contract. Updated for the owner-approved ordering decision (favourite intents resolve by timestamp without review; matching changes never conflict).
 These are implementation design choices (AC-16), not owner-approved contracts. Only `favorite: boolean` on items and `favorite:false` on tombstones is approved at field level.
 
 ## 1. Data model and migration (`0005_favorite_items.sql`)
@@ -35,7 +35,7 @@ Known limit: because a repeated `true` is a no-op that does not advance the regi
 Mutation request:
 `{ "mutationId": "<uuid>", "baseItemRevision": 3, "changes": { "favorite": true }, "favoriteChangedAt": "2026-11-13T10:01:30.000Z" }`
 `changes` is strict: `name?`, `crossedOff?`, `favorite?` (booleans only; at least one). Non-boolean (`"true"`, 1, null, object, array), unknown fields, a missing/extra `favoriteChangedAt` -> 400 `validation_failed`, nothing stored.
-Mutation response (unchanged envelope `ItemMutationResponse`): `{ mutationId, item, itemRevision, version, appliedFields: ['favorite'?...], conflicts: [...], replayed }`. A conflict arm was added: `{ "field": "favorite", "attemptedValue": true, "serverValue": false }`.
+Mutation response (unchanged envelope `ItemMutationResponse`): `{ mutationId, item, itemRevision, version, appliedFields: ['favorite'?...], conflicts: [...], replayed }`. The `favorite` arm of the conflict union (`{ "field": "favorite", "attemptedValue": true, "serverValue": false }`) stays in the shared type but the server no longer emits it.
 Item (create/update/mutation/sync/list): `{ id, listId, name, crossedOffAt, favorite, version, itemRevision, updatedAt, deletedAt }`; `favorite` is always a boolean. A tombstone (`deletedAt != null`) always has `favorite:false`.
 Legacy upsert body: `{ name, crossedOff, favorite?, changedAt }`.
 
@@ -43,7 +43,8 @@ Legacy upsert body: `{ name, crossedOff, favorite?, changedAt }`.
 
 - `favorite` is its own field; it merges with rename/cross-off from the same base in either order, no conflict. A favourite change leaves `name`/`crossedOffAt` untouched, records no suggestion, and advances `itemRevision`/`version` once with a journal entry `fields:['favorite']` and a sync event.
 - Stale request whose `favorite` equals the server value: accepted, `appliedFields` without `favorite`, no conflict, no version change (even if `favorite` changed after the base).
-- Differing value: if the field changed after the base (journal) **or** the intent loses on ordering (older than the register) -> reported in `conflicts` with server value kept (the existing 200 `accepted` + `conflicts` path; the client blocks the entry for review as for name/crossedOff). Other fields of the same request are still applied.
+- Differing value: **ordered by time, never reviewed (owner decision)**. The intent is resolved by `resolveFavorite` against the register whether or not the field changed after the base: a later intent (or an unfavourite at an exact tie) applies and advances version, journal and register once; a superseded intent is acknowledged in the existing 200 `accepted` path with `appliedFields` without `favorite`, `conflicts` empty, and the item, register, version and journal unchanged (a receipt is still stored, so a replay returns the same answer). Other fields of the same request are applied independently. Arrival order does not change the outcome.
+- Matching values (`name`, `crossedOff`, `favorite`) are no-ops even when the field overlaps a newer change: no conflict, no version. Only a differing `name` or `crossedOff` that overlaps a newer change is reported in `conflicts` (server value kept; the client blocks the entry for review).
 - Explicit unfavourite on an already non-favourite item: the register is stored in the same transaction as the receipt (before the response); visible state, version, journal unchanged. If the write fails the transaction rolls back and the request is not acknowledged (500).
 - Existing receipts/idempotency, `BASE_VERSION_AHEAD`, 404 for a deleted item (no resurrection), 403 before lookup, 401 are unchanged.
 
@@ -70,7 +71,7 @@ No new endpoint: `POST /api/lists/:listId/items/delete-batch` (`itemIds` min 1, 
 - Outbox entry for a favourite toggle stores `changes:{favorite}` plus `favoriteChangedAt` (ISO string captured at tap time), preserved through reload, replay, and `remapPendingIds`; one entry per explicit action (do not coalesce an explicit unfavourite away).
 - An unfavourite is always explicit intent when the user tapped it; never derive `false` from a default/untouched field.
 - Dexie: add a version that gives existing rows `favorite:false` and resets the sync cursor so rows refill with server values (as the v2 upgrade does).
-- Conflict (`conflicts[].field==='favorite'`) and 4xx (404 deleted, 409 BASE_VERSION_EXPIRED/AHEAD) block the entry for review; review must render a `favorite` change.
+- Conflict (`conflicts[].field==='name'|'crossedOff'`) and 4xx (404 deleted, 409 BASE_VERSION_EXPIRED/AHEAD) block the entry for review; review must render a `favorite` change (for 4xx on a favourite toggle). The server no longer returns a `favorite` conflict: a superseded favourite intent comes back as a normal confirmation (no `favorite` in `appliedFields`), so the client confirms the entry, drops it from the outbox and shows the returned item state without review.
 - Sort: active favourites first, then others, each group in the current order; crossed-off stay in their section.
 
 ## 10. Status codes summary
