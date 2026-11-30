@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page, Request, TestInfo } from '@playwright/test';
 import type { Credentials } from './journeys.js';
 import {
@@ -15,6 +16,7 @@ import {
   serverItems,
   startWithList,
   syncPair,
+  tabTo,
   test,
   waitForOfflineShell,
   waitingToSync,
@@ -104,6 +106,45 @@ async function serverFavourites(page: Page): Promise<string[]> {
     )
     .map((item) => item.name)
     .sort();
+}
+
+/** The server's record of one item, tombstones included, as a signed-in member's sync sees it. */
+async function serverItemRecord(
+  page: Page,
+  id: string,
+): Promise<{ favorite: boolean; deletedAt: string | null } | undefined> {
+  const response = await page.request.get('/api/sync?since=0');
+  const body = (await response.json()) as {
+    items: Array<{ id: string; favorite: boolean; deletedAt: string | null }>;
+  };
+  const item = body.items.find((candidate) => candidate.id === id);
+  return item && { favorite: item.favorite, deletedAt: item.deletedAt };
+}
+
+async function expectNoAxeViolations(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+}
+
+/** With the menu trigger focused, opens the menu and presses `key` on the favourite action, using only the keyboard. */
+async function chooseFavouriteWithKeyboard(
+  page: Page,
+  name: string,
+  action: 'Mark as favourite' | 'Remove favourite',
+  key: 'Enter' | 'Space',
+): Promise<void> {
+  const trigger = itemActionsButton(page, name);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(
+    page.getByRole('button', { name: action, exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press(key);
 }
 
 interface FavouriteWrite {
@@ -615,5 +656,144 @@ test.describe('Favourite items: no conflict to review @TEST', () => {
     expect(await serverItemRecords(alexPage)).toMatchObject([
       { name: renamed, itemRevision: 3 },
     ]);
+  });
+});
+
+test.describe('Favourite items: deleting and re-adding @TEST', () => {
+  test('a deleted favourite is reported as not a favourite and adding the same name again gives a plain item', async ({
+    page,
+  }) => {
+    // Given
+    await startWithList(page, sam, 'Favourite re-add');
+    await addItem(page, 'milk');
+    await setFavourite(page, 'milk', true);
+    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    const [original] = await serverItemRecords(page);
+
+    // When
+    await deleteItem(page, 'milk');
+
+    // Then
+    await expect
+      .poll(() => serverItemRecord(page, original!.id))
+      .toEqual({ favorite: false, deletedAt: expect.any(String) });
+    expect(await serverItems(page)).toEqual([]);
+
+    // When
+    await addItem(page, 'milk');
+
+    // Then
+    await expectFavourite(page, 'milk', false);
+    await expect
+      .poll(() => serverItems(page))
+      .toEqual([{ name: 'milk', crossedOff: false }]);
+    expect(await serverFavourites(page)).toEqual([]);
+
+    // When
+    await page.reload();
+
+    // Then
+    await expect(crossOffButton(page, 'milk')).toBeVisible();
+    await expectFavourite(page, 'milk', false);
+    expect(await serverFavourites(page)).toEqual([]);
+  });
+});
+
+test.describe('Favourite items: keyboard @TEST', () => {
+  for (const key of ['Enter', 'Space'] as const) {
+    test(`${key} on the menu's favourite action toggles the star and focus stays on the menu button after the row moves`, async ({
+      page,
+    }) => {
+      // Given
+      await startWithList(page, sam, `Favourite keys ${key}`);
+      for (const name of ['apples', 'bread', 'cheese']) {
+        await addItem(page, name);
+      }
+      await expect
+        .poll(() => activeNames(page))
+        .toEqual(['apples', 'bread', 'cheese']);
+      const trigger = itemActionsButton(page, 'cheese');
+      await tabTo(page, trigger);
+
+      // When
+      await chooseFavouriteWithKeyboard(
+        page,
+        'cheese',
+        'Mark as favourite',
+        key,
+      );
+
+      // Then
+      await expectFavourite(page, 'cheese', true);
+      await expect
+        .poll(() => activeNames(page))
+        .toEqual(['cheese', 'apples', 'bread']);
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(() => serverFavourites(page)).toEqual(['cheese']);
+
+      // When
+      await chooseFavouriteWithKeyboard(
+        page,
+        'cheese',
+        'Remove favourite',
+        key,
+      );
+
+      // Then
+      await expectFavourite(page, 'cheese', false);
+      await expect
+        .poll(() => activeNames(page))
+        .toEqual(['apples', 'bread', 'cheese']);
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(() => serverFavourites(page)).toEqual([]);
+    });
+  }
+
+  test('the list and the open menu have no axe violations with and without a favourite', async ({
+    page,
+  }) => {
+    // Given
+    await startWithList(page, sam, 'Favourite axe');
+    await addItem(page, 'milk');
+    await addItem(page, 'bread');
+    await expectFavourite(page, 'milk', false);
+
+    // When
+    await itemActionsButton(page, 'milk').click();
+    await expect(
+      page.getByRole('button', { name: 'Mark as favourite', exact: true }),
+    ).toBeVisible();
+
+    // Then
+    await expectNoAxeViolations(page);
+
+    // When
+    await page
+      .getByRole('button', { name: 'Mark as favourite', exact: true })
+      .click();
+    await expectFavourite(page, 'milk', true);
+
+    // Then
+    await expectNoAxeViolations(page);
+
+    // When
+    await itemActionsButton(page, 'milk').click();
+    await expect(
+      page.getByRole('button', { name: 'Remove favourite', exact: true }),
+    ).toBeVisible();
+
+    // Then
+    await expectNoAxeViolations(page);
+
+    // When
+    await page
+      .getByRole('button', { name: 'Remove favourite', exact: true })
+      .click();
+    await expectFavourite(page, 'milk', false);
+
+    // Then
+    await expectNoAxeViolations(page);
   });
 });
