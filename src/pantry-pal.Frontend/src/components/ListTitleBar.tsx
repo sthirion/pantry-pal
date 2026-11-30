@@ -263,7 +263,6 @@ export function ListTitleBar({
           </span>
           <span className="visually-hidden">{t('lists.favorite.state')}</span>
         </>
-
       )}
       {name && mode !== 'rename' && (
         <h1

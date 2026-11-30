@@ -35,6 +35,9 @@ describe('wide two-pane layout', () => {
     expect(ruleFor('\\.list-row--selected')).toMatch(/box-shadow:\s*inset/);
     expect(ruleFor('\\.list-row--selected \\.list-row__name')).toMatch(
       /text-decoration:\s*underline/,
+    );
+  });
+});
 describe('list tints', () => {
   it.each(['red', 'orange', 'green', 'teal', 'blue', 'purple'])(
     'maps the %s class to its theme token',
