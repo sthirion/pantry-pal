@@ -489,6 +489,123 @@ describe('AC-1 fresh database boot and health', () => {
     ).toEqual(migrationsBefore);
   });
 
+  it('Restart_OnDatabaseBeforeMigration0006_UpgradesExistingListsToDefaultsAndKeepsData', async () => {
+    // Given a database rolled back to its pre-0006 shape that holds a live and a deleted list
+    const before = ctx.h.sqlite;
+    before.exec('DROP TABLE list_change; DROP TABLE list_mutation_receipt;');
+    for (const column of [
+      'favorite',
+      'color',
+      'list_revision',
+      'pruned_through_list_revision',
+    ]) {
+      before.exec(`ALTER TABLE shopping_list DROP COLUMN ${column}`);
+    }
+    before
+      .prepare(
+        'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)',
+      )
+      .run();
+    insertList(before, 'live', 'h1', 'live');
+    insertList(before, 'gone', 'h1', 'gone', 5);
+    before.prepare('UPDATE change_counter SET value = 7 WHERE id = 1').run();
+    const migrationsBefore = (
+      before
+        .prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations')
+        .get() as {
+        n: number;
+      }
+    ).n;
+
+    // When the app is booted again on the same DB_PATH
+    await ctx.restart();
+    const res = await ctx.get('/api/health');
+
+    // Then migration 0006 is applied once, existing lists get the defaults and nothing else moves
+    expect(res.status).toBe(200);
+    const db = ctx.h.sqlite;
+    expect(
+      db
+        .prepare(
+          'SELECT id, name, version, updated_at, deleted_at, favorite, color, list_revision, pruned_through_list_revision FROM shopping_list ORDER BY id',
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 'gone',
+        name: 'gone',
+        version: 1,
+        updated_at: 1,
+        deleted_at: 5,
+        favorite: 0,
+        color: null,
+        list_revision: 1,
+        pruned_through_list_revision: 0,
+      },
+      {
+        id: 'live',
+        name: 'live',
+        version: 1,
+        updated_at: 1,
+        deleted_at: null,
+        favorite: 0,
+        color: null,
+        list_revision: 1,
+        pruned_through_list_revision: 0,
+      },
+    ]);
+    expect(
+      db.prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations').get(),
+    ).toEqual({ n: migrationsBefore + 1 });
+    expect(db.prepare('SELECT value FROM change_counter').get()).toEqual({
+      value: 7,
+    });
+    expect([
+      db.prepare('SELECT COUNT(*) AS n FROM list_change').get(),
+      db.prepare('SELECT COUNT(*) AS n FROM list_mutation_receipt').get(),
+    ]).toEqual([{ n: 0 }, { n: 0 }]);
+  });
+
+  it('Insert_ShoppingListWithoutNewColumns_DefaultsFavoriteColorRevisionAndWatermark', () => {
+    // Given a fresh database
+    const db = ctx.h.sqlite;
+
+    // When a list is inserted with only the pre-existing columns
+    insertList(db, 'l1', 'h1', 'milk');
+
+    // Then not favourite, no colour, revision 1 and watermark 0 are stored
+    expect(
+      db
+        .prepare(
+          'SELECT favorite, color, list_revision AS listRevision, pruned_through_list_revision AS pruned FROM shopping_list WHERE id = ?',
+        )
+        .get('l1'),
+    ).toEqual({ favorite: 0, color: null, listRevision: 1, pruned: 0 });
+  });
+
+  it('Delete_ShoppingListWithJournalAndReceipt_RemovesBothWithTheList', () => {
+    // Given a list with one journal entry and one mutation receipt
+    const db = ctx.h.sqlite;
+    insertList(db, 'l1', 'h1', 'milk');
+    db.prepare(
+      'INSERT INTO list_change (list_id, household_id, list_revision, mutation_id, fields, created_at) VALUES (?, ?, 2, ?, ?, 1)',
+    ).run('l1', 'h1', 'm1', '["favorite"]');
+    db.prepare(
+      'INSERT INTO list_mutation_receipt (household_id, mutation_id, list_id, base_list_revision, changes, applied_fields, conflicts, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, 1)',
+    ).run('h1', 'm1', 'l1', '{"favorite":true}', '["favorite"]', '[]');
+
+    // When the list is hard-deleted
+    db.prepare('DELETE FROM shopping_list WHERE id = ?').run('l1');
+
+    // Then both dependent rows are removed by the cascade
+    expect(db.prepare('SELECT COUNT(*) AS n FROM list_change').get()).toEqual({
+      n: 0,
+    });
+    expect(
+      db.prepare('SELECT COUNT(*) AS n FROM list_mutation_receipt').get(),
+    ).toEqual({ n: 0 });
+  });
+
   it('Insert_ShoppingListDuplicateLiveName_IsRejectedUnlessOneIsSoftDeleted', () => {
     // Given a live list in a household
     const db = ctx.h.sqlite;
