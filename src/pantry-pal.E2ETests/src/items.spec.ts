@@ -1,4 +1,13 @@
-import { addItem, expect, sam, startWithList, test } from './journeys.js';
+import {
+  addItem,
+  createList,
+  expect,
+  openList,
+  sam,
+  startWithList,
+  test,
+  uniqueName,
+} from './journeys.js';
 
 test.describe('Item management @TEST', () => {
   test('sam can add, cross off and restore an item', async ({ page }) => {
@@ -131,13 +140,27 @@ test.describe('Item management @TEST', () => {
   test('sam can choose a suggestion from the keyboard', async ({ page }) => {
     // Given
     await startWithList(page, sam);
+    const similarName = 'Organic extra virgin olive oil';
+    await addItem(page, similarName);
+    await page.getByRole('link', { name: 'Back to lists' }).click();
+    const listName = uniqueName('Keyboard suggestions');
+    await createList(page, listName);
+    await openList(page, listName);
     const input = page.getByRole('combobox', { name: 'Add an item' });
 
     // When
     await input.fill('oliv');
-    // The suggestion pool loads asynchronously; keys sent before the listbox opens are ignored.
-    await expect(page.getByRole('option', { name: 'olive oil' })).toBeVisible();
-    await input.press('ArrowDown');
+    const target = page.getByRole('option', { name: 'olive oil', exact: true });
+    await expect(target).toBeVisible();
+    await expect(
+      page.getByRole('option', { name: similarName, exact: true }),
+    ).toBeVisible();
+    const count = await page.getByRole('option').count();
+    for (let index = 0; index < count; index++) {
+      await input.press('ArrowDown');
+      if ((await target.getAttribute('aria-selected')) === 'true') break;
+    }
+    await expect(target).toHaveAttribute('aria-selected', 'true');
     await input.press('Enter');
 
     // Then

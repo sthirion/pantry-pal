@@ -45,3 +45,281 @@ describe('ItemRow controls', () => {
     expect(onToggle).toHaveBeenCalledTimes(3);
   });
 });
+
+const crossed: ListItem = {
+  ...item,
+  name: 'Oat milk',
+  crossedOffAt: '2026-01-02T00:00:00.000Z',
+};
+
+function setup(row: ListItem = item, others: ListItem[] = []) {
+  const onRename = vi.fn().mockResolvedValue(undefined);
+  const onDelete = vi.fn().mockResolvedValue(undefined);
+  const onToggle = vi.fn().mockResolvedValue(undefined);
+  const view = (current: ListItem) => (
+    <ul>
+      <ItemRow
+        item={current}
+        allItems={[current, ...others]}
+        highlighted={false}
+        onToggle={onToggle}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    </ul>
+  );
+  const utils = render(view(row));
+  return {
+    ...utils,
+    view,
+    onRename,
+    onDelete,
+    onToggle,
+    user: userEvent.setup(),
+  };
+}
+
+const openRename = async (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) => {
+  await user.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  return screen.getByLabelText(`New name for ${name}`) as HTMLInputElement;
+};
+
+describe('ItemRow rename from the menu', () => {
+  it.each([
+    ['an active item', item],
+    ['a crossed-off item', crossed],
+  ])(
+    'closes the menu and opens the editor with the whole name selected for %s',
+    async (_c, row) => {
+      const { user } = setup(row);
+      const menu = screen.getByRole('button', {
+        name: `Actions for ${row.name}`,
+      });
+      expect(menu).toHaveAttribute('aria-expanded', 'false');
+      expect(menu).not.toHaveAttribute('aria-controls');
+      await user.click(menu);
+      expect(menu).toHaveAttribute('aria-expanded', 'true');
+      const controlled = document.getElementById(
+        menu.getAttribute('aria-controls')!,
+      );
+      expect(controlled).toContainElement(
+        screen.getByRole('button', { name: 'Rename' }),
+      );
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+      const input = screen.getByLabelText(`New name for ${row.name}`);
+      expect(input).toHaveFocus();
+      expect(input).toHaveValue(row.name);
+      expect((input as HTMLInputElement).selectionStart).toBe(0);
+      expect((input as HTMLInputElement).selectionEnd).toBe(row.name.length);
+      expect(
+        screen.queryByRole('button', { name: 'Delete' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('collapses the menu again when the menu button is pressed twice', async () => {
+    const { user } = setup();
+    const menu = screen.getByRole('button', { name: 'Actions for Milk' });
+
+    await user.click(menu);
+    await user.click(menu);
+
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(menu).not.toHaveAttribute('aria-controls');
+    expect(
+      screen.queryByRole('button', { name: 'Rename' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(['{Enter}', ' '])(
+    'opens the menu and chooses Rename from the keyboard with %j',
+    async (key) => {
+      const { user } = setup();
+      screen.getByRole('button', { name: 'Actions for Milk' }).focus();
+
+      await user.keyboard('{Enter}');
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Rename' })).toHaveFocus();
+      await user.keyboard(key);
+
+      const input =
+        screen.getByLabelText<HTMLInputElement>('New name for Milk');
+      expect(input).toHaveFocus();
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
+    },
+  );
+  it('does not open the editor or change anything when only the menu opens', async () => {
+    const { user, onRename, onToggle, onDelete } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Milk' }));
+
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(onRename).not.toHaveBeenCalled();
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'Cancel',
+      async (u: ReturnType<typeof userEvent.setup>) =>
+        u.click(screen.getByRole('button', { name: 'Cancel' })),
+    ],
+    [
+      'Escape',
+      async (u: ReturnType<typeof userEvent.setup>) => u.keyboard('{Escape}'),
+    ],
+  ])(
+    'leaves the name unchanged and focuses the cross-off button on %s',
+    async (_c, cancel) => {
+      const { user, onRename } = setup();
+      const input = await openRename(user, 'Milk');
+      await user.type(input, ' and eggs');
+
+      await cancel(user);
+
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Cross off Milk' }),
+      ).toHaveFocus();
+      expect(onRename).not.toHaveBeenCalled();
+    },
+  );
+
+  it('focuses the restore button of a crossed-off item on Escape', async () => {
+    const { user } = setup(crossed);
+    await openRename(user, 'Oat milk');
+
+    await user.keyboard('{Escape}');
+
+    expect(
+      screen.getByRole('button', { name: 'Restore Oat milk' }),
+    ).toHaveFocus();
+  });
+
+  it('saves the new name and focuses the button carrying the saved name', async () => {
+    const { user, onRename, view, rerender } = setup();
+    const input = await openRename(user, 'Milk');
+    await user.clear(input);
+    await user.type(input, 'Oat  milk');
+    onRename.mockImplementation(async () => {
+      rerender(view({ ...item, name: 'Oat milk' }));
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onRename).toHaveBeenCalledWith(item, 'Oat milk');
+    expect(
+      screen.getByRole('button', { name: 'Cross off Oat milk' }),
+    ).toHaveFocus();
+  });
+
+  it('focuses the toggle even when the item prop updates after the editor closed', async () => {
+    const { user, view, rerender } = setup();
+    const input = await openRename(user, 'Milk');
+    await user.clear(input);
+    await user.type(input, 'Oat milk');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    rerender(view({ ...item, name: 'Oat milk' }));
+
+    expect(
+      screen.getByRole('button', { name: 'Cross off Oat milk' }),
+    ).toHaveFocus();
+  });
+
+  it.each(['Milk', '  Milk '])(
+    'closes without renaming when the saved name is unchanged (%j)',
+    async (typed) => {
+      const { user, onRename } = setup();
+      const input = await openRename(user, 'Milk');
+      await user.clear(input);
+      await user.type(input, typed);
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(onRename).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Cross off Milk' }),
+      ).toHaveFocus();
+    },
+  );
+
+  it('still renames when only the case changes', async () => {
+    const { user, onRename } = setup();
+    const input = await openRename(user, 'Milk');
+    await user.clear(input);
+    await user.type(input, 'MILK{Enter}');
+
+    expect(onRename).toHaveBeenCalledWith(item, 'MILK');
+  });
+
+  it('accepts exactly 200 characters and rejects 201, whitespace and duplicates', async () => {
+    const other: ListItem = { ...item, id: 'item-2', name: 'Eggs' };
+    const { user, onRename } = setup(item, [other]);
+    const input = await openRename(user, 'Milk');
+
+    const attempt = async (text: string) => {
+      await user.clear(input);
+      if (text) await user.paste(text);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    await attempt('a'.repeat(201));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'at most 200 characters',
+    );
+    await attempt('   ');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an item name.');
+    await attempt(' EGGS ');
+    expect(screen.getByRole('alert')).toHaveTextContent('already has an item');
+    expect(input).toBeInTheDocument();
+    expect(onRename).not.toHaveBeenCalled();
+
+    await attempt('a'.repeat(200));
+    expect(onRename).toHaveBeenCalledWith(item, 'a'.repeat(200));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('still deletes from the menu and toggles from the name', async () => {
+    const { user, onDelete, onToggle } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Cross off Milk' }));
+    expect(onToggle).toHaveBeenCalledWith(item);
+    await user.click(screen.getByRole('button', { name: 'Actions for Milk' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(onDelete).toHaveBeenCalledWith(item);
+  });
+
+  it('reports when the editor opens and closes', async () => {
+    const onEditingChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ul>
+        <ItemRow
+          item={item}
+          allItems={[item]}
+          highlighted={false}
+          onToggle={vi.fn()}
+          onRename={vi.fn()}
+          onDelete={vi.fn()}
+          onEditingChange={onEditingChange}
+        />
+      </ul>,
+    );
+
+    await openRename(user, 'Milk');
+    expect(onEditingChange).toHaveBeenLastCalledWith('item-1', true);
+    await user.keyboard('{Escape}');
+    expect(onEditingChange).toHaveBeenLastCalledWith('item-1', false);
+  });
+});
