@@ -24,14 +24,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isListItem(value: unknown): value is ListItem {
+function isListItem(
+  value: unknown,
+): value is Omit<ListItem, 'favorite'> & { favorite?: boolean } {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.listId === 'string' &&
     typeof value.name === 'string' &&
     (value.crossedOffAt === null || typeof value.crossedOffAt === 'string') &&
-    typeof value.favorite === 'boolean' &&
+    (value.favorite === undefined || typeof value.favorite === 'boolean') &&
     typeof value.version === 'number' &&
     typeof value.itemRevision === 'number' &&
     typeof value.updatedAt === 'string' &&
@@ -96,7 +98,10 @@ export function isItemMutationResponse(
   mutation: UpdateItemMutation,
 ): value is ItemMutationResponse {
   if (!isRecord(value) || !isListItem(value.item)) return false;
-  const { item } = value;
+  const item: ListItem = {
+    ...value.item,
+    favorite: value.item.favorite ?? false,
+  };
   if (
     value.mutationId !== mutation.id ||
     item.id !== mutation.itemId ||
@@ -192,7 +197,10 @@ export function parseRejection(
 ): { blocked: BlockedState; item?: ListItem } {
   const code = isRecord(body) && isRecord(body.error) ? body.error.code : null;
   const reason = REJECTION_CODES.find((known) => known === code) ?? 'rejected';
-  const item = isRecord(body) && isListItem(body.item) ? body.item : undefined;
+  const item: ListItem | undefined =
+    isRecord(body) && isListItem(body.item)
+      ? { ...body.item, favorite: body.item.favorite ?? false }
+      : undefined;
   const details = status === 400 ? readDetails(body) : [];
   return {
     blocked: {
