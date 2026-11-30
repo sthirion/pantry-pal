@@ -188,6 +188,8 @@ body::before {
 }
 
 .app-header {
+  position: relative;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -204,9 +206,30 @@ body::before {
   min-width: 0;
 }
 
-.app-header > .button {
+.app-header__account {
+  position: relative;
+  min-width: 0;
+}
+
+.app-header__account-button {
+  display: block;
+  max-width: 100%;
   padding-right: 0.75rem;
   padding-left: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header__menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  min-width: 10rem;
+}
+
+.app-header__menu .button {
+  width: 100%;
 }
 
 .app-logo {
@@ -279,6 +302,13 @@ body::before {
 
 .app-main--items {
   padding-top: 0;
+}
+
+.lists-title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .items-title-bar {
@@ -389,7 +419,9 @@ body::before {
   width: 44px;
   height: 44px;
   justify-content: center;
+  color: var(--color-text);
   font-size: 1.5rem;
+  text-decoration: none;
 }
 
 .visually-hidden {
@@ -558,6 +590,7 @@ body::before {
   flex: 0 1 auto;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   min-width: 44px;
   min-height: 44px;
   padding: 0;

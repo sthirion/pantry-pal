@@ -149,6 +149,8 @@ export async function openSignedInPage(
 }
 
 export async function createList(page: Page, name: string): Promise<void> {
+  const add = page.getByRole('button', { name: 'Add new list' });
+  if ((await add.getAttribute('aria-expanded')) === 'false') await add.click();
   await page.getByLabel('New list name').fill(name);
   await page.getByRole('button', { name: 'Create list' }).click();
   await expect(page.getByRole('link', { name })).toBeVisible();

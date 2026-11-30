@@ -1,7 +1,10 @@
+import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router';
 import { useSignOut } from '../hooks/useSignOut';
+import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
+import { useSession } from '../hooks/useSession';
 import { useSyncEngine } from '../hooks/useSyncEngine';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { SyncAlerts, SyncStatus } from './SyncStatus';
@@ -17,7 +20,17 @@ export function AppShell() {
   const { t } = useTranslation();
   const signOut = useSignOut();
   const status = useSyncStatus();
+  const session = useSession();
+  const menu = useDismissiblePopup();
+  const menuId = useId();
   useSyncEngine();
+  const identity =
+    session.status === 'signedIn'
+      ? t('account.identity', {
+          name: session.me.user.name,
+          household: session.me.household.name,
+        })
+      : null;
   const alerts = (
     <>
       {signOut.isError && (
@@ -36,14 +49,53 @@ export function AppShell() {
           <AppLogo />
           {!status.online && <OfflineDetails />}
         </div>
-        <button
-          type="button"
-          className="button button--secondary"
-          disabled={signOut.isPending}
-          onClick={() => signOut.mutate()}
-        >
-          {signOut.isPending ? t('signOut.pending') : t('signOut.button')}
-        </button>
+        {identity && (
+          <div
+            className="app-header__account"
+            onBlur={menu.onBlur}
+            onKeyDown={menu.onKeyDown}
+          >
+            <button
+              ref={menu.triggerRef}
+              type="button"
+              className="button button--secondary app-header__account-button"
+              title={identity}
+              aria-haspopup="menu"
+              aria-expanded={menu.open}
+              aria-controls={menu.open ? menuId : undefined}
+              onPointerDown={menu.onTriggerPointerDown}
+              onClick={() =>
+                menu.open ? menu.close(true) : menu.setOpen(true)
+              }
+            >
+              {identity}
+            </button>
+            {menu.open && (
+              <div
+                id={menuId}
+                ref={menu.panelRef}
+                role="menu"
+                className="popup app-header__menu"
+                onPointerDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
+              >
+                <button
+                  ref={menu.closeRef}
+                  type="button"
+                  role="menuitem"
+                  className="button button--secondary"
+                  disabled={signOut.isPending}
+                  onClick={() => signOut.mutate()}
+                >
+                  {signOut.isPending
+                    ? t('signOut.pending')
+                    : t('signOut.button')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </header>
       <SyncStatus status={status} />
       <div className="app-scroll">

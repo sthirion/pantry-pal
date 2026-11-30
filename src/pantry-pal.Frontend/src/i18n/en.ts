@@ -16,15 +16,18 @@ export const en = {
   },
   lists: {
     title: 'Lists',
-    empty: 'No lists yet. Create your first list above.',
-    welcome: 'Signed in as {{name}} ({{household}}).',
+    empty: 'No lists yet. Use Add new list to create your first list.',
     loadError: 'Could not load your lists. Please reload the page.',
     count: '{{count, number}}',
     noItemsLeft: 'no items left',
     remaining_one: '{{count, number}} item left',
     remaining_other: '{{count, number}} items left',
     cancel: 'Cancel',
-    create: { label: 'New list name', submit: 'Create list' },
+    create: {
+      open: 'Add new list',
+      label: 'New list name',
+      submit: 'Create list',
+    },
     errors: {
       empty: 'Enter a list name.',
       tooLong: 'A list name can have at most {{max}} characters.',
@@ -130,6 +133,9 @@ export const en = {
       confirm_other: 'Remove {{count}} crossed-off items?',
       confirmButton: 'Clear crossed off',
     },
+  },
+  account: {
+    identity: '{{name}} ({{household}})',
   },
   signOut: {
     button: 'Sign out',

@@ -1,6 +1,7 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import * as addIcon from '@fortawesome/free-solid-svg-icons/faPlus';
 import { useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
-import { useSession } from '../hooks/useSession';
 import { useListActions } from '../hooks/useListActions';
 import { useLists } from '../hooks/useLists';
 import { CreateListForm } from '../components/CreateListForm';
@@ -11,22 +12,44 @@ import type { ShellContext } from '../components/AppShell';
 export function ListsPage() {
   const { t } = useTranslation();
   const shell = useOutletContext<ShellContext | null>();
-  const session = useSession();
   const { loaded, error, summaries } = useLists();
   const actions = useListActions();
+  const [creating, setCreating] = useState(false);
+  const formId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const lists = summaries.map((s) => s.list);
+
+  useEffect(() => {
+    if (creating && loaded && !error) inputRef.current?.focus();
+  }, [creating, loaded, error]);
+
   return (
     <main className="app-main">
       {shell?.alerts}
-      <h1>{t('lists.title')}</h1>
-      {session.status === 'signedIn' && (
-        <p className="muted">
-          {t('lists.welcome', {
-            name: session.me.user.name,
-            household: session.me.household.name,
-          })}
-        </p>
-      )}
+      <div className="lists-title-bar">
+        <h1>{t('lists.title')}</h1>
+        {loaded && !error && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('lists.create.open')}
+            title={t('lists.create.open')}
+            aria-expanded={creating}
+            aria-controls={formId}
+            onClick={() => setCreating((open) => !open)}
+          >
+            <svg
+              viewBox={`0 0 ${addIcon.width} ${addIcon.height}`}
+              width="20"
+              height="20"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d={addIcon.svgPathData} />
+            </svg>
+          </button>
+        )}
+      </div>
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}
@@ -39,7 +62,13 @@ export function ListsPage() {
       )}
       {loaded && !error && (
         <>
-          <CreateListForm lists={lists} onCreate={actions.create} />
+          <div id={formId} hidden={!creating}>
+            <CreateListForm
+              lists={lists}
+              onCreate={actions.create}
+              inputRef={inputRef}
+            />
+          </div>
           {summaries.length === 0 ? (
             <p>{t('lists.empty')}</p>
           ) : (

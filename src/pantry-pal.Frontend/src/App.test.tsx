@@ -109,7 +109,9 @@ describe('routing and session guard', () => {
     expect(
       await screen.findByRole('heading', { name: 'Lists' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Signed in as Sam (The Smiths).')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Sam (The Smiths)' }),
+    ).toBeVisible();
   });
 
   it('shows a not-found page inside the shell for unknown paths when signed in', async () => {
@@ -195,11 +197,30 @@ describe('sign in', () => {
 });
 
 describe('sign out', () => {
+  it('opens the account menu and returns focus on Escape', async () => {
+    server.signedIn = true;
+    const user = renderApp('/lists');
+    const account = await screen.findByRole('button', {
+      name: 'Sam (The Smiths)',
+    });
+
+    expect(account).toHaveAttribute('aria-expanded', 'false');
+    await user.click(account);
+    expect(account).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(account).toHaveFocus();
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
   it('clears local data and returns to the sign-in screen', async () => {
     server.signedIn = true;
     const clear = vi.spyOn(localData, 'clearLocalData').mockResolvedValue();
     const user = renderApp('/lists');
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(
       await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeInTheDocument();
@@ -210,7 +231,10 @@ describe('sign out', () => {
     server.signedIn = true;
     vi.spyOn(localData, 'clearLocalData').mockRejectedValue(new Error('boom'));
     const user = renderApp('/lists');
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Local data was not cleared',
     );
@@ -222,7 +246,10 @@ describe('sign out', () => {
     server.signOutStatus = 500;
     const clear = vi.spyOn(localData, 'clearLocalData').mockResolvedValue();
     const user = renderApp('/lists');
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(clear).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Lists' })).toBeInTheDocument();

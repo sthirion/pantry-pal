@@ -224,7 +224,7 @@ test.describe('Sticky list header @TEST', () => {
     await openLongList(page);
 
     const back = page.getByRole('link', { name: 'Back to lists' });
-    await page.getByRole('button', { name: 'Sign out' }).focus();
+    await page.getByRole('button', { name: 'Sam (The Smiths)' }).focus();
     await page.keyboard.press('Tab');
     await expect(back).toBeFocused();
 
