@@ -139,6 +139,25 @@ describe('ListsPage', () => {
     ]);
   });
 
+  it('keeps the draft and reports a local save failure', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/No lists yet/);
+    await user.click(screen.getByRole('button', { name: 'Add new list' }));
+    await user.type(screen.getByLabelText('New list name'), 'Market');
+    const save = vi
+      .spyOn(db.lists, 'put')
+      .mockRejectedValueOnce(new Error('save failed'));
+
+    await user.click(screen.getByRole('button', { name: 'Create list' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not save this list name. Please try again.',
+    );
+    expect(screen.getByLabelText('New list name')).toHaveValue('Market');
+    save.mockRestore();
+  });
+
   it.each([
     ['an empty name', '   ', 'Enter a list name.'],
     ['a name over 100 characters', 'a'.repeat(101), 'at most 100 characters'],

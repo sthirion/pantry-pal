@@ -82,6 +82,7 @@ test.describe('List management @TEST', () => {
     await createList(page, name);
 
     // When
+    await page.getByRole('button', { name: 'Add new list' }).click();
     await page.getByLabel('New list name').fill(name);
     await page.getByRole('button', { name: 'Create list' }).click();
 

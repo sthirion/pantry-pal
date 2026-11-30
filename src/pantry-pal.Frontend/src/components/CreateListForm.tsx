@@ -9,25 +9,43 @@ interface Props {
   lists: readonly ShoppingList[];
   onCreate: (name: string) => Promise<unknown>;
   inputRef: RefObject<HTMLInputElement | null>;
+  onCreated?: () => void;
+  onCancel?: () => void;
 }
 
-export function CreateListForm({ lists, onCreate, inputRef }: Props) {
+export function CreateListForm({
+  lists,
+  onCreate,
+  inputRef,
+  onCreated,
+  onCancel,
+}: Props) {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const inputId = useId();
   const errorId = useId();
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const problem = validateListName(name, lists);
     if (problem) {
       setError(t(`lists.errors.${problem}`, { max: LIST_NAME_MAX }));
       return;
     }
     setError(null);
-    await onCreate(displayName(name));
-    setName('');
+    setBusy(true);
+    try {
+      await onCreate(displayName(name));
+      setName('');
+      onCreated?.();
+    } catch {
+      setError(t('lists.errors.saveFailed'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -50,9 +68,21 @@ export function CreateListForm({ lists, onCreate, inputRef }: Props) {
           </p>
         )}
       </div>
-      <button type="submit" className="button">
-        {t('lists.create.submit')}
-      </button>
+      <div className="list-form__actions">
+        <button type="submit" className="button" disabled={busy}>
+          {t('lists.create.submit')}
+        </button>
+        {onCancel && (
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            {t('lists.cancel')}
+          </button>
+        )}
+      </div>
     </form>
   );
 }
