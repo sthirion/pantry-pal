@@ -35,6 +35,12 @@ export const en = {
       saveFailed: 'Could not save this list name. Please try again.',
       deleteFailed: 'Could not delete this list. Please try again.',
     },
+    pane: {
+      open: 'Open list',
+      selectTitle: 'Select a list',
+      selectPrompt: 'Select a list to see its items.',
+      selected: 'Showing list {{name}}',
+    },
     menu: { button: 'Actions for {{name}}' },
     rename: {
       button: 'Rename {{name}}',

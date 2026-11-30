@@ -5,13 +5,19 @@ import type { ShoppingList } from '@pantry-pal/shared';
 interface Props {
   readonly list: ShoppingList;
   readonly remaining: number;
+  readonly selected?: boolean;
 }
 
-export function ListRow({ list, remaining }: Props) {
+export function ListRow({ list, remaining, selected = false }: Props) {
   const { t } = useTranslation();
   return (
-    <li className="list-row">
-      <Link to={`/lists/${list.id}`} className="list-row__link" tabIndex={0}>
+    <li className={`list-row${selected ? ' list-row--selected' : ''}`}>
+      <Link
+        to={`/lists/${list.id}`}
+        className="list-row__link"
+        aria-current={selected ? 'page' : undefined}
+        tabIndex={0}
+      >
         <span className="list-row__name">{list.name}</span>{' '}
         {remaining > 0 && (
           <span className="count-pill" aria-hidden="true">

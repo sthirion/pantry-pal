@@ -20,6 +20,8 @@ interface Props {
   name?: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
   actions?: ListActions;
+  /** False when the lists stay visible beside the list, so there is nothing to go back to. */
+  showBack?: boolean;
 }
 
 function useReducedMotion() {
@@ -40,7 +42,12 @@ function useReducedMotion() {
   return reduced;
 }
 
-export function ListTitleBar({ name, headingRef, actions }: Props) {
+export function ListTitleBar({
+  name,
+  headingRef,
+  actions,
+  showBack = true,
+}: Props) {
   const { t } = useTranslation();
   const id = useId();
   const menuId = useId();
@@ -201,23 +208,25 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
       onBlur={popup.onBlur}
       onKeyDown={popup.onKeyDown}
     >
-      <Link
-        to="/lists"
-        className="items-title-bar__back"
-        aria-label={t('items.back')}
-        tabIndex={0}
-      >
-        <svg
-          viewBox={`0 0 ${backIcon.width} ${backIcon.height}`}
-          width="15"
-          height="24"
-          fill="currentColor"
-          data-icon={backIcon.iconName}
-          aria-hidden="true"
+      {showBack && (
+        <Link
+          to="/lists"
+          className="items-title-bar__back"
+          aria-label={t('items.back')}
+          tabIndex={0}
         >
-          <path d={backIcon.svgPathData} />
-        </svg>
-      </Link>
+          <svg
+            viewBox={`0 0 ${backIcon.width} ${backIcon.height}`}
+            width="15"
+            height="24"
+            fill="currentColor"
+            data-icon={backIcon.iconName}
+            aria-hidden="true"
+          >
+            <path d={backIcon.svgPathData} />
+          </svg>
+        </Link>
+      )}
       {name && mode !== 'rename' && (
         <h1
           ref={headingRef}

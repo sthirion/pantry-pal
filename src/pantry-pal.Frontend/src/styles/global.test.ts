@@ -7,6 +7,38 @@ const css = readFileSync(join(import.meta.dirname, 'global.css'), 'utf8');
 const ruleFor = (selector: string): string =>
   css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
+describe('wide two-pane layout', () => {
+  it('scrolls each pane on its own while the shell scroll area stays still', () => {
+    expect(ruleFor('\\.app-scroll:has\\(\\.app-main--split\\)')).toMatch(
+      /overflow:\s*hidden/,
+    );
+    expect(ruleFor('\\.app-main--split')).toMatch(/height:\s*100cqh/);
+    expect(ruleFor('\\.split-pane')).toMatch(/overflow-y:\s*auto/);
+    expect(ruleFor('\\.split-pane')).toMatch(/min-height:\s*0/);
+  });
+
+  it('keeps the visible focus ring unclipped by the panes that scroll', () => {
+    const ring = ruleFor('(?:^|\\n):focus-visible');
+    expect(ring).toMatch(/outline:\s*3px solid var\(--color-focus\)/);
+    expect(ring).toMatch(/outline-offset:\s*2px/);
+    const inset = Number(
+      /padding-inline:\s*(\d+)px/.exec(ruleFor('\\.split-pane'))?.[1],
+    );
+    expect(inset).toBeGreaterThanOrEqual(5);
+    expect(ruleFor('\\.app-scroll:has\\(\\.app-main--split\\)')).toMatch(
+      /padding-inline:\s*0/,
+    );
+    expect(ruleFor('\\.split-pane')).not.toMatch(/outline/);
+  });
+
+  it('marks the selected list with more than colour', () => {
+    expect(ruleFor('\\.list-row--selected')).toMatch(/box-shadow:\s*inset/);
+    expect(ruleFor('\\.list-row--selected \\.list-row__name')).toMatch(
+      /text-decoration:\s*underline/,
+    );
+  });
+});
+
 describe('sync status summary layout', () => {
   it('reserves one line while empty instead of collapsing', () => {
     expect(css).not.toContain('.sync-status__summary:empty');

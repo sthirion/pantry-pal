@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ItemsPage } from './pages/ItemsPage';
+import { ListsLayout } from './pages/ListsLayout';
 import { ListsPage } from './pages/ListsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
@@ -15,8 +16,10 @@ export function App() {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppShell />}>
             <Route path="/" element={<Navigate to="/lists" replace />} />
-            <Route path="/lists" element={<ListsPage />} />
-            <Route path="/lists/:listId" element={<ItemsPage />} />
+            <Route element={<ListsLayout />}>
+              <Route path="/lists" element={<ListsPage />} />
+              <Route path="/lists/:listId" element={<ItemsPage />} />
+            </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
