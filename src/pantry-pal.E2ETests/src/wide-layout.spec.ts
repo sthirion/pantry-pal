@@ -12,6 +12,7 @@ import {
   joinList,
   openList,
   sam,
+  seed,
   startWithList,
   syncPair,
   tabTo,
@@ -668,7 +669,12 @@ mockedTest.describe('Wide layout scrolling @TEST', () => {
       ).toBeVisible();
       await expect(lastItem).toBeAttached();
       await expect(lastList).toBeAttached();
+      // The first status region is the sync summary, which precedes the main landmark.
+      const summary = page.getByRole('status').first();
       const headerBefore = await header.boundingBox();
+      const summaryBefore = await summary.boundingBox();
+      expect(headerBefore).not.toBeNull();
+      expect(summaryBefore).not.toBeNull();
       const scrollTop = (pane: Locator) => pane.evaluate((el) => el.scrollTop);
       const atBottom = (pane: Locator) =>
         pane.evaluate(
@@ -676,13 +682,30 @@ mockedTest.describe('Wide layout scrolling @TEST', () => {
         );
       const overflows = (pane: Locator) =>
         pane.evaluate((el) => el.scrollHeight > el.clientHeight);
-      const shellOverflows = page.getByRole('main').evaluate((main) => {
-        const shell = main.parentElement!;
-        return shell.scrollHeight > shell.clientHeight;
-      });
+      // The shell is the main landmark's grandparent (shell > scroll area > main).
+      const frame = () =>
+        page.getByRole('main').evaluate((main) => {
+          const scroll = main.parentElement!;
+          const shell = scroll.parentElement!;
+          return {
+            mainHeight: main.getBoundingClientRect().height,
+            scrollAreaTop: scroll.scrollTop,
+            scrollAreaOverflows: scroll.scrollHeight > scroll.clientHeight,
+            shellTop: shell.scrollTop,
+            shellOverflows: shell.scrollHeight > shell.clientHeight,
+            pageTop: document.documentElement.scrollTop,
+          };
+        });
+      const frameBefore = await frame();
 
       // Then
-      expect(await shellOverflows).toBe(false);
+      expect(frameBefore).toMatchObject({
+        scrollAreaTop: 0,
+        scrollAreaOverflows: false,
+        shellTop: 0,
+        shellOverflows: false,
+        pageTop: 0,
+      });
       expect(await overflows(lists)).toBe(true);
       expect(await overflows(items)).toBe(true);
 
@@ -699,6 +722,9 @@ mockedTest.describe('Wide layout scrolling @TEST', () => {
         lists.getByRole('heading', { name: 'Lists', exact: true }),
       ).toBeInViewport();
       await expect(lastList).toBeInViewport();
+      expect(await frame()).toEqual(frameBefore);
+      expect(await header.boundingBox()).toEqual(headerBefore);
+      expect(await summary.boundingBox()).toEqual(summaryBefore);
 
       // When
       await items.hover();
@@ -712,10 +738,58 @@ mockedTest.describe('Wide layout scrolling @TEST', () => {
         items.getByRole('heading', { name: 'List 00' }),
       ).toBeInViewport();
       await expect(lastItem).toBeInViewport();
-      expect((await header.boundingBox())?.y).toBeCloseTo(headerBefore!.y);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollTop),
-      ).toBe(0);
+      expect(await frame()).toEqual(frameBefore);
+      expect(await header.boundingBox()).toEqual(headerBefore);
+      expect(await summary.boundingBox()).toEqual(summaryBefore);
     },
   );
+});
+
+test.describe('Wide layout sign-in @TEST', () => {
+  test.use(wideContext);
+
+  test('resizing across the breakpoint keeps the typed sign-in and its error', async ({
+    page,
+  }) => {
+    // Given
+    await page.goto('/sign-in');
+    const email = page.getByLabel('Email');
+    const password = page.getByLabel('Password');
+    const heading = page.getByRole('heading', { name: 'Sign in' });
+    const alert = page
+      .getByRole('alert')
+      .filter({ hasText: 'Email or password is incorrect' });
+    await email.fill(sam.email);
+    await password.fill('not-the-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(alert).toBeVisible();
+    await password.focus();
+
+    for (const width of [NARROW_WIDTH, BREAKPOINT, NARROW_WIDTH]) {
+      // When
+      await setWidth(page, width);
+
+      // Then
+      await expect(heading).toBeVisible();
+      await expect(email).toHaveValue(sam.email);
+      await expect(password).toHaveValue('not-the-password');
+      await expect(password).toBeFocused();
+      await expect(alert).toBeVisible();
+      await expect(page.getByRole('banner')).toHaveCount(0);
+      expect(pathOf(page)).toBe('/sign-in');
+    }
+
+    // When
+    await setWidth(page, BREAKPOINT);
+    await password.fill(sam.password);
+    await password.press('Enter');
+
+    // Then
+    await expect(listsHeading(page)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: `Sam (${seed.households.a})` }),
+    ).toBeVisible();
+    await expect(placeholder(page)).toBeVisible();
+    expect(pathOf(page)).toBe('/lists');
+  });
 });
