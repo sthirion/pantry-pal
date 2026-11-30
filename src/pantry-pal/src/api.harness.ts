@@ -119,11 +119,9 @@ function registerTestRoutes(
     throw new Error('token=XYZ987');
   });
   app.get('/api/test/throw-string', () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error
     throw 'boom';
   });
   app.get('/api/test/throw-object', () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error
     throw { message: 'boom', stack: 'at secret.ts:1' };
   });
   app.get('/api/test/http/:status', (c) => {
