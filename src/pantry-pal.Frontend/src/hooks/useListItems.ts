@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
 import type { ListItem, ShoppingList } from '@pantry-pal/shared';
 import { db } from '../services/db';
+import { withListDefaults } from '../services/listsView';
 
 export interface ListItemsState {
   /** False until the first read from the local store finishes. */
@@ -19,7 +20,7 @@ async function read(listId: string) {
     db.items.where('listId').equals(listId).toArray(),
   ]);
   return {
-    list: list && list.deletedAt === null ? list : null,
+    list: list && list.deletedAt === null ? withListDefaults(list) : null,
     items: items.filter((item) => item.deletedAt === null),
   };
 }

@@ -4,6 +4,9 @@ export type ItemMutationRejectionCode =
   | 'BASE_VERSION_AHEAD'
   | 'MUTATION_ID_REUSED';
 
+/** List mutations reject with the same stable codes as item mutations. */
+export type ListMutationRejectionCode = ItemMutationRejectionCode;
+
 export type ApiErrorCode =
   | 'validation_failed'
   | 'unauthenticated'

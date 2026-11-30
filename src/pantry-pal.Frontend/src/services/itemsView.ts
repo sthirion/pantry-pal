@@ -6,9 +6,9 @@ export const ITEM_NAME_MAX = 200;
 export type ItemNameError = 'empty' | 'tooLong' | 'duplicate';
 
 export interface ItemSections {
-  /** Not crossed off, in the order they were added. */
+  /** Not crossed off: favourites first, then the others, each group in the order they were added. */
   active: ListItem[];
-  /** Crossed off, most recently crossed off first. */
+  /** Crossed off, most recently crossed off first; a favourite stays here and keeps its place. */
   crossedOff: ListItem[];
 }
 
@@ -52,7 +52,11 @@ export function splitItems(items: readonly ListItem[]): ItemSections {
   const live = items.filter((item) => item.deletedAt === null);
   const active = live
     .filter((item) => item.crossedOffAt === null)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort(
+      (a, b) =>
+        Number(b.favorite) - Number(a.favorite) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
   const crossedOff = live
     .filter((item) => item.crossedOffAt !== null)
     .sort((a, b) =>

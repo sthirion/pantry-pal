@@ -7,6 +7,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
+import type { ListColor } from '@pantry-pal/shared';
 
 /** Better Auth core `user` table. Timestamps use `timestamp_ms` because Better Auth writes `Date`s. */
 export const user = sqliteTable(
@@ -122,12 +123,65 @@ export const shoppingList = sqliteTable(
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),
+    favorite: integer('favorite', { mode: 'boolean' }).notNull().default(false),
+    /** A palette key; the API validates it, so an unknown stored value is never written. */
+    color: text('color').$type<ListColor>(),
+    /** Per-list merge revision, separate from the household-wide `version` sync cursor. */
+    listRevision: integer('list_revision').notNull().default(1),
+    /** Greatest `listRevision` whose journal entry was pruned; 0 while the history is complete. */
+    prunedThroughListRevision: integer('pruned_through_list_revision')
+      .notNull()
+      .default(0),
   },
   (t) => [
     uniqueIndex('shopping_list_household_name_key_live_unique')
       .on(t.householdId, t.nameKey)
       .where(sql`${t.deletedAt} IS NULL`),
     index('shopping_list_household_version_idx').on(t.householdId, t.version),
+  ],
+);
+
+/** One row per accepted list change: the fields it changed, ordered by `listRevision`. */
+export const listChange = sqliteTable(
+  'list_change',
+  {
+    listId: text('list_id')
+      .notNull()
+      .references(() => shoppingList.id, { onDelete: 'cascade' }),
+    householdId: text('household_id').notNull(),
+    listRevision: integer('list_revision').notNull(),
+    mutationId: text('mutation_id').notNull(),
+    /** JSON array of the changed field names. */
+    fields: text('fields').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.listId, t.listRevision] }),
+    index('list_change_created_at_idx').on(t.createdAt),
+  ],
+);
+
+/** Idempotency receipt of an accepted list mutation; lives as long as its list. */
+export const listMutationReceipt = sqliteTable(
+  'list_mutation_receipt',
+  {
+    householdId: text('household_id').notNull(),
+    mutationId: text('mutation_id').notNull(),
+    listId: text('list_id')
+      .notNull()
+      .references(() => shoppingList.id, { onDelete: 'cascade' }),
+    baseListRevision: integer('base_list_revision').notNull(),
+    /** Canonical JSON of the normalized patch. */
+    changes: text('changes').notNull(),
+    /** JSON array of the fields the mutation applied. */
+    appliedFields: text('applied_fields').notNull(),
+    /** JSON array of `{ field, attemptedValue, serverValue }`. */
+    conflicts: text('conflicts').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.householdId, t.mutationId] }),
+    index('list_mutation_receipt_list_id_idx').on(t.listId),
   ],
 );
 
@@ -149,6 +203,13 @@ export const listItem = sqliteTable(
     prunedThroughItemRevision: integer('pruned_through_item_revision')
       .notNull()
       .default(0),
+    /** Household-wide favourite flag; always false on a soft-deleted row (see docs in story 48 design.md). */
+    favorite: integer('favorite', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * Action time (epoch ms) of the winning explicit favourite intent: the ordering register of favorite.
+     * Null until an explicit intent is recorded; favorite always equals the winning intent's value.
+     */
+    favoriteIntentAt: integer('favorite_intent_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),

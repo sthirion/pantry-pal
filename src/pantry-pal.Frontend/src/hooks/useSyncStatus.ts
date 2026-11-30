@@ -11,9 +11,10 @@ export interface SyncStatus {
 }
 
 async function countNeedingReview(): Promise<number> {
-  const [blocked, conflicts, householdId] = await Promise.all([
+  const [blocked, conflicts, listReviews, householdId] = await Promise.all([
     db.outbox.filter((entry) => entry.blocked !== undefined).count(),
     db.itemConflicts.count(),
+    db.listConflicts.count(),
     getMeta<string>('householdId'),
   ]);
   const retained = householdId
@@ -22,7 +23,7 @@ async function countNeedingReview(): Promise<number> {
         .equals([householdId, 'review'])
         .count()
     : 0;
-  return blocked + conflicts + retained;
+  return blocked + conflicts + listReviews + retained;
 }
 
 async function countAllPending(): Promise<number> {

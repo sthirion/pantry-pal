@@ -2,6 +2,7 @@ import { and, eq, isNotNull, lt, lte, max, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../db/database.js';
 import {
   itemChange,
+  listChange,
   listItem,
   maintenanceState,
   shoppingList,
@@ -124,6 +125,35 @@ export class MaintenanceService {
     });
   }
 
+  /**
+   * Deletes list journal entries at least 25 hours old and raises each affected list's pruning watermark
+   * to its greatest deleted revision, in one transaction. Returns the number of entries deleted.
+   */
+  pruneListJournal(): number {
+    const cutoff = this.now() - JOURNAL_RETENTION_MS;
+    return this.db.transaction((tx) => {
+      const expired = lte(listChange.createdAt, cutoff);
+      const watermarks = tx
+        .select({
+          listId: listChange.listId,
+          through: max(listChange.listRevision),
+        })
+        .from(listChange)
+        .where(expired)
+        .groupBy(listChange.listId)
+        .all();
+      for (const { listId, through } of watermarks) {
+        tx.update(shoppingList)
+          .set({
+            prunedThroughListRevision: sql`max(${shoppingList.prunedThroughListRevision}, ${through})`,
+          })
+          .where(eq(shoppingList.id, listId))
+          .run();
+      }
+      return tx.delete(listChange).where(expired).run().changes;
+    });
+  }
+
   /** True when the purge never ran or last ran more than 24 hours ago. */
   isOverdue(): boolean {
     const row = this.db
@@ -136,7 +166,7 @@ export class MaintenanceService {
 }
 
 /**
- * Prunes the item journal at startup and then every hour. Returns a function that stops it.
+ * Prunes the item and list journals at startup and then every hour. Returns a function that stops it.
  */
 export function startJournalPruneScheduler(
   service: MaintenanceService,
@@ -145,14 +175,23 @@ export function startJournalPruneScheduler(
     onError = console.error,
   }: { intervalMs?: number; onError?: (error: unknown) => void } = {},
 ): () => void {
-  const run = () => {
+  const report = (error: unknown) => {
     try {
-      service.pruneItemJournal();
-    } catch (error) {
+      onError(error);
+    } catch {
+      // A failing error handler must never break the scheduler.
+    }
+  };
+  const run = () => {
+    // Each journal is pruned independently so one failure never starves the other.
+    for (const prune of [
+      () => service.pruneItemJournal(),
+      () => service.pruneListJournal(),
+    ]) {
       try {
-        onError(error);
-      } catch {
-        // A failing error handler must never break the scheduler.
+        prune();
+      } catch (error) {
+        report(error);
       }
     }
   };

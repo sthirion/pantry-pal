@@ -4,6 +4,7 @@ import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
 import {
   itemChange,
+  listChange,
   listItem,
   maintenanceState,
   shoppingList,
@@ -415,6 +416,152 @@ describe('MaintenanceService.pruneItemJournal', () => {
     expect(() => service.pruneItemJournal()).toThrow('delete failed');
     expect(journalRevisions('a')).toEqual([2]);
     expect(watermark('a')).toBe(0);
+  });
+});
+
+describe('MaintenanceService.pruneListJournal', () => {
+  const addListChange = (
+    listId: string,
+    listRevision: number,
+    createdAt: number,
+  ) =>
+    db
+      .insert(listChange)
+      .values({
+        listId,
+        householdId: 'h1',
+        listRevision,
+        mutationId: `m-${listId}-${listRevision}`,
+        fields: '["favorite"]',
+        createdAt,
+      })
+      .run();
+  const revisions = (listId: string) =>
+    db
+      .select({ revision: listChange.listRevision })
+      .from(listChange)
+      .where(eq(listChange.listId, listId))
+      .orderBy(listChange.listRevision)
+      .all()
+      .map((r) => r.revision);
+  const listWatermark = (listId: string) =>
+    db.select().from(shoppingList).where(eq(shoppingList.id, listId)).get()
+      ?.prunedThroughListRevision;
+
+  beforeEach(() => {
+    addList('a', 'h1', 1, null);
+    addList('b', 'h1', 2, null);
+  });
+
+  it('deletes entries at least 25 hours old and keeps younger ones', () => {
+    addListChange('a', 2, NOW - 26 * HOUR);
+    addListChange('a', 3, NOW - 25 * HOUR);
+    addListChange('a', 4, NOW - 25 * HOUR + 1);
+    addListChange('a', 5, NOW - 24 * HOUR);
+
+    expect(service.pruneListJournal()).toBe(2);
+    expect(revisions('a')).toEqual([4, 5]);
+  });
+
+  it('raises the watermark to the greatest deleted revision per list', () => {
+    addListChange('a', 2, NOW - 30 * HOUR);
+    addListChange('a', 3, NOW - 26 * HOUR);
+    addListChange('a', 4, NOW - 1 * HOUR);
+    addListChange('b', 2, NOW - 26 * HOUR);
+
+    service.pruneListJournal();
+
+    expect(listWatermark('a')).toBe(3);
+    expect(listWatermark('b')).toBe(2);
+  });
+
+  it('leaves the watermark alone for a list with nothing to prune', () => {
+    addListChange('a', 2, NOW - 1 * HOUR);
+
+    expect(service.pruneListJournal()).toBe(0);
+    expect(listWatermark('a')).toBe(0);
+  });
+
+  it('never lowers an existing watermark', () => {
+    db.$client.exec(
+      "UPDATE shopping_list SET pruned_through_list_revision = 9 WHERE id = 'a'",
+    );
+    addListChange('a', 2, NOW - 30 * HOUR);
+
+    service.pruneListJournal();
+
+    expect(listWatermark('a')).toBe(9);
+  });
+
+  it('rolls back the deletes and watermarks when the watermark update fails', () => {
+    addListChange('a', 2, NOW - 30 * HOUR);
+    addListChange('b', 2, NOW - 26 * HOUR);
+    db.$client.exec(
+      "CREATE TRIGGER fail_watermark BEFORE UPDATE ON shopping_list WHEN OLD.id = 'b' BEGIN SELECT RAISE(ABORT, 'watermark failed'); END",
+    );
+
+    expect(() => service.pruneListJournal()).toThrow('watermark failed');
+    expect(revisions('a')).toEqual([2]);
+    expect(revisions('b')).toEqual([2]);
+    expect(listWatermark('a')).toBe(0);
+    expect(listWatermark('b')).toBe(0);
+  });
+
+  it('rolls back the watermarks when the delete fails', () => {
+    addListChange('a', 2, NOW - 30 * HOUR);
+    db.$client.exec(
+      "CREATE TRIGGER fail_delete BEFORE DELETE ON list_change BEGIN SELECT RAISE(ABORT, 'delete failed'); END",
+    );
+
+    expect(() => service.pruneListJournal()).toThrow('delete failed');
+    expect(revisions('a')).toEqual([2]);
+    expect(listWatermark('a')).toBe(0);
+  });
+});
+
+describe('startJournalPruneScheduler list journal', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    return () => vi.useRealTimers();
+  });
+
+  it('prunes the list journal at startup and then every hour', () => {
+    const prune = vi.spyOn(service, 'pruneListJournal');
+    const stop = startJournalPruneScheduler(service);
+
+    expect(prune).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(JOURNAL_PRUNE_INTERVAL_MS);
+    expect(prune).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('still prunes the list journal when the item journal prune fails', () => {
+    const onError = vi.fn();
+    const failure = new Error('item prune failed');
+    vi.spyOn(service, 'pruneItemJournal').mockImplementation(() => {
+      throw failure;
+    });
+    const prune = vi.spyOn(service, 'pruneListJournal');
+    const stop = startJournalPruneScheduler(service, { onError });
+
+    expect(onError).toHaveBeenCalledWith(failure);
+    expect(prune).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('still prunes the item journal when the list journal prune fails', () => {
+    const onError = vi.fn();
+    const failure = new Error('list prune failed');
+    vi.spyOn(service, 'pruneListJournal').mockImplementation(() => {
+      throw failure;
+    });
+    const prune = vi.spyOn(service, 'pruneItemJournal');
+    const stop = startJournalPruneScheduler(service, { onError });
+
+    expect(onError).toHaveBeenCalledWith(failure);
+    expect(prune).toHaveBeenCalledTimes(1);
+    stop();
   });
 });
 

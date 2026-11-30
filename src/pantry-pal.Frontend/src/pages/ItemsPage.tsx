@@ -7,6 +7,7 @@ import { AddItemForm } from '../components/AddItemForm';
 import { ClearCrossedOff } from '../components/ClearCrossedOff';
 import { ItemRecovery } from '../components/ItemRecovery';
 import { ItemRow } from '../components/ItemRow';
+import { ListRecovery } from '../components/ListRecovery';
 import { ListTitleBar } from '../components/ListTitleBar';
 import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
@@ -14,6 +15,7 @@ import { useDeletedWhileEditing } from '../hooks/useDeletedWhileEditing';
 import { useItemRecovery } from '../hooks/useItemRecovery';
 import { useListItems } from '../hooks/useListItems';
 import { useListActions } from '../hooks/useListActions';
+import { useListRecovery } from '../hooks/useListRecovery';
 import { useLists } from '../hooks/useLists';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
@@ -50,9 +52,12 @@ export function OpenList({
   const listActions = useListActions();
   const lists = useLists();
   const recovery = useItemRecovery(listId);
+  const listReviews = useListRecovery(listId);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [favoriteError, setFavoriteError] = useState('');
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
   const orderedIds = useMemo(
     () => [...active, ...crossedOff].map((item) => item.id),
@@ -78,6 +83,23 @@ export function OpenList({
   };
   const rename = (item: ListItem, name: string) =>
     actions.update(item.id, name, item.crossedOffAt !== null);
+  const favorite = async (item: ListItem, value: boolean) => {
+    setHighlightedId(null);
+    editing.dismiss();
+    setFavoriteError('');
+    try {
+      await actions.setFavorite(item.id, value);
+    } catch (error) {
+      setAnnouncement('');
+      setFavoriteError(t('items.favorite.failed', { name: item.name }));
+      throw error;
+    }
+    setAnnouncement(
+      t(value ? 'items.favorite.added' : 'items.favorite.removed', {
+        name: item.name,
+      }),
+    );
+  };
 
   const renderRow = (item: ListItem) => (
     <ItemRow
@@ -87,6 +109,7 @@ export function OpenList({
       highlighted={item.id === highlightedId}
       onToggle={toggle}
       onRename={rename}
+      onFavorite={favorite}
       onDelete={(target) => actions.remove(target.id)}
       onEditingChange={editing.onEditingChange}
     />
@@ -105,6 +128,9 @@ export function OpenList({
                 allLists: lists.summaries.map((summary) => summary.list),
                 itemCount: items.length,
                 onRename: (name) => listActions.rename(listId, name),
+                onSetFavorite: (favorite) =>
+                  listActions.setFavorite(listId, favorite),
+                onSetColor: (color) => listActions.setColor(listId, color),
                 onDelete: async () => {
                   await listActions.remove(listId);
                   navigate('/lists', { replace: true });
@@ -138,6 +164,11 @@ export function OpenList({
           {editing.deleted && (
             <p role="alert">{t('items.deletedWhileEditing')}</p>
           )}
+          <ListRecovery
+            entries={listReviews}
+            onDismiss={resolve(listActions.dismissReview)}
+            onResubmit={resolve(listActions.resubmitReview)}
+          />
           <ItemRecovery
             conflicts={recovery.conflicts}
             blocked={recovery.blocked}
@@ -146,6 +177,14 @@ export function OpenList({
             onDiscard={resolve(actions.discardBlockedEdit)}
             onRetry={resolve(actions.resubmitBlockedEdit)}
           />
+          <p role="status" aria-live="polite" className="visually-hidden">
+            {announcement}
+          </p>
+          {favoriteError && (
+            <p role="alert" className="error-text">
+              {favoriteError}
+            </p>
+          )}
           <AddItemForm
             items={items}
             onAdd={actions.add}

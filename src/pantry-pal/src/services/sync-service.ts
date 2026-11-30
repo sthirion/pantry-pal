@@ -4,7 +4,7 @@ import type { AppDatabase } from '../db/database.js';
 import { householdVersion } from '../db/household-cursor.js';
 import { listItem, shoppingList, syncState } from '../db/schema.js';
 import { toListItem } from './item-access.js';
-import { toShoppingList } from './list-service.js';
+import { toShoppingList } from './list-access.js';
 
 export class SyncService {
   constructor(private readonly db: AppDatabase) {}

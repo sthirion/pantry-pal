@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { ShoppingList } from '@pantry-pal/shared';
+import { tintClasses } from '../services/listsView';
 
 interface Props {
   readonly list: ShoppingList;
@@ -10,9 +11,10 @@ interface Props {
 
 export function ListRow({ list, remaining, selected = false }: Props) {
   const { t } = useTranslation();
+  const tint = tintClasses(list.color);
   return (
     <li
-      className={`list-row list-row--list${selected ? ' list-row--selected' : ''}`}
+      className={`${tint ? `list-row ${tint}` : 'list-row'} list-row--list${selected ? ' list-row--selected' : ''}`}
     >
       <Link
         to={`/lists/${list.id}`}
@@ -21,6 +23,16 @@ export function ListRow({ list, remaining, selected = false }: Props) {
         tabIndex={0}
       >
         <span className="list-row__name">{list.name}</span>{' '}
+        {list.favorite && (
+          <>
+            <span className="list-row__star" aria-hidden="true">
+              ★
+            </span>
+            <span className="visually-hidden">
+              {t('lists.favorite.label')}
+            </span>{' '}
+          </>
+        )}
         {remaining > 0 && (
           <span className="count-pill" aria-hidden="true">
             {t('lists.count', { count: remaining })}

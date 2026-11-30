@@ -9,6 +9,7 @@ const item: ListItem = {
   listId: 'list-1',
   name: 'Milk',
   crossedOffAt: null,
+  favorite: false,
   version: 1,
   itemRevision: 1,
   updatedAt: '2026-01-01T00:00:00.000Z',
@@ -27,6 +28,7 @@ describe('ItemRow controls', () => {
           highlighted={false}
           onToggle={onToggle}
           onRename={vi.fn()}
+          onFavorite={vi.fn()}
           onDelete={vi.fn()}
         />
       </ul>,
@@ -56,6 +58,7 @@ function setup(row: ListItem = item, others: ListItem[] = []) {
   const onRename = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn().mockResolvedValue(undefined);
   const onToggle = vi.fn().mockResolvedValue(undefined);
+  const onFavorite = vi.fn().mockResolvedValue(undefined);
   const view = (current: ListItem) => (
     <ul>
       <ItemRow
@@ -64,6 +67,7 @@ function setup(row: ListItem = item, others: ListItem[] = []) {
         highlighted={false}
         onToggle={onToggle}
         onRename={onRename}
+        onFavorite={onFavorite}
         onDelete={onDelete}
       />
     </ul>
@@ -72,6 +76,7 @@ function setup(row: ListItem = item, others: ListItem[] = []) {
   return {
     ...utils,
     view,
+    onFavorite,
     onRename,
     onDelete,
     onToggle,
@@ -321,5 +326,121 @@ describe('ItemRow rename from the menu', () => {
     expect(onEditingChange).toHaveBeenLastCalledWith('item-1', true);
     await user.keyboard('{Escape}');
     expect(onEditingChange).toHaveBeenLastCalledWith('item-1', false);
+  });
+});
+
+describe('ItemRow favourite', () => {
+  const favourite: ListItem = { ...item, favorite: true };
+  const openMenu = async (
+    user: ReturnType<typeof userEvent.setup>,
+    name = 'Milk',
+  ) => user.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+
+  it('offers to mark a plain item as favourite from its menu', async () => {
+    const { user, onFavorite } = setup();
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    expect(onFavorite).toHaveBeenCalledTimes(1);
+    expect(onFavorite).toHaveBeenCalledWith(item, true);
+  });
+
+  it('offers to remove the favourite of a favourite item and passes false', async () => {
+    const { user, onFavorite } = setup(favourite);
+    await openMenu(user);
+    expect(
+      screen.queryByRole('button', { name: 'Mark as favourite' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove favourite' }));
+    expect(onFavorite).toHaveBeenCalledWith(favourite, false);
+  });
+
+  it('can be operated with the keyboard', async () => {
+    const { user, onFavorite } = setup();
+    screen.getByRole('button', { name: 'Actions for Milk' }).focus();
+    await user.keyboard('{Enter}');
+    await user.tab(); // Rename
+    await user.tab(); // Favourite
+    expect(
+      screen.getByRole('button', { name: 'Mark as favourite' }),
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onFavorite).toHaveBeenCalledTimes(1);
+
+    await openMenu(user);
+    screen.getByRole('button', { name: 'Mark as favourite' }).focus();
+    await user.keyboard(' ');
+    expect(onFavorite).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no star and no favourite text for a plain item', () => {
+    setup();
+    expect(screen.queryByText('Favourite')).not.toBeInTheDocument();
+    expect(document.querySelector('.item-row__star')).toBeNull();
+  });
+
+  it('shows a decorative star and describes a favourite item as Favourite', () => {
+    setup(favourite);
+    const star = document.querySelector('.item-row__star');
+    expect(star).toHaveAttribute('aria-hidden', 'true');
+    const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
+    expect(toggle).toHaveAccessibleDescription('Favourite');
+    expect(screen.getByText('Favourite')).toHaveClass('visually-hidden');
+  });
+
+  it('describes a crossed-off favourite as both crossed off and favourite', () => {
+    setup({ ...crossed, favorite: true });
+    const toggle = screen.getByRole('button', { name: 'Restore Oat milk' });
+    expect(toggle).toHaveAccessibleDescription('Crossed off Favourite');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(document.querySelector('.item-row__star')).not.toBeNull();
+  });
+
+  it('closes the menu and keeps focus on the menu trigger after the toggle', async () => {
+    const { user } = setup();
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    expect(
+      screen.queryByRole('button', { name: 'Mark as favourite' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Actions for Milk' }),
+    ).toHaveFocus();
+  });
+
+  it('puts focus back on the menu trigger when the favourite value arrives and the row re-renders', async () => {
+    const { user, view, rerender } = setup();
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    // The page moves the row: focus is lost before the new state renders.
+    (document.activeElement as HTMLElement).blur();
+    rerender(view(favourite));
+    expect(
+      screen.getByRole('button', { name: 'Actions for Milk' }),
+    ).toHaveFocus();
+  });
+
+  it('does not pull focus back later when the favourite change failed', async () => {
+    const { user, view, rerender, onFavorite } = setup();
+    onFavorite.mockRejectedValueOnce(new Error('failed'));
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
+    toggle.focus();
+    rerender(view(favourite)); // arrives later through a sync, not through this tap
+    expect(
+      screen.getByRole('button', { name: 'Actions for Milk' }),
+    ).not.toHaveFocus();
+    expect(onFavorite).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the favourite state when the item is renamed', async () => {
+    const { user, onRename } = setup(favourite);
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const input = screen.getByRole('textbox');
+    await user.clear(input);
+    await user.type(input, 'Oat milk{Enter}');
+    expect(onRename).toHaveBeenCalledWith(favourite, 'Oat milk');
+    expect(onRename.mock.calls[0]![0].favorite).toBe(true);
   });
 });

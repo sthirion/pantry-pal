@@ -1,15 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { nameKey } from '@pantry-pal/shared';
+import { LIST_COLORS, nameKey } from '@pantry-pal/shared';
+import type { ListColor } from '@pantry-pal/shared';
 import { createHousehold, createUser } from './admin-commands.js';
 import { ORIGIN, useHarness } from './api.harness.js';
 import {
   changeCounter,
   householdMember,
+  listChange,
   listItem,
+  listMutationReceipt,
   shoppingList,
 } from './db/schema.js';
 import { HouseholdEventHub } from './realtime/household-event-hub.js';
+import { MaintenanceService } from './services/maintenance-service.js';
 
 const PASSWORD = 'correct horse';
 const FORBIDDEN = '{"error":{"code":"forbidden","message":"Forbidden."}}';
@@ -37,6 +41,8 @@ const THIRD_ID = '0192f0c2-0000-7000-8000-00000000000c';
 const MISSING_ID = '0192f0c2-0000-7000-8000-0000000000ff';
 const ITEM_1 = '0192f0c2-0000-7000-8000-000000000101';
 const ITEM_2 = '0192f0c2-0000-7000-8000-000000000102';
+const mid = (n: number) =>
+  `0192f0c4-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 
 const prompt = (pw: string) => () => Promise.resolve(pw);
 
@@ -60,8 +66,60 @@ function shoppingListJson(
   version: number,
   updatedAt: string,
   deletedAt: string | null = null,
+  listRevision = 1,
+  fields: { favorite?: boolean; color?: string | null } = {},
 ) {
-  return { id, name, version, updatedAt, deletedAt };
+  return {
+    id,
+    name,
+    favorite: fields.favorite ?? false,
+    color: fields.color ?? null,
+    version,
+    listRevision,
+    updatedAt,
+    deletedAt,
+  };
+}
+
+const mutationBody = (o: Record<string, unknown> = {}) => ({
+  mutationId: mid(1),
+  baseListRevision: 1,
+  changes: { favorite: true },
+  ...o,
+});
+
+const mutationBodyWithout = (key: string) =>
+  Object.fromEntries(Object.entries(mutationBody()).filter(([k]) => k !== key));
+
+function accepted(o: {
+  mutationId: string;
+  list: ReturnType<typeof shoppingListJson>;
+  version: number;
+  appliedFields: string[];
+  conflicts?: unknown[];
+  replayed?: boolean;
+}) {
+  return {
+    mutationId: o.mutationId,
+    list: o.list,
+    listRevision: o.list.listRevision,
+    version: o.version,
+    appliedFields: o.appliedFields,
+    conflicts: o.conflicts ?? [],
+    replayed: o.replayed ?? false,
+  };
+}
+
+function projection(r: typeof shoppingList.$inferSelect) {
+  return shoppingListJson(
+    r.id,
+    r.name,
+    r.version,
+    iso(r.updatedAt),
+    r.deletedAt === null ? null : iso(r.deletedAt),
+    r.listRevision,
+    { favorite: r.favorite, color: r.color },
+  );
 }
 
 function validation(...details: Array<{ path: string; message?: string }>) {
@@ -205,6 +263,10 @@ describe('Lists API', () => {
     name?: string;
     updatedAt?: number;
     deletedAt?: number | null;
+    favorite?: boolean;
+    color?: ListColor | null;
+    listRevision?: number;
+    prunedThrough?: number;
   }) {
     const id = o.id ?? LIST_ID;
     const name = o.name ?? 'Groceries';
@@ -220,6 +282,10 @@ describe('Lists API', () => {
         createdAt: STORED,
         updatedAt: o.updatedAt ?? STORED,
         deletedAt: o.deletedAt ?? null,
+        favorite: o.favorite ?? false,
+        color: o.color ?? null,
+        listRevision: o.listRevision ?? 1,
+        prunedThroughListRevision: o.prunedThrough ?? 0,
       })
       .run();
     ctx.h.db
@@ -565,7 +631,7 @@ describe('Lists API', () => {
       // Then the rename is applied with the next shared version
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Renamed', 2, NEWER),
+        list: shoppingListJson(LIST_ID, 'Renamed', 2, NEWER, null, 2),
         applied: true,
       });
       expect(counter()).toBe(2);
@@ -586,7 +652,7 @@ describe('Lists API', () => {
       // Then equality is applied
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Renamed', 2, iso(STORED)),
+        list: shoppingListJson(LIST_ID, 'Renamed', 2, iso(STORED), null, 2),
         applied: true,
       });
       expect(events).toEqual([2]);
@@ -1569,6 +1635,1739 @@ describe('Lists API', () => {
       expect(snapshot()).toEqual(before);
       expect(events1).toEqual([]);
       expect(events2).toEqual([]);
+    });
+  });
+
+  describe('favourite and colour', () => {
+    type Patch = { name?: string; favorite?: boolean; color?: string | null };
+    type Row = [string, Patch, Patch];
+
+    const mutate = (body: unknown, o: Send = {}, id = LIST_ID) =>
+      put(id, { cookie: cookieA, ...o, body });
+
+    const cursor = (householdId: string) => {
+      const { lists, items } = snapshot();
+      return Math.max(
+        0,
+        ...lists
+          .filter((l) => l.householdId === householdId)
+          .map((l) => l.version),
+        ...items
+          .filter((i) => i.householdId === householdId)
+          .map((i) => i.version),
+      );
+    };
+
+    const journalOf = (id: string) =>
+      ctx.h.db
+        .select()
+        .from(listChange)
+        .where(eq(listChange.listId, id))
+        .all()
+        .sort((a, b) => a.listRevision - b.listRevision);
+
+    const receipts = () =>
+      ctx.h.db
+        .select()
+        .from(listMutationReceipt)
+        .all()
+        .sort((a, b) =>
+          `${a.householdId}|${a.mutationId}`.localeCompare(
+            `${b.householdId}|${b.mutationId}`,
+          ),
+        );
+
+    /** Everything a mutation may touch: rows, counter, journal and receipts. */
+    const mutationState = () => ({
+      ...snapshot(),
+      journal: ctx.h.db
+        .select()
+        .from(listChange)
+        .all()
+        .sort((a, b) =>
+          `${a.listId}|${String(a.listRevision).padStart(9, '0')}`.localeCompare(
+            `${b.listId}|${String(b.listRevision).padStart(9, '0')}`,
+          ),
+        ),
+      receipts: receipts(),
+    });
+
+    function seedJournal(
+      id: string,
+      listRevision: number,
+      fields: string[],
+      createdAt = STORED,
+    ) {
+      ctx.h.db
+        .insert(listChange)
+        .values({
+          listId: id,
+          householdId: h1,
+          listRevision,
+          mutationId: mid(0x100 + listRevision),
+          fields: JSON.stringify(fields),
+          createdAt,
+        })
+        .run();
+    }
+
+    const journalRow = (
+      id: string,
+      listRevision: number,
+      fields: string[],
+      mutationId: unknown = expect.any(String),
+      createdAt = NOW,
+    ) => ({
+      listId: id,
+      householdId: h1,
+      listRevision,
+      mutationId,
+      fields: JSON.stringify(fields),
+      createdAt,
+    });
+
+    function rejection(code: string, id: string) {
+      const stored = row(id)!;
+      return {
+        error: { code, message: expect.any(String) },
+        list: projection(stored),
+        listRevision: stored.listRevision,
+        version: cursor(stored.householdId),
+      };
+    }
+
+    const bothOrders = (rows: Row[]): Row[] =>
+      rows.flatMap(([label, first, second]): Row[] => [
+        [`${label}, the first change arriving first`, first, second],
+        [`${label}, the second change arriving first`, second, first],
+      ]);
+
+    describe('create and legacy upsert', () => {
+      it('PUT with favorite and color creates the list with both values at revision 1', async () => {
+        // Given a member of household one and a subscriber
+        const events = watch(h1);
+
+        // When they create a favourite list with a colour
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: iso(STORED),
+            favorite: true,
+            color: 'teal',
+          },
+        });
+
+        // Then both values are returned and stored, and no journal entry exists for the create
+        expect(res.status).toBe(201);
+        expect(await res.json()).toEqual({
+          list: shoppingListJson(
+            LIST_ID,
+            'Groceries',
+            1,
+            iso(STORED),
+            null,
+            1,
+            { favorite: true, color: 'teal' },
+          ),
+          applied: true,
+        });
+        expect(row(LIST_ID)).toMatchObject({
+          favorite: true,
+          color: 'teal',
+          listRevision: 1,
+          prunedThroughListRevision: 0,
+        });
+        expect(journalOf(LIST_ID)).toEqual([]);
+        expect(events).toEqual([1]);
+      });
+
+      it('PUT without favorite and color creates a list that is not a favourite and has no colour', async () => {
+        // Given a member of household one
+        // When they create a list without the new fields
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Groceries', changedAt: iso(STORED) },
+        });
+
+        // Then the defaults are returned and stored
+        expect(res.status).toBe(201);
+        expect((await res.json()).list).toMatchObject({
+          favorite: false,
+          color: null,
+          listRevision: 1,
+        });
+        expect(row(LIST_ID)).toMatchObject({
+          favorite: false,
+          color: null,
+          listRevision: 1,
+          prunedThroughListRevision: 0,
+        });
+      });
+
+      it.each([...LIST_COLORS])(
+        'PUT with color %s creates the list with that colour',
+        async (color) => {
+          // Given a member of household one
+          // When they create a list with a palette colour
+          const res = await put(LIST_ID, {
+            cookie: cookieA,
+            body: { name: 'Groceries', changedAt: iso(STORED), color },
+          });
+
+          // Then the colour is returned and stored
+          expect(res.status).toBe(201);
+          expect((await res.json()).list.color).toBe(color);
+          expect(row(LIST_ID)?.color).toBe(color);
+        },
+      );
+
+      it('PUT renaming without favorite and color keeps both values and journals the name', async () => {
+        // Given a favourite red list
+        seedList({ favorite: true, color: 'red' });
+        const events = watch(h1);
+        const v = counter();
+
+        // When a legacy rename omits favorite and color
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Renamed', changedAt: NEWER },
+        });
+
+        // Then the omitted fields are unchanged and the name journal entry bumps the revision
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          list: shoppingListJson(LIST_ID, 'Renamed', v + 1, NEWER, null, 2, {
+            favorite: true,
+            color: 'red',
+          }),
+          applied: true,
+        });
+        expect(journalOf(LIST_ID)).toEqual([journalRow(LIST_ID, 2, ['name'])]);
+        expect(events).toEqual([v + 1]);
+      });
+
+      it('PUT with explicit favorite false and color null clears both and keeps updatedAt', async () => {
+        // Given a favourite red list
+        seedList({ favorite: true, color: 'red' });
+        const v = counter();
+
+        // When a legacy upsert sends the explicit defaults
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: NEWER,
+            favorite: false,
+            color: null,
+          },
+        });
+
+        // Then both are cleared, the revision advances and updatedAt stays at the last rename
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          list: shoppingListJson(
+            LIST_ID,
+            'Groceries',
+            v + 1,
+            iso(STORED),
+            null,
+            2,
+          ),
+          applied: true,
+        });
+        expect(journalOf(LIST_ID)).toEqual([
+          journalRow(LIST_ID, 2, ['favorite', 'color']),
+        ]);
+      });
+
+      it('PUT with explicit values equal to the stored ones returns applied false without a new version', async () => {
+        // Given a favourite red list and a subscriber
+        seedList({ favorite: true, color: 'red' });
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When the same values are sent with a newer changedAt
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: NEWER,
+            favorite: true,
+            color: 'red',
+          },
+        });
+
+        // Then it is an idempotent no-op
+        expect(res.status).toBe(200);
+        expect((await res.json()).applied).toBe(false);
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT changing only favorite applies it, advances version and revision, and keeps updatedAt', async () => {
+        // Given a plain list
+        seedList({});
+        const v = counter();
+
+        // When a legacy upsert with the same name favourites it
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Groceries', changedAt: NEWER, favorite: true },
+        });
+
+        // Then only the favourite flag changes
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          list: shoppingListJson(
+            LIST_ID,
+            'Groceries',
+            v + 1,
+            iso(STORED),
+            null,
+            2,
+            { favorite: true },
+          ),
+          applied: true,
+        });
+        expect(journalOf(LIST_ID)).toEqual([
+          journalRow(LIST_ID, 2, ['favorite']),
+        ]);
+      });
+
+      it('PUT with an older changedAt ignores favorite and color', async () => {
+        // Given a plain list and a subscriber
+        seedList({});
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When a stale legacy upsert carries favorite and color
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: OLDER,
+            favorite: true,
+            color: 'blue',
+          },
+        });
+
+        // Then nothing is applied
+        expect(res.status).toBe(200);
+        expect((await res.json()).applied).toBe(false);
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT on a soft-deleted list restores it and applies favorite and color', async () => {
+        // Given a soft-deleted list
+        seedList({ deletedAt: STORED });
+        const v = counter();
+
+        // When a legacy upsert with a newer changedAt carries favorite and color
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: NEWER,
+            favorite: true,
+            color: 'green',
+          },
+        });
+
+        // Then it is restored with both values
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          list: shoppingListJson(LIST_ID, 'Groceries', v + 1, NEWER, null, 2, {
+            favorite: true,
+            color: 'green',
+          }),
+          applied: true,
+        });
+      });
+
+      it('PUT for an unknown id stays a legacy create and never enters mutation dispatch', async () => {
+        // Given no list with the id
+        // When a legacy upsert is sent
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Groceries', changedAt: iso(STORED) },
+        });
+
+        // Then it is created without a receipt or journal entry
+        expect(res.status).toBe(201);
+        expect(receipts()).toEqual([]);
+        expect(journalOf(LIST_ID)).toEqual([]);
+      });
+    });
+
+    describe('validation', () => {
+      it.each([
+        ['an uppercase key', 'Red'],
+        ['a name outside the palette', 'pink'],
+        ['an empty string', ''],
+        ['a number', 5],
+        ['a boolean', true],
+        ['an object', {}],
+      ])(
+        'PUT with color as %s returns 400 for color and creates nothing',
+        async (_label, color) => {
+          // Given an invalid colour
+          const events = watch(h1);
+
+          // When the list is created
+          const res = await put(LIST_ID, {
+            cookie: cookieA,
+            body: { name: 'Groceries', changedAt: iso(STORED), color },
+          });
+
+          // Then the colour path is reported
+          expect(res.status).toBe(400);
+          expect(await res.json()).toEqual(validation({ path: 'color' }));
+          expect(snapshot()).toEqual({ lists: [], items: [], counter: 0 });
+          expect(events).toEqual([]);
+        },
+      );
+
+      it.each([
+        ['a string', 'true'],
+        ['a number', 1],
+        ['null', null],
+        ['an object', {}],
+      ])(
+        'PUT with favorite as %s returns 400 for favorite and creates nothing',
+        async (_label, favorite) => {
+          // Given an invalid favourite flag
+          // When the list is created
+          const res = await put(LIST_ID, {
+            cookie: cookieA,
+            body: { name: 'Groceries', changedAt: iso(STORED), favorite },
+          });
+
+          // Then the favorite path is reported
+          expect(res.status).toBe(400);
+          expect(await res.json()).toEqual(validation({ path: 'favorite' }));
+          expect(snapshot()).toEqual({ lists: [], items: [], counter: 0 });
+        },
+      );
+
+      it('PUT with an invalid favorite and color on an existing list reports both and changes nothing', async () => {
+        // Given a favourite red list
+        seedList({ favorite: true, color: 'red' });
+        const before = mutationState();
+
+        // When an update carries an invalid flag and colour
+        const res = await put(LIST_ID, {
+          cookie: cookieA,
+          body: {
+            name: 'Groceries',
+            changedAt: NEWER,
+            favorite: 'no',
+            color: 'pink',
+          },
+        });
+
+        // Then both paths are reported and the list is untouched
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual(
+          validation({ path: 'favorite' }, { path: 'color' }),
+        );
+        expect(mutationState()).toEqual(before);
+      });
+
+      const rows: Array<
+        [string, unknown, Array<{ path: string; message?: string }>]
+      > = [
+        [
+          'an empty changes object',
+          mutationBody({ changes: {} }),
+          [{ path: 'changes' }],
+        ],
+        [
+          'an unknown changes field',
+          mutationBody({ changes: { favorite: true, pinned: true } }),
+          [{ path: 'changes' }],
+        ],
+        [
+          'a householdId changes field',
+          mutationBody({
+            changes: {
+              favorite: true,
+              householdId: 'ffffffff-ffff-7fff-8fff-ffffffffffff',
+            },
+          }),
+          [{ path: 'changes' }],
+        ],
+        [
+          'a null favorite',
+          mutationBody({ changes: { favorite: null } }),
+          [{ path: 'changes.favorite' }],
+        ],
+        [
+          'a string favorite',
+          mutationBody({ changes: { favorite: 'true' } }),
+          [{ path: 'changes.favorite' }],
+        ],
+        [
+          'a numeric favorite',
+          mutationBody({ changes: { favorite: 1 } }),
+          [{ path: 'changes.favorite' }],
+        ],
+        [
+          'an uppercase color',
+          mutationBody({ changes: { color: 'Red' } }),
+          [{ path: 'changes.color' }],
+        ],
+        [
+          'a color outside the palette',
+          mutationBody({ changes: { color: 'pink' } }),
+          [{ path: 'changes.color' }],
+        ],
+        [
+          'an empty color',
+          mutationBody({ changes: { color: '' } }),
+          [{ path: 'changes.color' }],
+        ],
+        [
+          'a numeric color',
+          mutationBody({ changes: { color: 5 } }),
+          [{ path: 'changes.color' }],
+        ],
+        [
+          'a boolean color',
+          mutationBody({ changes: { color: false } }),
+          [{ path: 'changes.color' }],
+        ],
+        [
+          'an invalid favorite and color',
+          mutationBody({ changes: { favorite: 'no', color: 'pink' } }),
+          [{ path: 'changes.favorite' }, { path: 'changes.color' }],
+        ],
+        [
+          'an empty name',
+          mutationBody({ changes: { name: '' } }),
+          [{ path: 'changes.name', message: NAME_LENGTH }],
+        ],
+        [
+          'a 101-character name',
+          mutationBody({ changes: { name: 'a'.repeat(101) } }),
+          [{ path: 'changes.name', message: NAME_LENGTH }],
+        ],
+        [
+          'a missing mutationId',
+          mutationBodyWithout('mutationId'),
+          [{ path: 'mutationId' }],
+        ],
+        [
+          'a non-UUID mutationId',
+          mutationBody({ mutationId: 'abc' }),
+          [{ path: 'mutationId' }],
+        ],
+        [
+          'a missing baseListRevision',
+          mutationBodyWithout('baseListRevision'),
+          [{ path: 'baseListRevision' }],
+        ],
+        ...([0, -1, 1.5, '1', null, 2 ** 53] as unknown[]).map(
+          (value): [string, unknown, Array<{ path: string }>] => [
+            `baseListRevision ${String(value)}`,
+            mutationBody({ baseListRevision: value }),
+            [{ path: 'baseListRevision' }],
+          ],
+        ),
+        [
+          'a missing changes',
+          mutationBodyWithout('changes'),
+          [{ path: 'changes' }],
+        ],
+        [
+          'an extra householdId field',
+          mutationBody({ householdId: 'ffffffff-ffff-7fff-8fff-ffffffffffff' }),
+          [{ path: '' }],
+        ],
+        [
+          'legacy fields next to a mutationId',
+          { name: 'Groceries', changedAt: NEWER, mutationId: mid(1) },
+          [{ path: 'baseListRevision' }, { path: 'changes' }, { path: '' }],
+        ],
+        [
+          'only changes',
+          { changes: { favorite: true } },
+          [{ path: 'mutationId' }, { path: 'baseListRevision' }],
+        ],
+        [
+          'only a mutationId',
+          { mutationId: mid(1) },
+          [{ path: 'baseListRevision' }, { path: 'changes' }],
+        ],
+      ];
+
+      it.each(rows)(
+        'PUT mutation with %s returns 400 and writes nothing',
+        async (_label, body, details) => {
+          // Given a list and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const before = mutationState();
+
+          // When the invalid mutation is sent
+          const res = await mutate(body);
+
+          // Then the failing paths are reported and nothing is stored
+          expect(res.status).toBe(400);
+          expect(await res.json()).toEqual(validation(...details));
+          expect(mutationState()).toEqual(before);
+          expect(events).toEqual([]);
+        },
+      );
+
+      it.each([...LIST_COLORS])(
+        'PUT mutation setting color %s is applied',
+        async (color) => {
+          // Given a plain list
+          seedList({});
+
+          // When a palette colour is set
+          const res = await mutate(mutationBody({ changes: { color } }));
+
+          // Then it is applied and stored
+          expect(res.status).toBe(200);
+          const body = await res.json();
+          expect(body.appliedFields).toEqual(['color']);
+          expect(body.list.color).toBe(color);
+          expect(row(LIST_ID)?.color).toBe(color);
+        },
+      );
+
+      it('PUT mutation with color null restores the default colour', async () => {
+        // Given a red list
+        seedList({ color: 'red' });
+
+        // When the colour is cleared
+        const res = await mutate(mutationBody({ changes: { color: null } }));
+
+        // Then it is applied as a change to the colour field
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual(['color']);
+        expect(body.list.color).toBeNull();
+        expect(row(LIST_ID)?.color).toBeNull();
+      });
+
+      it.each([
+        ['a 1-character name', 'a', 'a'],
+        [
+          'a 100-character name after collapsing whitespace',
+          `${'a'.repeat(49)} \t  ${'b'.repeat(50)}`,
+          `${'a'.repeat(49)} ${'b'.repeat(50)}`,
+        ],
+      ])(
+        'PUT mutation renaming to %s is applied with the normalized name',
+        async (_label, sent, stored) => {
+          // Given a plain list
+          seedList({});
+
+          // When the boundary name is submitted
+          const res = await mutate(mutationBody({ changes: { name: sent } }));
+
+          // Then it is stored in its normalized form with its key
+          expect(res.status).toBe(200);
+          expect(row(LIST_ID)).toMatchObject({
+            name: stored,
+            nameKey: nameKey(stored),
+          });
+        },
+      );
+    });
+
+    describe('field merge', () => {
+      const DISJOINT: Row[] = [
+        [
+          'renaming and favouriting',
+          { name: 'Weekly shop' },
+          { favorite: true },
+        ],
+        ['renaming and colouring', { name: 'Weekly shop' }, { color: 'teal' }],
+        ['favouriting and colouring', { favorite: true }, { color: 'blue' }],
+      ];
+
+      it.each(bothOrders(DISJOINT))(
+        'PUT mutation %s keeps both changes of two devices based on the same revision',
+        async (_label, early, late) => {
+          // Given two devices holding list revision 1 and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const events2 = watch(h2);
+          const v = counter();
+          const merged = {
+            name: 'Groceries',
+            favorite: false,
+            color: null,
+            ...early,
+            ...late,
+          };
+
+          // When the two changes arrive one after the other, both based on revision 1
+          const first = await mutate(
+            mutationBody({ mutationId: mid(1), changes: early }),
+          );
+          const second = await mutate(
+            mutationBody({ mutationId: mid(2), changes: late }),
+          );
+
+          // Then both apply on top of each other without a conflict
+          expect(first.status).toBe(200);
+          expect(second.status).toBe(200);
+          expect(await second.json()).toEqual(
+            accepted({
+              mutationId: mid(2),
+              list: shoppingListJson(
+                LIST_ID,
+                merged.name,
+                v + 2,
+                iso(merged.name === 'Groceries' ? STORED : NOW),
+                null,
+                3,
+                { favorite: merged.favorite, color: merged.color },
+              ),
+              version: v + 2,
+              appliedFields: Object.keys(late),
+            }),
+          );
+          expect(row(LIST_ID)).toMatchObject({
+            ...merged,
+            nameKey: nameKey(merged.name),
+            listRevision: 3,
+            version: v + 2,
+          });
+          expect(journalOf(LIST_ID)).toEqual([
+            journalRow(LIST_ID, 2, Object.keys(early), mid(1)),
+            journalRow(LIST_ID, 3, Object.keys(late), mid(2)),
+          ]);
+          expect(events).toEqual([v + 1, v + 2]);
+          expect(events2).toEqual([]);
+        },
+      );
+
+      it('PUT mutation changing name, favorite and color together applies all three as one revision', async () => {
+        // Given a plain list and a subscriber
+        seedList({});
+        const events = watch(h1);
+        const v = counter();
+
+        // When every field is changed in one mutation
+        const res = await mutate(
+          mutationBody({
+            changes: {
+              name: ' Weekly   shop ',
+              favorite: true,
+              color: 'purple',
+            },
+          }),
+        );
+
+        // Then all three apply atomically with one journal entry and one receipt
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual(
+          accepted({
+            mutationId: mid(1),
+            list: shoppingListJson(
+              LIST_ID,
+              'Weekly shop',
+              v + 1,
+              iso(NOW),
+              null,
+              2,
+              { favorite: true, color: 'purple' },
+            ),
+            version: v + 1,
+            appliedFields: ['name', 'favorite', 'color'],
+          }),
+        );
+        expect(row(LIST_ID)).toMatchObject({
+          nameKey: nameKey('Weekly shop'),
+          updatedAt: NOW,
+        });
+        expect(journalOf(LIST_ID)).toEqual([
+          journalRow(LIST_ID, 2, ['name', 'favorite', 'color'], mid(1)),
+        ]);
+        expect(receipts()).toEqual([
+          {
+            householdId: h1,
+            mutationId: mid(1),
+            listId: LIST_ID,
+            baseListRevision: 1,
+            changes: JSON.stringify({
+              name: 'Weekly shop',
+              favorite: true,
+              color: 'purple',
+            }),
+            appliedFields: '["name","favorite","color"]',
+            conflicts: '[]',
+            createdAt: NOW,
+          },
+        ]);
+        expect(events).toEqual([v + 1]);
+      });
+
+      it.each([
+        ['favorite', { favorite: true }],
+        ['color', { color: 'teal' }],
+      ] as Array<[string, Patch]>)(
+        'PUT mutation changing only %s keeps updatedAt and advances version and revision',
+        async (_label, changes) => {
+          // Given a list last renamed at the stored instant
+          seedList({});
+          const v = counter();
+
+          // When only that field changes
+          const res = await mutate(mutationBody({ changes }));
+
+          // Then updatedAt still means the last rename, create or delete
+          expect(res.status).toBe(200);
+          expect((await res.json()).list).toMatchObject({
+            version: v + 1,
+            listRevision: 2,
+            updatedAt: iso(STORED),
+          });
+        },
+      );
+
+      it('PUT mutation chained on the returned listRevision applies in order', async () => {
+        // Given a first accepted mutation
+        seedList({});
+        const first = await (await mutate(mutationBody())).json();
+
+        // When the next one is based on the returned listRevision
+        const res = await mutate(
+          mutationBody({
+            mutationId: mid(2),
+            baseListRevision: first.listRevision,
+            changes: { color: 'red' },
+          }),
+        );
+
+        // Then it applies without a conflict as revision 3
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.listRevision).toBe(3);
+        expect(body.conflicts).toEqual([]);
+        expect(body.list).toMatchObject({ favorite: true, color: 'red' });
+      });
+
+      it('PUT mutation renaming to a name another live list uses returns 409 name_taken and persists nothing', async () => {
+        // Given two lists and a subscriber
+        seedList({});
+        seedList({ id: OTHER_ID, name: 'Market' });
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When a rename that also favourites collides with the other list's name
+        const res = await mutate(
+          mutationBody({ changes: { name: 'market', favorite: true } }),
+        );
+
+        // Then the whole mutation is rejected, so the favourite is not applied either
+        expect(res.status).toBe(409);
+        expect(await res.text()).toBe(NAME_TAKEN);
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it.each([
+        ['the rejected rename first', 'rename', 'favorite'],
+        ['the favourite first', 'favorite', 'rename'],
+      ])(
+        'PUT mutation with %s leaves an independently queued favourite applied',
+        async (_label, firstKind, secondKind) => {
+          // Given two lists and one queued mutation per field
+          seedList({});
+          seedList({ id: OTHER_ID, name: 'Market' });
+          const queued: Record<string, Record<string, unknown>> = {
+            rename: mutationBody({
+              mutationId: mid(1),
+              changes: { name: 'market' },
+            }),
+            favorite: mutationBody({
+              mutationId: mid(2),
+              changes: { favorite: true },
+            }),
+          };
+
+          // When both are sent in either order
+          const first = await mutate(queued[firstKind]);
+          const second = await mutate(queued[secondKind]);
+
+          // Then the rename is rejected and the favourite is applied
+          const statuses = {
+            [firstKind]: first.status,
+            [secondKind]: second.status,
+          };
+          expect(statuses).toEqual({ rename: 409, favorite: 200 });
+          expect(row(LIST_ID)).toMatchObject({
+            name: 'Groceries',
+            favorite: true,
+            listRevision: 2,
+          });
+        },
+      );
+    });
+
+    describe('same-field conflicts', () => {
+      const SAME_FIELD: Row[] = [
+        ['renaming twice', { name: 'Weekly shop' }, { name: 'Big shop' }],
+        ['colouring twice', { color: 'teal' }, { color: 'blue' }],
+      ];
+
+      it.each(bothOrders(SAME_FIELD))(
+        'PUT mutation %s keeps the arrived value and reports the other as a conflict',
+        async (_label, early, late) => {
+          // Given two devices holding list revision 1 and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const v = counter();
+          const field = Object.keys(early)[0] as keyof Patch;
+
+          // When the same field is changed by both, one after the other
+          const first = await mutate(
+            mutationBody({ mutationId: mid(1), changes: early }),
+          );
+          const second = await mutate(
+            mutationBody({ mutationId: mid(2), changes: late }),
+          );
+
+          // Then the later arrival keeps the server value and returns its own value as a conflict
+          expect(first.status).toBe(200);
+          expect(second.status).toBe(200);
+          expect(await second.json()).toEqual(
+            accepted({
+              mutationId: mid(2),
+              list: projection(row(LIST_ID)!),
+              version: v + 1,
+              appliedFields: [],
+              conflicts: [
+                {
+                  field,
+                  attemptedValue: late[field],
+                  serverValue: early[field],
+                },
+              ],
+            }),
+          );
+          expect(row(LIST_ID)).toMatchObject({
+            [field]: early[field],
+            listRevision: 2,
+          });
+          expect(journalOf(LIST_ID)).toEqual([
+            journalRow(LIST_ID, 2, [field], mid(1)),
+          ]);
+          expect(receipts()).toHaveLength(2);
+          expect(events).toEqual([v + 1]);
+        },
+      );
+
+      const RESET: Row[] = [
+        [
+          'favouriting and unfavouriting',
+          { favorite: true },
+          { favorite: false },
+        ],
+        [
+          'colouring and clearing the colour',
+          { color: 'teal' },
+          { color: null },
+        ],
+      ];
+
+      it.each(RESET)(
+        'PUT mutation %s with the set arriving first reports the reset as a conflict',
+        async (_label, set, reset) => {
+          // Given two devices holding list revision 1
+          seedList({});
+          const v = counter();
+          const field = Object.keys(set)[0] as keyof Patch;
+
+          // When the set arrives and then the reset based on revision 1
+          await mutate(mutationBody({ mutationId: mid(1), changes: set }));
+          const res = await mutate(
+            mutationBody({ mutationId: mid(2), changes: reset }),
+          );
+
+          // Then the server value is kept and the reset is reported
+          expect(res.status).toBe(200);
+          expect(await res.json()).toEqual(
+            accepted({
+              mutationId: mid(2),
+              list: projection(row(LIST_ID)!),
+              version: v + 1,
+              appliedFields: [],
+              conflicts: [
+                {
+                  field,
+                  attemptedValue: reset[field],
+                  serverValue: set[field],
+                },
+              ],
+            }),
+          );
+          expect(row(LIST_ID)).toMatchObject({ [field]: set[field] });
+        },
+      );
+
+      it.each(RESET)(
+        'PUT mutation %s with the reset arriving first is a no-op and the set then applies',
+        async (_label, set, reset) => {
+          // Given two devices holding list revision 1 and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const v = counter();
+          const field = Object.keys(set)[0] as keyof Patch;
+
+          // When the reset arrives first and then the set, both based on revision 1
+          const first = await mutate(
+            mutationBody({ mutationId: mid(1), changes: reset }),
+          );
+          const second = await mutate(
+            mutationBody({ mutationId: mid(2), changes: set }),
+          );
+
+          // Then the reset changes nothing and the set applies without a conflict
+          expect(first.status).toBe(200);
+          expect(await first.json()).toMatchObject({
+            appliedFields: [],
+            conflicts: [],
+            listRevision: 1,
+            version: v,
+            replayed: false,
+          });
+          expect(second.status).toBe(200);
+          expect(await second.json()).toMatchObject({
+            appliedFields: [field],
+            conflicts: [],
+            listRevision: 2,
+          });
+          expect(row(LIST_ID)).toMatchObject({ [field]: set[field] });
+          expect(events).toEqual([v + 1]);
+        },
+      );
+
+      it('PUT mutation renaming and favouriting after another device renamed applies the favourite and reports the name', async () => {
+        // Given a list another device renamed from revision 1
+        seedList({});
+        await mutate(
+          mutationBody({
+            mutationId: mid(1),
+            changes: { name: 'Weekly shop' },
+          }),
+        );
+
+        // When an offline device sends a rename and a favourite based on revision 1
+        const res = await mutate(
+          mutationBody({
+            mutationId: mid(2),
+            changes: { name: 'Big shop', favorite: true },
+          }),
+        );
+
+        // Then the favourite applies and the name is reported with the server value kept
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual(['favorite']);
+        expect(body.conflicts).toEqual([
+          {
+            field: 'name',
+            attemptedValue: 'Big shop',
+            serverValue: 'Weekly shop',
+          },
+        ]);
+        expect(row(LIST_ID)).toMatchObject({
+          name: 'Weekly shop',
+          favorite: true,
+          listRevision: 3,
+        });
+      });
+
+      it('PUT mutation changing both fields after both changed reports both conflicts and advances nothing', async () => {
+        // Given a list whose name and favourite another device changed from revision 1
+        seedList({});
+        await mutate(
+          mutationBody({
+            mutationId: mid(1),
+            changes: { name: 'Weekly shop', favorite: true },
+          }),
+        );
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When an offline device renames and unfavourites based on revision 1
+        const res = await mutate(
+          mutationBody({
+            mutationId: mid(2),
+            changes: { name: 'Big shop', favorite: false },
+          }),
+        );
+
+        // Then both conflict, nothing is applied and no version is published
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual([]);
+        expect(body.conflicts.map((c: { field: string }) => c.field)).toEqual([
+          'name',
+          'favorite',
+        ]);
+        expect(row(LIST_ID)).toMatchObject({
+          name: 'Weekly shop',
+          favorite: true,
+          listRevision: 2,
+        });
+        expect(journalOf(LIST_ID)).toEqual(
+          before.journal.filter((j) => j.listId === LIST_ID),
+        );
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation after a legacy rename reports the name conflict and applies the favourite', async () => {
+        // Given a legacy rename that advanced the list to revision 2
+        seedList({});
+        const legacy = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Renamed', changedAt: NEWER },
+        });
+        expect(legacy.status).toBe(200);
+
+        // When a mutation based on revision 1 renames and favourites
+        const res = await mutate(
+          mutationBody({
+            changes: { name: 'Offline name', favorite: true },
+          }),
+        );
+
+        // Then the legacy rename is part of the journal the merge checks
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual(['favorite']);
+        expect(body.conflicts).toEqual([
+          {
+            field: 'name',
+            attemptedValue: 'Offline name',
+            serverValue: 'Renamed',
+          },
+        ]);
+      });
+
+      it('PUT mutation after a legacy favourite reports the favourite conflict', async () => {
+        // Given a legacy upsert that favourited the list
+        seedList({});
+        const legacy = await put(LIST_ID, {
+          cookie: cookieA,
+          body: { name: 'Groceries', changedAt: NEWER, favorite: true },
+        });
+        expect(legacy.status).toBe(200);
+
+        // When a mutation based on revision 1 unfavourites it
+        const res = await mutate(
+          mutationBody({ changes: { favorite: false } }),
+        );
+
+        // Then the server value is kept and the attempt is reported
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual([]);
+        expect(body.conflicts).toEqual([
+          { field: 'favorite', attemptedValue: false, serverValue: true },
+        ]);
+        expect(row(LIST_ID)?.favorite).toBe(true);
+      });
+    });
+
+    describe('idempotency', () => {
+      const accept = async () => {
+        seedList({ listRevision: 14 });
+        const res = await mutate(mutationBody({ baseListRevision: 14 }));
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+
+      it('PUT mutation retried twice is applied once and reports the recorded outcome with replayed true', async () => {
+        // Given an accepted mutation
+        const first = await accept();
+        const before = mutationState();
+        const events = watch(h1);
+
+        // When the identical mutation is retried twice
+        const second = await mutate(mutationBody({ baseListRevision: 14 }));
+        const third = await mutate(mutationBody({ baseListRevision: 14 }));
+
+        // Then both replay the outcome and nothing changes
+        for (const res of [second, third]) {
+          expect(res.status).toBe(200);
+          expect(await res.json()).toEqual({ ...first, replayed: true });
+        }
+        expect(first.replayed).toBe(false);
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation retried with an equivalent normalized name is a replay', async () => {
+        // Given an accepted rename sent with extra whitespace
+        seedList({});
+        const first = await mutate(
+          mutationBody({ changes: { name: ' Weekly   shop ' } }),
+        );
+        expect(first.status).toBe(200);
+        const before = mutationState();
+
+        // When the same rename is retried with the normalized spelling
+        const res = await mutate(
+          mutationBody({ changes: { name: 'Weekly shop' } }),
+        );
+
+        // Then it is the same mutation
+        expect(res.status).toBe(200);
+        expect((await res.json()).replayed).toBe(true);
+        expect(mutationState()).toEqual(before);
+      });
+
+      it('PUT mutation retried after another change reports the recorded fields with the current list', async () => {
+        // Given an accepted favourite mutation and a later colour change
+        const first = await accept();
+        const later = await mutate(
+          mutationBody({
+            mutationId: mid(2),
+            baseListRevision: first.listRevision,
+            changes: { color: 'red' },
+          }),
+        );
+        expect(later.status).toBe(200);
+        const before = mutationState();
+
+        // When the first mutation is retried
+        const res = await mutate(mutationBody({ baseListRevision: 14 }));
+
+        // Then the recorded outcome is paired with the current list, revision and cursor
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual(
+          accepted({
+            mutationId: mid(1),
+            list: projection(row(LIST_ID)!),
+            version: cursor(h1),
+            appliedFields: ['favorite'],
+            replayed: true,
+          }),
+        );
+        expect(row(LIST_ID)?.listRevision).toBe(16);
+        expect(mutationState()).toEqual(before);
+      });
+
+      it('PUT mutation retried after a conflict returns the recorded conflict with replayed true', async () => {
+        // Given a colour conflict recorded for the second device
+        seedList({});
+        await mutate(
+          mutationBody({ mutationId: mid(1), changes: { color: 'teal' } }),
+        );
+        const second = await mutate(
+          mutationBody({ mutationId: mid(2), changes: { color: 'blue' } }),
+        );
+        const recorded = await second.json();
+        expect(recorded.conflicts).toHaveLength(1);
+        const before = mutationState();
+
+        // When the second device retries
+        const res = await mutate(
+          mutationBody({ mutationId: mid(2), changes: { color: 'blue' } }),
+        );
+
+        // Then the conflict is reported again without a new evaluation
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ...recorded, replayed: true });
+        expect(mutationState()).toEqual(before);
+      });
+
+      it('PUT mutation retried after a no-op returns replayed true and advances nothing', async () => {
+        // Given an accepted no-op: the list is already not a favourite
+        seedList({});
+        const first = await mutate(
+          mutationBody({ changes: { favorite: false } }),
+        );
+        expect((await first.json()).appliedFields).toEqual([]);
+        const before = mutationState();
+        const events = watch(h1);
+
+        // When it is retried
+        const res = await mutate(
+          mutationBody({ changes: { favorite: false } }),
+        );
+
+        // Then it is a replay and nothing changes
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          appliedFields: [],
+          listRevision: 1,
+          replayed: true,
+        });
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation retried after journal pruning is still a replay', async () => {
+        // Given an accepted mutation whose journal history was pruned past its base
+        const first = await accept();
+        ctx.h.db.delete(listChange).where(eq(listChange.listId, LIST_ID)).run();
+        ctx.h.db
+          .update(shoppingList)
+          .set({ prunedThroughListRevision: first.listRevision })
+          .where(eq(shoppingList.id, LIST_ID))
+          .run();
+        const before = mutationState();
+
+        // When the mutation is retried
+        const res = await mutate(mutationBody({ baseListRevision: 14 }));
+
+        // Then the receipt answers it instead of BASE_VERSION_EXPIRED
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ...first, replayed: true });
+        expect(mutationState()).toEqual(before);
+      });
+
+      it.each([
+        ['different changes', { changes: { favorite: false } }, LIST_ID],
+        ['a different base', { baseListRevision: 2 }, LIST_ID],
+        ['a different list', {}, OTHER_ID],
+      ] as Array<[string, Record<string, unknown>, string]>)(
+        'PUT mutation reusing a mutation id with %s returns 409 MUTATION_ID_REUSED and changes nothing',
+        async (_label, override, target) => {
+          // Given an accepted mutation on one list and a second list
+          seedList({});
+          seedList({ id: OTHER_ID, name: 'Market' });
+          expect((await mutate(mutationBody())).status).toBe(200);
+          const events = watch(h1);
+          const before = mutationState();
+          const expected = rejection('MUTATION_ID_REUSED', target);
+
+          // When the same mutation id is submitted with different content
+          const res = await mutate(mutationBody(override), {}, target);
+
+          // Then it is rejected with the current state of the addressed list and nothing changes
+          expect(res.status).toBe(409);
+          expect(await res.json()).toEqual(expected);
+          expect(mutationState()).toEqual(before);
+          expect(events).toEqual([]);
+        },
+      );
+
+      it('PUT mutation using a mutation id held by household two is independent and applied', async () => {
+        // Given household two accepted a mutation with the same id
+        seedList({});
+        seedList({ id: THIRD_ID, name: 'Theirs', householdId: h2 });
+        const theirs = await mutate(
+          mutationBody(),
+          { cookie: cookieB },
+          THIRD_ID,
+        );
+        expect(theirs.status).toBe(200);
+
+        // When household one submits the same mutation id for its own list
+        const res = await mutate(mutationBody());
+
+        // Then it is applied, not replayed, and both receipts coexist
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          mutationId: mid(1),
+          list: { id: LIST_ID },
+          listRevision: 2,
+          appliedFields: ['favorite'],
+          replayed: false,
+        });
+        expect(
+          receipts()
+            .map((r) => `${r.householdId}:${r.listId}`)
+            .sort(),
+        ).toEqual([`${h1}:${LIST_ID}`, `${h2}:${THIRD_ID}`].sort());
+      });
+    });
+
+    describe('base revision', () => {
+      it('PUT mutation with a base older than the pruned watermark returns 409 BASE_VERSION_EXPIRED and applies nothing', async () => {
+        // Given a list at revision 20 pruned through 10 and a subscriber
+        seedList({ listRevision: 20, prunedThrough: 10 });
+        const events = watch(h1);
+        const before = mutationState();
+        const expected = rejection('BASE_VERSION_EXPIRED', LIST_ID);
+
+        // When a mutation based on 9 is submitted
+        const res = await mutate(mutationBody({ baseListRevision: 9 }));
+
+        // Then the current list, revision and cursor are returned and nothing is stored
+        expect(res.status).toBe(409);
+        expect(res.headers.get('content-type')).toContain('application/json');
+        expect(await res.json()).toEqual(expected);
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation with a base equal to the pruned watermark is applied', async () => {
+        // Given a list at revision 20 pruned through 10
+        seedList({ listRevision: 20, prunedThrough: 10 });
+
+        // When a mutation based on exactly 10 is submitted
+        const res = await mutate(mutationBody({ baseListRevision: 10 }));
+
+        // Then the retained history is complete and the change is applied
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.appliedFields).toEqual(['favorite']);
+        expect(body.listRevision).toBe(21);
+      });
+
+      it.each([
+        ['one above the list', 6],
+        ['the largest safe integer', Number.MAX_SAFE_INTEGER],
+      ])(
+        'PUT mutation with a base %s returns 409 BASE_VERSION_AHEAD and applies nothing',
+        async (_label, baseListRevision) => {
+          // Given a list at revision 5 and a subscriber
+          seedList({ listRevision: 5 });
+          const events = watch(h1);
+          const before = mutationState();
+          const expected = rejection('BASE_VERSION_AHEAD', LIST_ID);
+
+          // When a mutation based on a future revision is submitted
+          const res = await mutate(mutationBody({ baseListRevision }));
+
+          // Then the current revision and cursor are returned and nothing is stored
+          expect(res.status).toBe(409);
+          expect(await res.json()).toEqual(expected);
+          expect(mutationState()).toEqual(before);
+          expect(events).toEqual([]);
+        },
+      );
+
+      it('PUT mutation with a base equal to the current listRevision is applied', async () => {
+        // Given a list at revision 5
+        seedList({ listRevision: 5 });
+
+        // When a mutation based on 5 is submitted
+        const res = await mutate(mutationBody({ baseListRevision: 5 }));
+
+        // Then it is applied as revision 6
+        expect(res.status).toBe(200);
+        expect((await res.json()).listRevision).toBe(6);
+      });
+
+      describe('journal pruning', () => {
+        const HOUR = 60 * 60_000;
+
+        const seedAgedJournal = () => {
+          seedList({ listRevision: 4 });
+          const aged: Array<[number, number]> = [
+            [2, NOW - 26 * HOUR],
+            [3, NOW - 25 * HOUR],
+            [4, NOW - 25 * HOUR + 1],
+          ];
+          for (const [revision, createdAt] of aged) {
+            seedJournal(LIST_ID, revision, ['name'], createdAt);
+          }
+        };
+
+        const prune = () =>
+          new MaintenanceService(ctx.h.db, () => NOW).pruneListJournal();
+
+        it('PUT mutation with a base below the watermark raised by the pruning task returns 409 BASE_VERSION_EXPIRED', async () => {
+          // Given entries 26 and 25 hours old were pruned and one 25 hours minus 1 ms old was kept
+          seedAgedJournal();
+          expect(prune()).toBe(2);
+          const before = mutationState();
+          const expected = rejection('BASE_VERSION_EXPIRED', LIST_ID);
+
+          // When a mutation based on 2 is submitted
+          const res = await mutate(mutationBody({ baseListRevision: 2 }));
+
+          // Then it is expired, the newer entry survives and nothing is stored
+          expect(res.status).toBe(409);
+          expect(await res.json()).toEqual(expected);
+          expect(row(LIST_ID)?.prunedThroughListRevision).toBe(3);
+          expect(journalOf(LIST_ID).map((j) => j.listRevision)).toEqual([4]);
+          expect(mutationState()).toEqual(before);
+        });
+
+        it('PUT mutation based on the watermark after pruning still detects a conflict in the retained entry', async () => {
+          // Given entries up to revision 3 were pruned and revision 4 changed the name
+          seedAgedJournal();
+          prune();
+
+          // When a name and favourite change based on 3 is submitted
+          const res = await mutate(
+            mutationBody({
+              baseListRevision: 3,
+              changes: { name: 'Offline name', favorite: true },
+            }),
+          );
+
+          // Then the retained history is complete, so the name conflicts and the favourite applies
+          expect(res.status).toBe(200);
+          const body = await res.json();
+          expect(body.appliedFields).toEqual(['favorite']);
+          expect(body.conflicts).toEqual([
+            {
+              field: 'name',
+              attemptedValue: 'Offline name',
+              serverValue: 'Groceries',
+            },
+          ]);
+        });
+      });
+    });
+
+    describe('delete races', () => {
+      it('PUT mutation for a soft-deleted list returns 404 and does not revive it', async () => {
+        // Given a soft-deleted list and a subscriber
+        seedList({ deletedAt: STORED });
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When a favourite, a colour and a rename mutation arrive after the delete
+        const results = [
+          await mutate(mutationBody({ mutationId: mid(1) })),
+          await mutate(
+            mutationBody({ mutationId: mid(2), changes: { color: 'red' } }),
+          ),
+          await mutate(
+            mutationBody({ mutationId: mid(3), changes: { name: 'Revived' } }),
+          ),
+        ];
+
+        // Then each is not found and no tombstone, journal entry or receipt changes
+        for (const res of results) {
+          expect(res.status).toBe(404);
+          expect(await res.text()).toBe(NOT_FOUND);
+        }
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation for an unknown list returns 404 and creates nothing', async () => {
+        // Given no list with the id and a subscriber
+        const events = watch(h1);
+
+        // When a mutation is sent for it
+        const res = await mutate(mutationBody(), {}, MISSING_ID);
+
+        // Then it is not found and nothing is created
+        expect(res.status).toBe(404);
+        expect(await res.text()).toBe(NOT_FOUND);
+        expect(mutationState()).toEqual({
+          lists: [],
+          items: [],
+          counter: 0,
+          journal: [],
+          receipts: [],
+        });
+        expect(events).toEqual([]);
+      });
+
+      it('PUT mutation replayed after the list was deleted returns 404', async () => {
+        // Given an accepted mutation and then a delete
+        seedList({});
+        expect((await mutate(mutationBody())).status).toBe(200);
+        expect((await del(LIST_ID, NEWER, { cookie: cookieA })).status).toBe(
+          204,
+        );
+
+        // When the mutation is retried
+        const res = await mutate(mutationBody());
+
+        // Then the delete wins and the receipt does not answer
+        expect(res.status).toBe(404);
+        expect(await res.text()).toBe(NOT_FOUND);
+      });
+
+      it.each([
+        ['favourite', { favorite: true }],
+        ['colour', { color: 'teal' }],
+      ] as Array<[string, Patch]>)(
+        'DELETE after a %s change with a changedAt before that change soft-deletes the list and keeps the value',
+        async (_label, changes) => {
+          // Given a list and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const v = counter();
+
+          // When the value changes at server time and a delete follows with an earlier changedAt
+          const changed = await mutate(mutationBody({ changes }));
+          const res = await del(LIST_ID, NEWER, { cookie: cookieA });
+
+          // Then updatedAt was untouched, so the delete is not stale and the tombstone keeps the value
+          expect(changed.status).toBe(200);
+          expect(res.status).toBe(204);
+          expect(row(LIST_ID)).toMatchObject({
+            deletedAt: Date.parse(NEWER),
+            updatedAt: Date.parse(NEWER),
+            listRevision: 2,
+            ...changes,
+          });
+          expect(events).toEqual([v + 1, v + 2]);
+        },
+      );
+
+      it('DELETE with a changedAt before a rename mutation returns 200 applied false and keeps the list', async () => {
+        // Given a list renamed at server time
+        seedList({});
+        expect(
+          (await mutate(mutationBody({ changes: { name: 'Weekly shop' } })))
+            .status,
+        ).toBe(200);
+        const renamed = projection(row(LIST_ID)!);
+        const before = mutationState();
+
+        // When a delete with an earlier changedAt arrives
+        const res = await del(LIST_ID, NEWER, { cookie: cookieA });
+
+        // Then the rename moved updatedAt, so the delete is stale
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ list: renamed, applied: false });
+        expect(mutationState()).toEqual(before);
+      });
+    });
+
+    describe('session and household isolation', () => {
+      it.each([
+        ['a missing cookie', undefined],
+        ['a garbage session cookie', 'better-auth.session_token=garbage'],
+      ])(
+        'PUT mutation with %s returns 401 and looks up nothing',
+        async (_label, cookie) => {
+          // Given a list and a subscriber
+          seedList({});
+          const events = watch(h1);
+          const before = mutationState();
+
+          // When a valid mutation, and an invalid one, are sent without a session
+          const valid = await mutate(mutationBody(), { cookie });
+          const invalid = await mutate(mutationBody({ changes: {} }), {
+            cookie,
+          });
+
+          // Then both are 401 with the exact body and nothing changes
+          for (const res of [valid, invalid]) {
+            expect(res.status).toBe(401);
+            expect(await res.text()).toBe(UNAUTHENTICATED);
+          }
+          expect(mutationState()).toEqual(before);
+          expect(events).toEqual([]);
+        },
+      );
+
+      it('PUT mutation as a user without a household returns 403', async () => {
+        // Given a list and a session whose membership was removed
+        seedList({});
+        ctx.h.db
+          .delete(householdMember)
+          .where(eq(householdMember.userId, userA))
+          .run();
+        const before = mutationState();
+
+        // When the user submits a mutation
+        const res = await mutate(mutationBody());
+
+        // Then it is forbidden and nothing changes
+        expect(res.status).toBe(403);
+        expect(await res.text()).toBe(FORBIDDEN);
+        expect(mutationState()).toEqual(before);
+      });
+
+      it.each([
+        ['a live list of household two', null, {}],
+        ['a soft-deleted list of household two', STORED, {}],
+        [
+          'a base revision ahead of the foreign list',
+          null,
+          { baseListRevision: 99 },
+        ],
+      ] as Array<[string, number | null, Record<string, unknown>]>)(
+        'PUT mutation for %s returns 403 and discloses and changes nothing',
+        async (_label, deletedAt, override) => {
+          // Given a list of household two and subscribers on both households
+          seedList({ householdId: h2, deletedAt });
+          const events1 = watch(h1);
+          const events2 = watch(h2);
+          const before = mutationState();
+
+          // When household one mutates it
+          const res = await mutate(mutationBody(override));
+
+          // Then it is forbidden, no receipt is stored and nothing is published
+          expect(res.status).toBe(403);
+          expect(await res.text()).toBe(FORBIDDEN);
+          expect(mutationState()).toEqual(before);
+          expect(events1).toEqual([]);
+          expect(events2).toEqual([]);
+        },
+      );
+
+      it('PUT mutation for a foreign list with a mutation id household two used returns 403, not a replay', async () => {
+        // Given household two accepted a mutation on its list
+        seedList({ householdId: h2 });
+        expect((await mutate(mutationBody(), { cookie: cookieB })).status).toBe(
+          200,
+        );
+        const before = mutationState();
+
+        // When household one sends the same mutation id for that list
+        const res = await mutate(mutationBody());
+
+        // Then it is forbidden and the recorded outcome is not disclosed
+        expect(res.status).toBe(403);
+        expect(await res.text()).toBe(FORBIDDEN);
+        expect(mutationState()).toEqual(before);
+      });
+
+      it('PUT mutation ignores a household id in the query and uses the session household', async () => {
+        // Given a list of each household
+        seedList({});
+        seedList({ id: OTHER_ID, name: 'Theirs', householdId: h2 });
+
+        // When household one names household two in the query for its own list and for theirs
+        const own = await call(
+          'PUT',
+          `/api/lists/${LIST_ID}?householdId=${h2}`,
+          { cookie: cookieA, body: mutationBody() },
+        );
+        const foreign = await call(
+          'PUT',
+          `/api/lists/${OTHER_ID}?householdId=${h1}`,
+          { cookie: cookieA, body: mutationBody({ mutationId: mid(2) }) },
+        );
+
+        // Then its own list is changed and household two's list is forbidden
+        expect(own.status).toBe(200);
+        expect(foreign.status).toBe(403);
+        expect(row(LIST_ID)?.favorite).toBe(true);
+        expect(row(OTHER_ID)?.favorite).toBe(false);
+      });
+    });
+
+    describe('atomicity', () => {
+      it('PUT mutation rolls back the version, journal entry and receipt when the list update fails', async () => {
+        // Given a list, a failing list-update trigger and a subscriber
+        seedList({});
+        ctx.h.sqlite.exec(
+          `CREATE TRIGGER fail_list_update BEFORE UPDATE ON shopping_list
+           BEGIN SELECT RAISE(ABORT, 'secret-trigger-detail'); END;`,
+        );
+        const events = watch(h1);
+        const before = mutationState();
+
+        // When a mutation is sent
+        const res = await mutate(mutationBody());
+
+        // Then a generic 500 is returned and everything is rolled back
+        expect(res.status).toBe(500);
+        const text = await res.text();
+        expect(text).toBe(INTERNAL);
+        expect(text).not.toContain('secret-trigger-detail');
+        expect(mutationState()).toEqual(before);
+        expect(events).toEqual([]);
+      });
     });
   });
 

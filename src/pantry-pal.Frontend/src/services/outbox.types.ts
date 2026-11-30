@@ -3,6 +3,9 @@ import type {
   ItemChanges,
   ItemMutationConflict,
   ItemMutationRejectionCode,
+  ListChanges,
+  ListColor,
+  ListField,
   OutboxMutation,
 } from '@pantry-pal/shared';
 
@@ -14,12 +17,33 @@ export interface UpdateItemMutation {
   itemId: string;
   baseItemRevision: number;
   changes: ItemChanges;
+  /**
+   * Device time (ISO 8601) of the member's tap that set `changes.favorite`, captured when the edit was
+   * queued, never at replay. It is the ordering intent the server compares; a favourite change without it
+   * is never sent and is blocked for review instead.
+   */
+  favoriteChangedAt?: string;
 }
 
-export type QueuedMutation = OutboxMutation | UpdateItemMutation;
+/** A changed-field edit of a list the server already knows; `baseListRevision` is the merge base. */
+export interface UpdateListMutation {
+  id: string;
+  kind: 'updateList';
+  listId: string;
+  baseListRevision: number;
+  changes: ListChanges;
+}
 
-/** Why a queued edit stopped: a stable server code, or `rejected` for any other non-accepted status. */
-export type BlockReason = ItemMutationRejectionCode | 'rejected';
+export type QueuedMutation =
+  | OutboxMutation
+  | UpdateItemMutation
+  | UpdateListMutation;
+
+/** Why a queued edit stopped: a stable server code, `rejected` for any other non-accepted status, or `missingFavoriteTime` for a favourite change without its action time. */
+export type BlockReason =
+  | ItemMutationRejectionCode
+  | 'rejected'
+  | 'missingFavoriteTime';
 
 /** Marks a queued edit the server did not accept; it waits here until the member reconciles it. */
 export interface BlockedState {
@@ -45,5 +69,34 @@ export interface ConflictRecord {
   listId: string;
   itemId: string;
   conflicts: ItemMutationConflict[];
+  recordedAt: string;
+}
+
+export type ListFieldValue = string | boolean | ListColor | null;
+
+/** Primary key of a list review entry: at most one per list and field. */
+export function listFieldKey(listId: string, field: ListField): string {
+  return `${listId}:${field}`;
+}
+
+/**
+ * A list edit waiting for the member to reconcile it. A `conflict` was accepted but lost to a newer
+ * value of the same field; `blocked` was not accepted and holds later edits of that list field.
+ */
+export interface ListReviewRecord {
+  key: string;
+  listId: string;
+  field: ListField;
+  kind: 'conflict' | 'blocked';
+  attemptedValue: ListFieldValue;
+  /** The value the server kept; only a conflict reports it. */
+  serverValue?: ListFieldValue;
+  reason?: BlockReason;
+  status?: number;
+  /** Merge base the server reported with a rejection, the base for a new attempt. */
+  serverListRevision?: number;
+  /** Queue position of the blocked edit, so a retry keeps its place before later edits. */
+  seq?: number;
+  details?: ApiErrorDetail[];
   recordedAt: string;
 }

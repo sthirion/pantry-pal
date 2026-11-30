@@ -16,14 +16,55 @@ const boundedName = (max: number) =>
         .max(max, `Must be 1 to ${max} characters.`),
     );
 
+/** The fixed list colour palette; the wire value is the lower-case key. */
+export const LIST_COLORS = [
+  'red',
+  'orange',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+] as const;
+
+export const listColorSchema = z.enum(LIST_COLORS, {
+  error: 'Must be a lower-case palette colour key.',
+});
+
+const favoriteSchema = z.boolean({ error: 'Must be a boolean.' });
+
+/** Legacy upsert body; `favorite` and `color` are optional and omitted means unchanged. */
 export const putListBodySchema = z.object({
   name: boundedName(100),
   changedAt: changedAtSchema,
+  favorite: favoriteSchema.optional(),
+  color: listColorSchema.nullable().optional(),
 });
 
+/** Changed-field patch of a list mutation: only allowlisted fields, at least one. */
+export const listChangesSchema = z
+  .strictObject({
+    name: boundedName(100).optional(),
+    favorite: favoriteSchema.optional(),
+    color: listColorSchema.nullable().optional(),
+  })
+  .refine((changes) => Object.keys(changes).length > 0, {
+    message: 'Must change at least one field.',
+  });
+
+export const listMutationBodySchema = z.strictObject({
+  mutationId: uuidSchema,
+  baseListRevision: z.int().positive(),
+  changes: listChangesSchema,
+});
+
+/**
+ * Legacy item upsert. favorite is optional: omission preserves an existing item's value and defaults a new
+ * item to false; an explicit boolean is a favourite intent whose action time is changedAt.
+ */
 export const putItemBodySchema = z.object({
   name: boundedName(200),
   crossedOff: z.boolean(),
+  favorite: z.boolean().optional(),
   changedAt: changedAtSchema,
 });
 
@@ -56,16 +97,41 @@ export const itemChangesSchema = z
   .strictObject({
     name: boundedName(200).optional(),
     crossedOff: z.boolean().optional(),
+    favorite: z.boolean().optional(),
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: 'Must change at least one field.',
   });
 
-export const itemMutationBodySchema = z.strictObject({
-  mutationId: uuidSchema,
-  baseItemRevision: z.int().positive(),
-  changes: itemChangesSchema,
-});
+/**
+ * Item mutation. A favorite change carries its explicit ordering intent as favoriteChangedAt, the device
+ * action time of the user's favourite/unfavourite; it is required with changes.favorite and rejected without it.
+ */
+export const itemMutationBodySchema = z
+  .strictObject({
+    mutationId: uuidSchema,
+    baseItemRevision: z.int().positive(),
+    changes: itemChangesSchema,
+    favoriteChangedAt: changedAtSchema.optional(),
+  })
+  .superRefine((body, ctx) => {
+    const hasFavorite = body.changes.favorite !== undefined;
+    const hasIntentTime = body.favoriteChangedAt !== undefined;
+    if (hasFavorite && !hasIntentTime) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['favoriteChangedAt'],
+        message: 'Required when changing favorite.',
+      });
+    }
+    if (!hasFavorite && hasIntentTime) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['favoriteChangedAt'],
+        message: 'Only allowed when changing favorite.',
+      });
+    }
+  });
 
 export const deleteItemsBodySchema = z.object({
   itemIds: z.array(uuidSchema).min(1).max(500),

@@ -1,7 +1,14 @@
 import { v7 as uuidv7 } from 'uuid';
-import type { ItemChanges, ListItem, ShoppingList } from '@pantry-pal/shared';
+import type {
+  ItemChanges,
+  ListChanges,
+  ListColor,
+  ListItem,
+  ShoppingList,
+} from '@pantry-pal/shared';
 import { db } from './db';
-import { enqueue, hasQueuedCreate } from './outbox';
+import { withListDefaults } from './listsView';
+import { enqueue, hasQueuedCreate, hasQueuedListCreate } from './outbox';
 
 /**
  * Local-first writes: each function updates the local store and appends to the
@@ -14,18 +21,68 @@ const writeTables = () => [db.lists, db.items, db.outbox];
 
 const now = () => new Date().toISOString();
 
-/** Creates (no `id`) or renames a list; returns its id. */
+/**
+ * Applies changed fields to a server-known list locally and queues one mutation per field, each based on the
+ * row's `listRevision`, so a rejected field never holds back another. Call inside a transaction on lists and outbox.
+ */
+export async function queueListUpdate(
+  existing: ShoppingList,
+  changes: ListChanges,
+): Promise<void> {
+  const changedAt = now();
+  const mutations: ListChanges[] = [
+    ...(changes.name !== undefined ? [{ name: changes.name }] : []),
+    ...(changes.favorite !== undefined ? [{ favorite: changes.favorite }] : []),
+    ...(changes.color !== undefined ? [{ color: changes.color }] : []),
+  ];
+  if (mutations.length === 0) return;
+  await db.lists.put({
+    ...existing,
+    ...(changes.name !== undefined && {
+      name: changes.name,
+      updatedAt: changedAt,
+    }),
+    ...(changes.favorite !== undefined && { favorite: changes.favorite }),
+    ...(changes.color !== undefined && { color: changes.color }),
+  });
+  for (const single of mutations) {
+    await enqueue({
+      id: uuidv7(),
+      kind: 'updateList',
+      listId: existing.id,
+      baseListRevision: existing.listRevision,
+      changes: single,
+    });
+  }
+}
+
+/**
+ * Creates (no `id`) or renames a list; returns its id. A list the server already knows is renamed with a
+ * changed-field mutation; a new one, or a deleted one, with the full upsert.
+ */
 export async function saveList(
   name: string,
   id: string = uuidv7(),
 ): Promise<string> {
   const changedAt = now();
   await db.transaction('rw', writeTables(), async () => {
-    const existing = await db.lists.get(id);
+    const stored = await db.lists.get(id);
+    const existing = stored && withListDefaults(stored);
+    if (
+      existing &&
+      existing.deletedAt === null &&
+      !(await hasQueuedListCreate(id))
+    ) {
+      if (name !== existing.name) await queueListUpdate(existing, { name });
+      return;
+    }
     const row: ShoppingList = {
       id,
       name,
+      favorite: existing?.favorite ?? false,
+      color: existing?.color ?? null,
       version: existing?.version ?? 0,
+      listRevision: existing?.listRevision ?? 1,
       updatedAt: changedAt,
       deletedAt: null,
     };
@@ -40,12 +97,48 @@ export async function saveList(
   return id;
 }
 
+/**
+ * Sets the favourite flag and/or colour of a live list. A list the server does not know yet folds them into
+ * a queued create; otherwise each changed field is queued on its own. Values already held queue nothing.
+ */
+export async function saveListFields(
+  listId: string,
+  fields: { favorite?: boolean; color?: ListColor | null },
+): Promise<void> {
+  const changedAt = now();
+  await db.transaction('rw', writeTables(), async () => {
+    const stored = await db.lists.get(listId);
+    const existing = stored && withListDefaults(stored);
+    if (!existing || existing.deletedAt !== null) {
+      throw new Error('The list is no longer available.');
+    }
+    const changes: ListChanges = {
+      ...(fields.favorite !== undefined &&
+        fields.favorite !== existing.favorite && { favorite: fields.favorite }),
+      ...(fields.color !== undefined &&
+        fields.color !== existing.color && { color: fields.color }),
+    };
+    if (Object.keys(changes).length === 0) return;
+    if (await hasQueuedListCreate(listId)) {
+      await db.lists.put({ ...existing, ...changes });
+      await enqueue({
+        id: uuidv7(),
+        kind: 'putList',
+        listId,
+        body: { name: existing.name, changedAt, ...changes },
+      });
+      return;
+    }
+    await queueListUpdate(existing, changes);
+  });
+}
+
 /** Captures live item names and soft-deletes the list in the same transaction. */
 export async function removeList(listId: string): Promise<void> {
   const changedAt = now();
   await db.transaction(
     'rw',
-    [...writeTables(), db.meta, db.preservedNames],
+    [...writeTables(), db.meta, db.preservedNames, db.listConflicts],
     async () => {
       const list = await db.lists.get(listId);
       if (!list || list.deletedAt !== null) {
@@ -74,6 +167,7 @@ export async function removeList(listId: string): Promise<void> {
         deletedAt: changedAt,
         updatedAt: changedAt,
       });
+      await db.listConflicts.where('listId').equals(listId).delete();
       await db.items
         .where('listId')
         .equals(listId)
@@ -86,6 +180,8 @@ export async function removeList(listId: string): Promise<void> {
 /**
  * Applies changed fields to a server-known item locally and queues them as one mutation based on the
  * row's `itemRevision`. Queues nothing for an empty patch. Call inside a transaction on items and outbox.
+ * A `favorite` change is an explicit intent: the time of this call is queued with it as `favoriteChangedAt`.
+ * Only a caller that sets `changes.favorite` sends a favourite intent; other edits never carry one.
  */
 export async function queueItemUpdate(
   existing: ListItem,
@@ -101,6 +197,7 @@ export async function queueItemUpdate(
         ? (existing.crossedOffAt ?? changedAt)
         : null,
     }),
+    ...(changes.favorite !== undefined && { favorite: changes.favorite }),
     updatedAt: changedAt,
   });
   await enqueue({
@@ -110,6 +207,23 @@ export async function queueItemUpdate(
     itemId: existing.id,
     baseItemRevision: existing.itemRevision ?? 1,
     changes,
+    ...(changes.favorite !== undefined && { favoriteChangedAt: changedAt }),
+  });
+}
+
+/**
+ * Sets an item's favourite flag as an explicit member action: the row changes at once and one edit
+ * carrying only `favorite` and the action time is queued. Name and crossed-off state are untouched.
+ * Does nothing for an item that is missing or deleted locally.
+ */
+export async function saveFavorite(
+  itemId: string,
+  favorite: boolean,
+): Promise<void> {
+  await db.transaction('rw', writeTables(), async () => {
+    const existing = await db.items.get(itemId);
+    if (!existing || existing.deletedAt !== null) return;
+    await queueItemUpdate(existing, { favorite });
   });
 }
 
@@ -152,6 +266,8 @@ export async function saveItem(
       crossedOffAt: fields.crossedOff
         ? (existing?.crossedOffAt ?? changedAt)
         : null,
+      // A still-unsent create keeps its favourite; a deleted item that is added again starts as not favourite.
+      favorite: existing?.deletedAt === null ? existing.favorite : false,
       version: existing?.version ?? 0,
       itemRevision: existing?.itemRevision ?? 1,
       updatedAt: changedAt,
@@ -189,24 +305,36 @@ export async function removeItem(
   });
 }
 
-/** Deletes the crossed-off items shown for the list; does nothing when there are none. */
+/** The server accepts at most this many ids in one delete-batch request. */
+export const CLEAR_BATCH_SIZE = 500;
+
+/**
+ * Deletes every crossed-off item of the list, favourites included, and queues the deletion as batches of at
+ * most `CLEAR_BATCH_SIZE` ids (one delete-batch request each, sent in order). All batches of one clear share
+ * the same `changedAt`, which is how the sync engine finds the unsent ones when a batch is rejected.
+ * Does nothing, and queues no request, when there are none.
+ */
 export async function clearCrossedOff(listId: string): Promise<void> {
   const changedAt = now();
   await db.transaction('rw', writeTables(), async () => {
-    const crossed = (await db.items.where('listId').equals(listId).toArray())
+    const itemIds = (await db.items.where('listId').equals(listId).toArray())
       .filter((item) => item.crossedOffAt !== null && item.deletedAt === null)
-      .slice(0, 500);
-    if (crossed.length === 0) return;
-    const itemIds = crossed.map((item) => item.id);
+      .map((item) => item.id);
+    if (itemIds.length === 0) return;
     await db.items.where('id').anyOf(itemIds).modify({
       deletedAt: changedAt,
       updatedAt: changedAt,
     });
-    await enqueue({
-      id: uuidv7(),
-      kind: 'deleteItems',
-      listId,
-      body: { itemIds, changedAt },
-    });
+    for (let start = 0; start < itemIds.length; start += CLEAR_BATCH_SIZE) {
+      await enqueue({
+        id: uuidv7(),
+        kind: 'deleteItems',
+        listId,
+        body: {
+          itemIds: itemIds.slice(start, start + CLEAR_BATCH_SIZE),
+          changedAt,
+        },
+      });
+    }
   });
 }

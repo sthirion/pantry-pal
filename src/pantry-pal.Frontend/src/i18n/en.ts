@@ -34,6 +34,7 @@ export const en = {
       duplicate: 'You already have a list with this name.',
       saveFailed: 'Could not save this list name. Please try again.',
       deleteFailed: 'Could not delete this list. Please try again.',
+      updateFailed: 'Could not save this change. Please try again.',
     },
     pane: {
       open: 'Open list',
@@ -56,6 +57,72 @@ export const en = {
       confirm_other: 'Delete "{{name}}" and its {{count}} items?',
       confirmButton: 'Delete list',
     },
+    favorite: {
+      add: 'Add to favourites',
+      remove: 'Remove from favourites',
+      label: 'Favourite',
+      state: 'Favourite list',
+      added: 'Added to favourites',
+      removed: 'Removed from favourites',
+    },
+    color: {
+      group: 'Colour',
+      none: 'No colour',
+      red: 'Red',
+      orange: 'Orange',
+      green: 'Green',
+      teal: 'Teal',
+      blue: 'Blue',
+      purple: 'Purple',
+      set: 'Colour set to {{color}}',
+      removed: 'Colour removed',
+    },
+    recovery: {
+      heading: 'Changes to review',
+      summary_one: '{{count}} change needs your review.',
+      summary_other: '{{count}} changes need your review.',
+      unnamedList: 'this list',
+      field: { name: 'Name', favorite: 'Favourite', color: 'Colour' },
+      fieldInline: {
+        name: 'name',
+        favorite: 'favourite status',
+        color: 'colour',
+      },
+      favoriteYes: 'Favourite',
+      favoriteNo: 'Not a favourite',
+      serverValue: 'Current value: {{value}}',
+      yourValue: 'Your value: {{value}}',
+      conflict: {
+        message:
+          'Someone else changed the {{field}} of "{{name}}" while you were offline. The current value was kept.',
+        keep: 'Keep current',
+        keepLabel: 'Keep current {{field}} of {{name}}',
+        useMine: 'Use my value',
+        useMineLabel: 'Use my value for the {{field}} of {{name}}',
+      },
+      blocked: {
+        BASE_VERSION_EXPIRED:
+          'Your change to the {{field}} of "{{name}}" is too old to merge automatically. Nothing was applied.',
+        BASE_VERSION_AHEAD:
+          'Your change to the {{field}} of "{{name}}" was based on a version the server does not have. Nothing was applied.',
+        MUTATION_ID_REUSED:
+          'Your change to the {{field}} of "{{name}}" could not be sent because its identifier was already used. Nothing was applied.',
+        rejected:
+          'Your change to the {{field}} of "{{name}}" was not accepted (error {{status}}). Nothing was applied.',
+        rejectedInvalid:
+          'Your change to the {{field}} of "{{name}}" was not valid. Nothing was applied. Discard it and choose the value again.',
+        rejectedForbidden:
+          'You do not have access to "{{name}}" for your change to its {{field}}. Nothing was applied.',
+        rejectedNameTaken:
+          'The new name for "{{name}}" is already used by another list. Nothing was applied.',
+        problems: 'Problems with your change to {{name}}',
+        problem: '{{field}}: {{message}}',
+        discard: 'Discard my change',
+        discardLabel: 'Discard my change to the {{field}} of {{name}}',
+        retry: 'Apply my change again',
+        retryLabel: 'Apply my change again to the {{field}} of {{name}}',
+      },
+    },
   },
   items: {
     back: 'Back to lists',
@@ -72,6 +139,7 @@ export const en = {
     alreadyOnList: 'Already on the list',
     cancel: 'Cancel',
     crossedOffState: 'Crossed off',
+    favoriteState: 'Favourite',
     crossOff: 'Cross off {{name}}',
     restore: 'Restore {{name}}',
     add: { label: 'Add an item', submit: 'Add item' },
@@ -92,12 +160,19 @@ export const en = {
       save: 'Save',
     },
     delete: { short: 'Delete' },
+    favorite: {
+      add: 'Mark as favourite',
+      remove: 'Remove favourite',
+      added: '{{name}} marked as favourite',
+      removed: '{{name}} is no longer a favourite',
+      failed: 'Could not change the favourite for {{name}}. Please try again.',
+    },
     recovery: {
       heading: 'Changes to review',
       summary_one: '{{count}} change needs your review.',
       summary_other: '{{count}} changes need your review.',
       unnamedItem: 'this item',
-      field: { name: 'Name', crossedOff: 'Crossed off' },
+      field: { name: 'Name', crossedOff: 'Crossed off', favorite: 'Favourite' },
       yes: 'Yes',
       no: 'No',
       serverValue: 'Current value: {{value}}',
@@ -117,6 +192,8 @@ export const en = {
           'Your change to "{{name}}" was based on a version the server does not have. Nothing was applied.',
         MUTATION_ID_REUSED:
           'Your change to "{{name}}" could not be sent because its identifier was already used. Nothing was applied.',
+        missingFavoriteTime:
+          'Your favourite change to "{{name}}" is missing the time it was made, so it cannot be ordered against other changes. Nothing was applied.',
         rejected:
           'Your change to "{{name}}" was not accepted (error {{status}}). Nothing was applied.',
         rejectedInvalid:

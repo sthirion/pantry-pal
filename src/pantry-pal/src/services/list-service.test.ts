@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { PutListBody } from '@pantry-pal/shared';
 import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
-import { listItem, shoppingList } from '../db/schema.js';
+import { listChange, listItem, shoppingList } from '../db/schema.js';
 import { HouseholdEventHub } from '../realtime/household-event-hub.js';
 import { ListService } from './list-service.js';
 
@@ -16,9 +16,14 @@ const ID_B = '0192f0c2-0000-7000-8000-00000000000b';
 const ID_C = '0192f0c2-0000-7000-8000-00000000000c';
 
 const iso = (ms: number) => new Date(ms).toISOString();
-const body = (name: string, changedAt: number | string): PutListBody => ({
+const body = (
+  name: string,
+  changedAt: number | string,
+  extra: Partial<PutListBody> = {},
+): PutListBody => ({
   name,
   changedAt: typeof changedAt === 'number' ? iso(changedAt) : changedAt,
+  ...extra,
 });
 
 let db: AppDatabase;
@@ -59,6 +64,19 @@ function itemRow(id: string) {
   return db.select().from(listItem).where(eq(listItem.id, id)).get();
 }
 
+function journal(id: string) {
+  return db
+    .select()
+    .from(listChange)
+    .where(eq(listChange.listId, id))
+    .all()
+    .sort((a, b) => a.listRevision - b.listRevision)
+    .map((entry) => ({
+      revision: entry.listRevision,
+      fields: JSON.parse(entry.fields) as string[],
+    }));
+}
+
 function thrownStatus(fn: () => unknown): number | undefined {
   try {
     fn();
@@ -91,7 +109,10 @@ describe('ListService.put create', () => {
       list: {
         id: ID_A,
         name: 'Rural King',
+        favorite: false,
+        color: null,
         version: 1,
+        listRevision: 1,
         updatedAt: iso(NOW - 1000),
         deletedAt: null,
       },
@@ -229,7 +250,10 @@ describe('ListService.put rename', () => {
       list: {
         id: ID_A,
         name: 'New',
+        favorite: false,
+        color: null,
         version: 2,
+        listRevision: 2,
         updatedAt: iso(NOW - 5000),
         deletedAt: null,
       },
@@ -424,6 +448,189 @@ describe('ListService.put same-name merge', () => {
   });
 });
 
+describe('ListService.put favorite and color', () => {
+  it('creates a list with the requested initial favorite and color', () => {
+    const result = service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 1000, { favorite: true, color: 'teal' }),
+    );
+
+    expect(result.list).toMatchObject({
+      favorite: true,
+      color: 'teal',
+      listRevision: 1,
+    });
+    expect(listRow(ID_A)).toMatchObject({ favorite: true, color: 'teal' });
+    expect(journal(ID_A)).toEqual([]);
+  });
+
+  it('creates a list that is not a favourite and has no colour by default', () => {
+    const result = service.put(H1, ID_A, body('Costco', NOW - 1000));
+    expect(result.list).toMatchObject({ favorite: false, color: null });
+    expect(listRow(ID_A)).toMatchObject({ favorite: false, color: null });
+  });
+
+  it('applies favorite and color to an existing list without moving updatedAt', () => {
+    service.put(H1, ID_A, body('Costco', NOW - 10_000));
+    published.length = 0;
+
+    const result = service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 5000, { favorite: true, color: 'red' }),
+    );
+
+    expect(result).toMatchObject({
+      created: false,
+      applied: true,
+      list: {
+        name: 'Costco',
+        favorite: true,
+        color: 'red',
+        version: 2,
+        listRevision: 2,
+        updatedAt: iso(NOW - 10_000),
+      },
+    });
+    expect(listRow(ID_A)?.updatedAt).toBe(NOW - 10_000);
+    expect(journal(ID_A)).toEqual([
+      { revision: 2, fields: ['favorite', 'color'] },
+    ]);
+    expect(published).toEqual([{ householdId: H1, version: 2 }]);
+  });
+
+  it('keeps favorite and color when a legacy body omits them', () => {
+    service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 10_000, { favorite: true, color: 'blue' }),
+    );
+
+    const result = service.put(H1, ID_A, body('Bulk', NOW - 5000));
+
+    expect(result.list).toMatchObject({
+      name: 'Bulk',
+      favorite: true,
+      color: 'blue',
+      listRevision: 2,
+    });
+  });
+
+  it('clears the color with null on a legacy body', () => {
+    service.put(H1, ID_A, body('Costco', NOW - 10_000, { color: 'blue' }));
+
+    const result = service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 5000, { color: null }),
+    );
+
+    expect(result.list.color).toBeNull();
+    expect(journal(ID_A)).toEqual([{ revision: 2, fields: ['color'] }]);
+  });
+
+  it('journals a legacy rename and moves updatedAt', () => {
+    service.put(H1, ID_A, body('Old', NOW - 10_000));
+
+    const result = service.put(H1, ID_A, body('New', NOW - 5000));
+
+    expect(result.list).toMatchObject({
+      listRevision: 2,
+      updatedAt: iso(NOW - 5000),
+    });
+    expect(journal(ID_A)).toEqual([{ revision: 2, fields: ['name'] }]);
+  });
+
+  it('journals every field a legacy write changes in one revision', () => {
+    service.put(H1, ID_A, body('Old', NOW - 10_000));
+
+    service.put(
+      H1,
+      ID_A,
+      body('New', NOW - 5000, { favorite: true, color: 'green' }),
+    );
+
+    expect(journal(ID_A)).toEqual([
+      { revision: 2, fields: ['name', 'favorite', 'color'] },
+    ]);
+  });
+
+  it('ignores favorite and color on a stale legacy write', () => {
+    service.put(H1, ID_A, body('Costco', NOW - 5000));
+    published.length = 0;
+
+    const result = service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 10_000, { favorite: true, color: 'red' }),
+    );
+
+    expect(result.applied).toBe(false);
+    expect(listRow(ID_A)).toMatchObject({ favorite: false, color: null });
+    expect(journal(ID_A)).toEqual([]);
+    expect(published).toEqual([]);
+  });
+
+  it('treats a replay with unchanged favorite and color as a no-op', () => {
+    service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 10_000, { favorite: true, color: 'red' }),
+    );
+    published.length = 0;
+
+    const result = service.put(
+      H1,
+      ID_A,
+      body('Costco', NOW - 5000, { favorite: true, color: 'red' }),
+    );
+
+    expect(result.applied).toBe(false);
+    expect(result.list.version).toBe(1);
+    expect(counter()).toBe(1);
+    expect(published).toEqual([]);
+  });
+
+  it('does not let a favorite change make an older rename look stale', () => {
+    service.put(H1, ID_A, body('Old', NOW - 10_000));
+    service.put(H1, ID_A, body('Old', NOW - 1000, { favorite: true }));
+
+    const rename = service.put(H1, ID_A, body('Between', NOW - 5000));
+
+    expect(rename).toMatchObject({ applied: true, list: { name: 'Between' } });
+  });
+
+  it('restores a soft-deleted list without a revision when no field changes', () => {
+    service.put(
+      H1,
+      ID_A,
+      body('Market', NOW - 10_000, { favorite: true, color: 'red' }),
+    );
+    service.delete(H1, ID_A, iso(NOW - 5000));
+
+    const result = service.put(H1, ID_A, body('Market', NOW - 1000));
+
+    expect(result).toMatchObject({
+      applied: true,
+      list: { deletedAt: null, favorite: true, color: 'red', listRevision: 1 },
+    });
+    expect(journal(ID_A)).toEqual([]);
+  });
+
+  it('does not copy favorite or color into a same-name merge', () => {
+    service.put(H1, ID_A, body('Market', NOW - 10_000));
+
+    const result = service.put(
+      H1,
+      ID_B,
+      body('market', NOW - 5000, { favorite: true, color: 'red' }),
+    );
+
+    expect(result.list).toMatchObject({ favorite: false, color: null });
+  });
+});
+
 describe('ListService.delete', () => {
   beforeEach(() => {
     service.put(H1, ID_A, body('Market', NOW - 10_000));
@@ -450,6 +657,28 @@ describe('ListService.delete', () => {
       });
     }
     expect(published).toEqual([{ householdId: H1, version: 2 }]);
+  });
+
+  it('clears the favourite state of the items it deletes and leaves other lists alone', () => {
+    service.put(H1, ID_B, body('Other', NOW - 9000));
+    addItem('other-fav', ID_B);
+    for (const id of ['item-1', 'other-fav']) {
+      db.update(listItem)
+        .set({ favorite: true, favoriteIntentAt: 7 })
+        .where(eq(listItem.id, id))
+        .run();
+    }
+
+    service.delete(H1, ID_A, iso(NOW - 5000));
+
+    expect(itemRow('item-1')).toMatchObject({
+      favorite: false,
+      favoriteIntentAt: null,
+    });
+    expect(itemRow('other-fav')).toMatchObject({
+      favorite: true,
+      favoriteIntentAt: 7,
+    });
   });
 
   it('leaves already-deleted items untouched', () => {
@@ -550,7 +779,10 @@ describe('ListService.delete', () => {
       list: {
         id: ID_A,
         name: 'Market',
+        favorite: false,
+        color: null,
         version: 1,
+        listRevision: 1,
         updatedAt: iso(NOW - 10_000),
         deletedAt: null,
       },

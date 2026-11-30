@@ -1,7 +1,9 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ListItem, ShoppingList, Suggestion } from '@pantry-pal/shared';
+import { withListDefaults } from './listsView';
 import type {
   ConflictRecord,
+  ListReviewRecord,
   OutboxEntry,
   QueuedMutation,
 } from './outbox.types';
@@ -40,6 +42,7 @@ export class PantryDb extends Dexie {
   meta!: EntityTable<MetaRecord, 'key'>;
   itemConflicts!: EntityTable<ConflictRecord, 'mutationId'>;
   preservedNames!: EntityTable<PreservedName, 'id'>;
+  listConflicts!: EntityTable<ListReviewRecord, 'key'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -57,6 +60,31 @@ export class PantryDb extends Dexie {
     this.version(3).stores({
       preservedNames: 'id, householdId, state, [householdId+state]',
     });
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        // Rows stored before 4 lack `favorite`: show them as not favourite now, and start the next pull
+        // from scratch so every row is refilled with the server's value.
+        await tx
+          .table('items')
+          .toCollection()
+          .modify((item: { favorite?: boolean }) => {
+            item.favorite = false;
+          });
+        await tx.table('meta').delete('cursor');
+      });
+    this.version(5)
+      .stores({ listConflicts: 'key, listId' })
+      .upgrade(async (tx) => {
+        // Rows stored before 5 lack the favourite, colour, and revision; fill them and refresh on the next pull.
+        await tx
+          .table<ShoppingList>('lists')
+          .toCollection()
+          .modify((row) => {
+            Object.assign(row, withListDefaults(row));
+          });
+        await tx.table('meta').delete('cursor');
+      });
   }
 }
 
@@ -86,6 +114,7 @@ export async function clearUserStores(): Promise<void> {
       db.outbox,
       db.meta,
       db.itemConflicts,
+      db.listConflicts,
       db.preservedNames,
     ],
     async () => {
@@ -131,6 +160,7 @@ export async function clearUserStores(): Promise<void> {
         db.outbox.clear(),
         db.meta.clear(),
         db.itemConflicts.clear(),
+        db.listConflicts.clear(),
       ]);
     },
   );
@@ -147,10 +177,12 @@ export async function clearAllStores(): Promise<void> {
       db.outbox,
       db.meta,
       db.itemConflicts,
+      db.listConflicts,
       db.preservedNames,
     ],
     async () => {
       await Promise.all([
+        db.listConflicts.clear(),
         db.lists.clear(),
         db.items.clear(),
         db.suggestions.clear(),
