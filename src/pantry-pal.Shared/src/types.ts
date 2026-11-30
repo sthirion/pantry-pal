@@ -41,6 +41,8 @@ export interface ListItem {
   listId: string;
   name: string;
   crossedOffAt: string | null;
+  /** Household-wide favourite flag; always false on a tombstone. */
+  favorite: boolean;
   /** Household-wide sync cursor value of this item's last change; the `since` cursor domain. */
   version: number;
   /** Per-item merge revision; the base of an item mutation, never a `since` cursor. */
@@ -51,7 +53,8 @@ export interface ListItem {
 
 export type ItemMutationConflict =
   | { field: 'name'; attemptedValue: string; serverValue: string }
-  | { field: 'crossedOff'; attemptedValue: boolean; serverValue: boolean };
+  | { field: 'crossedOff'; attemptedValue: boolean; serverValue: boolean }
+  | { field: 'favorite'; attemptedValue: boolean; serverValue: boolean };
 
 /** `200` body of an accepted item mutation; `version` is the household sync cursor. */
 export interface ItemMutationResponse {

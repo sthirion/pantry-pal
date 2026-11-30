@@ -36,6 +36,7 @@ function addItem(
   householdId: string,
   version: number,
   deletedAt: number | null = null,
+  overrides: Partial<typeof listItem.$inferInsert> = {},
 ) {
   db.insert(listItem)
     .values({
@@ -49,6 +50,7 @@ function addItem(
       createdAt: 1,
       updatedAt: 2000 + version,
       deletedAt,
+      ...overrides,
     })
     .run();
 }
@@ -80,11 +82,47 @@ describe('SyncService.getChanges', () => {
       listId: 'l1',
       name: 'i1',
       crossedOffAt: null,
+      favorite: false,
       version: 3,
       itemRevision: 1,
       updatedAt: new Date(2003).toISOString(),
       deletedAt: null,
     });
+  });
+
+  it('returns favorite as a boolean on live rows, false when never set', () => {
+    addItem('fav', 'l1', H1, 7, null, { favorite: true, favoriteIntentAt: 9 });
+
+    const items = service.getChanges(H1, 0).items;
+
+    expect(items.find((i) => i.id === 'fav')!.favorite).toBe(true);
+    expect(items.find((i) => i.id === 'i1')!.favorite).toBe(false);
+    expect(items.every((i) => typeof i.favorite === 'boolean')).toBe(true);
+  });
+
+  it('reports favorite:false on a tombstone even when the stored value is true', () => {
+    addItem('gone', 'l1', H1, 8, 700, { favorite: true });
+
+    const tombstone = service
+      .getChanges(H1, 7)
+      .items.find((i) => i.id === 'gone')!;
+
+    expect(tombstone.deletedAt).toBe(new Date(700).toISOString());
+    expect(tombstone.favorite).toBe(false);
+  });
+
+  it('keeps favourite state in a full snapshot of live rows', () => {
+    addItem('fav', 'l1', H1, 7, null, { favorite: true });
+    db.insert(syncState)
+      .values({ householdId: H1, purgedThroughVersion: 4 })
+      .run();
+
+    const items = service.getChanges(H1, 3).items;
+
+    expect(items.map((i) => [i.id, i.favorite])).toEqual([
+      ['i1', false],
+      ['fav', true],
+    ]);
   });
 
   it('returns only rows with version greater than since, tombstones included', () => {

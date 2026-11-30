@@ -31,6 +31,7 @@ function isListItem(value: unknown): value is ListItem {
     typeof value.listId === 'string' &&
     typeof value.name === 'string' &&
     (value.crossedOffAt === null || typeof value.crossedOffAt === 'string') &&
+    typeof value.favorite === 'boolean' &&
     typeof value.version === 'number' &&
     typeof value.itemRevision === 'number' &&
     typeof value.updatedAt === 'string' &&
@@ -47,7 +48,7 @@ function isConflict(value: unknown): value is ItemMutationConflict {
     );
   }
   return (
-    value.field === 'crossedOff' &&
+    (value.field === 'crossedOff' || value.field === 'favorite') &&
     typeof value.attemptedValue === 'boolean' &&
     typeof value.serverValue === 'boolean'
   );
@@ -59,10 +60,14 @@ function isSafeInt(value: unknown, min: number): value is number {
   );
 }
 
-const SUBMITTABLE_FIELDS: readonly ItemField[] = ['name', 'crossedOff'];
+const SUBMITTABLE_FIELDS: readonly ItemField[] = [
+  'name',
+  'crossedOff',
+  'favorite',
+];
 
 function isItemField(value: unknown): value is ItemField {
-  return value === 'name' || value === 'crossedOff';
+  return value === 'name' || value === 'crossedOff' || value === 'favorite';
 }
 
 /** The value the mutation tried to set for a field, as the server normalizes it; undefined if not patched. */
@@ -71,10 +76,12 @@ function attemptedValue(
   field: ItemField,
 ): string | boolean | undefined {
   if (field === 'crossedOff') return changes.crossedOff;
+  if (field === 'favorite') return changes.favorite;
   return changes.name === undefined ? undefined : displayName(changes.name);
 }
 
 function currentValue(item: ListItem, field: ItemField): string | boolean {
+  if (field === 'favorite') return item.favorite;
   return field === 'name' ? item.name : item.crossedOffAt !== null;
 }
 
@@ -161,6 +168,15 @@ export function isItemMutationResponse(
   );
 }
 
+/** True for a favourite change whose action time is missing or is not a date: the server cannot order it. */
+export function lacksFavoriteTime(mutation: UpdateItemMutation): boolean {
+  return (
+    mutation.changes.favorite !== undefined &&
+    (mutation.favoriteChangedAt === undefined ||
+      Number.isNaN(Date.parse(mutation.favoriteChangedAt)))
+  );
+}
+
 function readDetails(body: unknown): ApiErrorDetail[] {
   if (!isRecord(body) || !isRecord(body.error)) return [];
   const { details } = body.error;
@@ -215,10 +231,17 @@ export async function resubmitBlockedEdit(seq: number): Promise<void> {
     const entry = await db.outbox.get(seq);
     if (!entry?.blocked || entry.mutation.kind !== 'updateItem') return;
     const row = await db.items.get(entry.mutation.itemId);
+    const { changes } = entry.mutation;
     await db.outbox.put({
       seq,
       mutation: {
         ...entry.mutation,
+        // The member's retry is a new explicit action for a favourite change that has no time yet.
+        ...(changes.favorite !== undefined && {
+          favoriteChangedAt: lacksFavoriteTime(entry.mutation)
+            ? new Date().toISOString()
+            : entry.mutation.favoriteChangedAt,
+        }),
         id: uuidv7(),
         baseItemRevision:
           entry.blocked.serverItemRevision ??
@@ -256,6 +279,11 @@ export async function resubmitAttemptedValues(
           conflict.attemptedValue !== (row.crossedOffAt !== null)
         ) {
           changes.crossedOff = conflict.attemptedValue;
+        } else if (
+          conflict.field === 'favorite' &&
+          conflict.attemptedValue !== row.favorite
+        ) {
+          changes.favorite = conflict.attemptedValue;
         }
       }
       await queueItemUpdate(row, changes);

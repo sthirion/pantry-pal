@@ -160,6 +160,7 @@ describe('GET /api/sync', () => {
           listId: 'l1',
           name: 'milk',
           crossedOffAt: null,
+          favorite: false,
           version: 5,
           itemRevision: 1,
           updatedAt: new Date(2000).toISOString(),

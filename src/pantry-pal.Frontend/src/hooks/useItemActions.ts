@@ -4,7 +4,12 @@ import {
   resubmitAttemptedValues,
   resubmitBlockedEdit,
 } from '../services/itemRecovery';
-import { clearCrossedOff, removeItem, saveItem } from '../services/mutations';
+import {
+  clearCrossedOff,
+  removeItem,
+  saveFavorite,
+  saveItem,
+} from '../services/mutations';
 import { syncEngine } from '../services/sync-engine';
 
 /** Local-first item writes for one list; each asks the sync engine to send the change (it stays queued when offline). */
@@ -19,6 +24,11 @@ export function useItemActions(listId: string) {
     /** Renames, crosses off, or restores an existing item. */
     update: async (id: string, name: string, crossedOff: boolean) => {
       await saveItem(listId, { name, crossedOff }, id);
+      flush();
+    },
+    /** An explicit favourite or unfavourite by the member; only this path queues a favourite intent. */
+    setFavorite: async (id: string, favorite: boolean) => {
+      await saveFavorite(id, favorite);
       flush();
     },
     remove: async (id: string) => {

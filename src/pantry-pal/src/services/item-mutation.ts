@@ -75,6 +75,13 @@ function accept(
   };
 }
 
+/** The device action time (epoch ms) of the favourite intent, absent when the mutation does not touch it. */
+function favoriteActionTime(body: ItemMutationBody): number | undefined {
+  return body.favoriteChangedAt === undefined
+    ? undefined
+    : Date.parse(body.favoriteChangedAt);
+}
+
 function isSameMutation(
   receipt: ReceiptRow,
   itemId: string,
@@ -83,13 +90,15 @@ function isSameMutation(
   return (
     receipt.itemId === itemId &&
     receipt.baseItemRevision === body.baseItemRevision &&
-    receipt.changes === canonicalChanges(body.changes)
+    receipt.changes === canonicalChanges(body.changes, favoriteActionTime(body))
   );
 }
 
 /**
  * Applies one item mutation inside a write transaction: household authorization first, then idempotency,
  * base-revision checks and a field-level merge in which the server value wins overlapping fields.
+ * A favourite change is ordered by its action time (favoriteChangedAt); an explicit unfavourite on an item that
+ * is already not a favourite changes nothing visible but is recorded before the request is acknowledged.
  */
 export function applyItemMutation(
   tx: AppTransaction,
@@ -146,10 +155,17 @@ export function applyItemMutation(
     itemId,
     body.baseItemRevision,
   );
-  const { changed, conflicts } = mergeChanges(
-    { name: existing.name, crossedOff: existing.crossedOffAt !== null },
+  const favoriteAt = favoriteActionTime(body);
+  const { changed, conflicts, favoriteIntentAt } = mergeChanges(
+    {
+      name: existing.name,
+      crossedOff: existing.crossedOffAt !== null,
+      favorite: existing.favorite,
+      favoriteIntentAt: existing.favoriteIntentAt,
+    },
     body.changes,
     intervening,
+    favoriteAt,
   );
 
   let row = existing;
@@ -174,6 +190,10 @@ export function applyItemMutation(
               updatedAt,
             )
           : existing.crossedOffAt,
+        ...(changed.includes('favorite') && {
+          favorite: body.changes.favorite === true,
+        }),
+        ...(favoriteIntentAt !== undefined && { favoriteIntentAt }),
         updatedAt,
         version,
         itemRevision: existing.itemRevision + 1,
@@ -196,6 +216,20 @@ export function applyItemMutation(
       createdAt: now,
     });
     if (renamed) recordSuggestion(tx, householdId, key, newName, now);
+  } else if (favoriteIntentAt !== undefined) {
+    // An explicit no-op unfavourite: the ordering intent is stored, the visible state and version stay.
+    row = tx
+      .update(listItem)
+      .set({ favoriteIntentAt })
+      .where(
+        and(
+          eq(listItem.id, itemId),
+          eq(listItem.householdId, householdId),
+          eq(listItem.listId, listId),
+        ),
+      )
+      .returning()
+      .get();
   }
 
   tx.insert(itemMutationReceipt)
@@ -204,7 +238,7 @@ export function applyItemMutation(
       mutationId: body.mutationId,
       itemId,
       baseItemRevision: body.baseItemRevision,
-      changes: canonicalChanges(body.changes),
+      changes: canonicalChanges(body.changes, favoriteAt),
       appliedFields: JSON.stringify(changed),
       conflicts: JSON.stringify(conflicts),
       createdAt: now,

@@ -12,7 +12,7 @@ interface Props {
   readonly onRetry: (seq: number) => Promise<unknown>;
 }
 
-type Field = 'name' | 'crossedOff';
+type Field = 'name' | 'crossedOff' | 'favorite';
 
 function blockedMessageKey(view: BlockedView): string {
   if (view.reason !== 'rejected')
@@ -25,7 +25,9 @@ function blockedMessageKey(view: BlockedView): string {
 
 function detailField(path: string): Field | null {
   const field = path.replace(/^changes\./, '');
-  return field === 'name' || field === 'crossedOff' ? field : null;
+  return field === 'name' || field === 'crossedOff' || field === 'favorite'
+    ? field
+    : null;
 }
 
 /** Conflicts and blocked edits of one list, each with explicit, keyboard-operable ways to resolve it. */
@@ -152,6 +154,16 @@ export const ItemRecovery = memo(function ItemRecovery({
                     <dd>
                       {t('items.recovery.yourValue', {
                         value: show(changes.crossedOff),
+                      })}
+                    </dd>
+                  </div>
+                )}
+                {changes.favorite !== undefined && (
+                  <div>
+                    <dt>{label('favorite')}</dt>
+                    <dd>
+                      {t('items.recovery.yourValue', {
+                        value: show(changes.favorite),
                       })}
                     </dd>
                   </div>

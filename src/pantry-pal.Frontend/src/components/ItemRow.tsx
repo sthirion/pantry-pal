@@ -11,6 +11,8 @@ interface Props {
   highlighted: boolean;
   onToggle: (item: ListItem) => Promise<unknown>;
   onRename: (item: ListItem, name: string) => Promise<unknown>;
+  /** Sets the favourite flag the member chose in the menu (the opposite of the row's current state). */
+  onFavorite: (item: ListItem, favorite: boolean) => Promise<unknown>;
   onDelete: (item: ListItem) => Promise<unknown>;
   /** Called when the inline editor opens or closes; not called when the row unmounts. */
   onEditingChange?: (itemId: string, editing: boolean) => void;
@@ -24,6 +26,7 @@ export function ItemRow({
   highlighted,
   onToggle,
   onRename,
+  onFavorite,
   onDelete,
   onEditingChange,
 }: Props) {
@@ -36,9 +39,13 @@ export function ItemRow({
   const errorId = useId();
   const menuId = useId();
   const stateId = useId();
+  const favoriteId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  // The favourite value the member asked for while the menu trigger still has to get its focus back.
+  const focusAfterFavorite = useRef<boolean | null>(null);
   const crossedOff = item.crossedOffAt !== null;
 
   useEffect(() => {
@@ -55,6 +62,28 @@ export function ItemRow({
       toggleRef.current?.focus();
     }
   }, [mode]);
+
+  // The row can move when the favourite changes (re-sorting remounts its DOM node, which drops focus),
+  // so the menu trigger takes focus again once the new state is rendered.
+  useEffect(() => {
+    if (focusAfterFavorite.current === item.favorite) {
+      focusAfterFavorite.current = null;
+      menuTriggerRef.current?.focus();
+    }
+  }, [item.favorite]);
+
+  const toggleFavorite = async () => {
+    const favorite = !item.favorite;
+    focusAfterFavorite.current = favorite;
+    setMenuOpen(false);
+    menuTriggerRef.current?.focus();
+    try {
+      await onFavorite(item, favorite);
+    } catch {
+      // The page reports the failure; the row only stops waiting for a change that did not happen.
+      focusAfterFavorite.current = null;
+    }
+  };
 
   const closeEditor = () => {
     returnFocus.current = true;
@@ -148,7 +177,11 @@ export function ItemRow({
         data-item-id={item.id}
         className="item-row__toggle"
         aria-pressed={crossedOff}
-        aria-describedby={crossedOff ? stateId : undefined}
+        aria-describedby={
+          [crossedOff && stateId, item.favorite && favoriteId]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
         aria-label={t(crossedOff ? 'items.restore' : 'items.crossOff', {
           name: item.name,
         })}
@@ -160,6 +193,16 @@ export function ItemRow({
             {t('items.crossedOffState')}
           </span>
         )}
+        {item.favorite && (
+          <>
+            <span aria-hidden="true" className="item-row__star">
+              {'\u2605'}
+            </span>
+            <span id={favoriteId} className="visually-hidden">
+              {t('items.favoriteState')}
+            </span>
+          </>
+        )}
         {highlighted && (
           <span role="status" className="muted">
             {t('items.alreadyOnList')}
@@ -168,6 +211,7 @@ export function ItemRow({
       </button>
       <button
         type="button"
+        ref={menuTriggerRef}
         className="button button--secondary"
         aria-haspopup="true"
         aria-expanded={menuOpen}
@@ -185,6 +229,13 @@ export function ItemRow({
             onClick={startRename}
           >
             {t('items.rename.short')}
+          </button>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => void toggleFavorite()}
+          >
+            {t(item.favorite ? 'items.favorite.remove' : 'items.favorite.add')}
           </button>
           <button
             type="button"

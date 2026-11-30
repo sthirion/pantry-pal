@@ -16,6 +16,7 @@ const listItem = (
   listId: 'list-1',
   name,
   crossedOffAt: null,
+  favorite: false,
   version: 1,
   itemRevision: 1,
   updatedAt: NOW,

@@ -96,6 +96,7 @@ function itemJson(o: {
   listId?: string;
   name: string;
   crossedOffAt?: number | null;
+  favorite?: boolean;
   version: number;
   itemRevision?: number;
   updatedAt: number;
@@ -106,6 +107,7 @@ function itemJson(o: {
     listId: o.listId ?? LIST_ID,
     name: o.name,
     crossedOffAt: o.crossedOffAt == null ? null : iso(o.crossedOffAt),
+    favorite: o.favorite ?? false,
     version: o.version,
     itemRevision: o.itemRevision ?? 1,
     updatedAt: iso(o.updatedAt),
@@ -121,6 +123,7 @@ function projection(r: ItemRow) {
     listId: r.listId,
     name: r.name,
     crossedOffAt: r.crossedOffAt,
+    favorite: r.deletedAt === null && r.favorite,
     version: r.version,
     itemRevision: r.itemRevision,
     updatedAt: r.updatedAt,

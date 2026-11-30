@@ -26,6 +26,7 @@ const item = (name: string, overrides: Partial<ListItem> = {}): ListItem => ({
   listId: 'list-1',
   name,
   crossedOffAt: null,
+  favorite: false,
   version: 1,
   itemRevision: 1,
   updatedAt: '2026-11-01T00:00:00.000Z',

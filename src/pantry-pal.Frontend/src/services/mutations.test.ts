@@ -6,6 +6,7 @@ import {
   clearCrossedOff,
   removeItem,
   removeList,
+  saveFavorite,
   saveItem,
   saveList,
 } from './mutations';
@@ -189,6 +190,7 @@ describe('item edits of a server-known item', () => {
     listId: 'l',
     name: 'milk',
     crossedOffAt: null,
+    favorite: false,
     version: 7,
     itemRevision: 14,
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -270,5 +272,245 @@ describe('item edits of a server-known item', () => {
   it('gives a new item the first revision', async () => {
     const id = await saveItem('l', { name: 'milk', crossedOff: false });
     expect((await db.items.get(id))?.itemRevision).toBe(1);
+  });
+});
+
+describe('favourite changes', () => {
+  const known = (over: Partial<ListItem> = {}): ListItem => ({
+    id: 'i1',
+    listId: 'l',
+    name: 'milk',
+    crossedOffAt: null,
+    favorite: false,
+    version: 7,
+    itemRevision: 14,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    deletedAt: null,
+    ...over,
+  });
+
+  it('shows the favourite at once and queues only the favourite with the time of the tap', async () => {
+    await db.items.put(known());
+    const before = Date.now();
+    await saveFavorite('i1', true);
+    const after = Date.now();
+
+    expect(await db.items.get('i1')).toMatchObject({
+      favorite: true,
+      name: 'milk',
+      crossedOffAt: null,
+      version: 7,
+      itemRevision: 14,
+    });
+    expect(await queue()).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        kind: 'updateItem',
+        listId: 'l',
+        itemId: 'i1',
+        baseItemRevision: 14,
+        changes: { favorite: true },
+        favoriteChangedAt: expect.any(String),
+      },
+    ]);
+    const [mutation] = await queue();
+    const tapped = Date.parse(
+      (mutation as { favoriteChangedAt: string }).favoriteChangedAt,
+    );
+    expect(tapped).toBeGreaterThanOrEqual(before);
+    expect(tapped).toBeLessThanOrEqual(after);
+  });
+
+  it('queues an explicit unfavourite as favorite false with its own time', async () => {
+    await db.items.put(known({ favorite: true }));
+    await saveFavorite('i1', false);
+    expect(await db.items.get('i1')).toMatchObject({ favorite: false });
+    expect(await queue()).toMatchObject([
+      {
+        kind: 'updateItem',
+        changes: { favorite: false },
+        favoriteChangedAt: expect.any(String),
+      },
+    ]);
+  });
+
+  it('keeps one entry per explicit action instead of dropping an unfavourite', async () => {
+    await db.items.put(known());
+    await saveFavorite('i1', true);
+    await saveFavorite('i1', false);
+    const entries = await queue();
+    expect(entries).toMatchObject([
+      { changes: { favorite: true } },
+      { changes: { favorite: false } },
+    ]);
+    expect(entries[0]!.id).not.toBe(entries[1]!.id);
+    expect((await db.items.get('i1'))?.favorite).toBe(false);
+  });
+
+  it('keeps the persisted action time through a reload', async () => {
+    await db.items.put(known());
+    await saveFavorite('i1', true);
+    const before = await queue();
+    const reopened = new PantryDb();
+    const after = (await reopened.outbox.toArray()).map((e) => e.mutation);
+    reopened.close();
+    expect(after).toEqual(before);
+    expect(after).toMatchObject([{ favoriteChangedAt: expect.any(String) }]);
+  });
+
+  it('queues nothing for a missing or deleted item', async () => {
+    await db.items.put(known({ deletedAt: '2026-01-02T00:00:00.000Z' }));
+    await saveFavorite('i1', true);
+    await saveFavorite('missing', true);
+    expect(await queue()).toEqual([]);
+    expect((await db.items.get('i1'))?.favorite).toBe(false);
+  });
+
+  it('merges with a queued rename in either order without touching the other field', async () => {
+    await db.items.put(known());
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, 'i1');
+    await saveFavorite('i1', true);
+    await saveItem('l', { name: 'oat milk', crossedOff: true }, 'i1');
+    expect(await queue()).toMatchObject([
+      { changes: { name: 'oat milk' } },
+      { changes: { favorite: true }, favoriteChangedAt: expect.any(String) },
+      { changes: { crossedOff: true } },
+    ]);
+    expect(await db.items.get('i1')).toMatchObject({
+      name: 'oat milk',
+      favorite: true,
+      crossedOffAt: expect.any(String),
+    });
+  });
+
+  it('never sends a favourite intent for a rename or cross-off of a favourite', async () => {
+    await db.items.put(known({ favorite: true }));
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, 'i1');
+    await saveItem('l', { name: 'oat milk', crossedOff: true }, 'i1');
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, 'i1');
+    const entries = await queue();
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(entry).not.toHaveProperty('favoriteChangedAt');
+      expect((entry as { changes: object }).changes).not.toHaveProperty(
+        'favorite',
+      );
+    }
+    expect((await db.items.get('i1'))?.favorite).toBe(true);
+  });
+
+  it('keeps the favourite of an item that is crossed off and restored', async () => {
+    await db.items.put(known({ favorite: true }));
+    await saveItem('l', { name: 'milk', crossedOff: true }, 'i1');
+    expect(await db.items.get('i1')).toMatchObject({ favorite: true });
+    await saveItem('l', { name: 'milk', crossedOff: false }, 'i1');
+    expect(await db.items.get('i1')).toMatchObject({
+      favorite: true,
+      crossedOffAt: null,
+    });
+  });
+
+  it('creates items without a favourite and sends no intent with the create', async () => {
+    const id = await saveItem('l', { name: 'milk', crossedOff: false });
+    expect((await db.items.get(id))?.favorite).toBe(false);
+    const [create] = await queue();
+    expect(create).toMatchObject({ kind: 'putItem' });
+    expect((create as { body: object }).body).not.toHaveProperty('favorite');
+  });
+
+  it('keeps the favourite of an item whose create is still queued when it is renamed', async () => {
+    const id = await saveItem('l', { name: 'milk', crossedOff: false });
+    await saveFavorite(id, true);
+    await saveItem('l', { name: 'oat milk', crossedOff: false }, id);
+    expect(await db.items.get(id)).toMatchObject({
+      name: 'oat milk',
+      favorite: true,
+    });
+    expect((await queue()).map((m) => m.kind)).toEqual([
+      'putItem',
+      'updateItem',
+      'putItem',
+    ]);
+  });
+
+  it('adds a deleted favourite again as a non-favourite', async () => {
+    await db.items.put(
+      known({ favorite: true, deletedAt: '2026-01-02T00:00:00.000Z' }),
+    );
+    await saveItem('l', { name: 'milk', crossedOff: false }, 'i1');
+    expect(await db.items.get('i1')).toMatchObject({
+      favorite: false,
+      deletedAt: null,
+    });
+  });
+});
+
+describe('clearCrossedOff in batches', () => {
+  const seedCrossed = async (count: number, favourites = 0) => {
+    await db.items.bulkPut(
+      Array.from({ length: count }, (_, n) => ({
+        id: `c${String(n).padStart(5, '0')}`,
+        listId: 'l',
+        name: `c${n}`,
+        crossedOffAt: '2026-01-01T00:00:00.000Z',
+        favorite: n < favourites,
+        version: 1,
+        itemRevision: 1,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        deletedAt: null,
+      })),
+    );
+  };
+  const batches = async () =>
+    (await queue()).map((m) =>
+      m.kind === 'deleteItems' ? m.body.itemIds : [],
+    );
+
+  it('sends no request for no crossed-off item', async () => {
+    await clearCrossedOff('l');
+    expect(await queue()).toEqual([]);
+  });
+
+  it.each([
+    [1, [1]],
+    [500, [500]],
+    [501, [500, 1]],
+    [1200, [500, 500, 200]],
+  ])(
+    'removes all %i crossed-off items in batches of at most 500',
+    async (count, sizes) => {
+      await seedCrossed(count, 3);
+      await clearCrossedOff('l');
+      const sent = await batches();
+      expect(sent.map((ids) => ids.length)).toEqual(sizes);
+      const all = sent.flat();
+      expect(new Set(all).size).toBe(count);
+      expect(all.sort()).toEqual(
+        (await db.items.toArray()).map((item) => item.id).sort(),
+      );
+      expect(
+        (await db.items.toArray()).every((item) => item.deletedAt !== null),
+      ).toBe(true);
+    },
+  );
+
+  it('shares one change time across the batches and includes favourites', async () => {
+    await seedCrossed(600, 600);
+    await clearCrossedOff('l');
+    const times = (await queue()).map((m) =>
+      m.kind === 'deleteItems' ? m.body.changedAt : null,
+    );
+    expect(times).toHaveLength(2);
+    expect(times[0]).toBe(times[1]);
+    expect((await batches()).flat()).toHaveLength(600);
+  });
+
+  it('leaves items that are not crossed off alone', async () => {
+    await seedCrossed(2);
+    await saveItem('l', { name: 'open', crossedOff: false }, 'open');
+    await db.outbox.clear();
+    await clearCrossedOff('l');
+    expect((await db.items.get('open'))?.deletedAt).toBeNull();
+    expect((await batches()).flat().sort()).toEqual(['c00000', 'c00001']);
   });
 });

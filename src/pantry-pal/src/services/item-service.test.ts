@@ -1072,3 +1072,934 @@ describe('ItemService.put authorization and lookup', () => {
     expect(itemCount()).toBe(2);
   });
 });
+
+describe('ItemService favourite', () => {
+  const at = (clock: string) => Date.parse(`2026-11-13T${clock}.000Z`);
+  const T1001 = at('10:01:00');
+  const T1001_30 = at('10:01:30');
+  const T1002 = at('10:02:00');
+  const T1003 = at('10:03:00');
+
+  function favMutate(
+    n: number,
+    baseItemRevision: number,
+    favorite: boolean,
+    favoriteChangedAt: number,
+    extra: ItemMutationBody['changes'] = {},
+    target: { householdId?: string; listId?: string; itemId?: string } = {},
+  ): ItemMutationResult {
+    return service.mutate(
+      target.householdId ?? H1,
+      target.listId ?? LIST_1,
+      target.itemId ?? ITEM,
+      {
+        mutationId: mutationId(n),
+        baseItemRevision,
+        changes: { ...extra, favorite },
+        favoriteChangedAt: iso(favoriteChangedAt),
+      },
+    );
+  }
+
+  function putFav(
+    itemId: string,
+    name: string,
+    options: { favorite?: boolean; crossedOff?: boolean; at?: number } = {},
+  ) {
+    return service.put(H1, LIST_1, itemId, {
+      name,
+      crossedOff: options.crossedOff ?? false,
+      ...(options.favorite !== undefined && { favorite: options.favorite }),
+      changedAt: iso(options.at ?? NOW),
+    });
+  }
+
+  function setFavorite(id: string, favorite: boolean, intentAt: number | null) {
+    db.update(listItem)
+      .set({ favorite, favoriteIntentAt: intentAt })
+      .where(eq(listItem.id, id))
+      .run();
+  }
+
+  describe('mutation', () => {
+    it('applies a favourite change as one field change and leaves name, cross-off and suggestions alone', () => {
+      addItem('crossed', LIST_1, H1, 'Eggs', { crossedOffAt: 5 });
+
+      const response = accepted(
+        favMutate(1, 1, true, T1001, {}, { itemId: 'crossed' }),
+      );
+
+      expect(response).toMatchObject({
+        appliedFields: ['favorite'],
+        conflicts: [],
+        itemRevision: 2,
+        version: START_VERSION + 1,
+        replayed: false,
+      });
+      expect(response.item).toMatchObject({
+        id: 'crossed',
+        name: 'Eggs',
+        crossedOffAt: iso(5),
+        favorite: true,
+      });
+      expect(itemRow('crossed')).toMatchObject({
+        name: 'Eggs',
+        nameKey: 'eggs',
+        crossedOffAt: 5,
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+      expect(db.select().from(itemSuggestion).all()).toEqual([]);
+      expect(counter()).toBe(START_VERSION + 1);
+      expect(published).toEqual([START_VERSION + 1]);
+    });
+
+    it('writes the journal entry and a receipt that records the intent time', () => {
+      accepted(favMutate(1, 1, true, T1001));
+
+      expect(journal(ITEM)).toMatchObject([
+        { itemRevision: 2, fields: '["favorite"]', mutationId: mutationId(1) },
+      ]);
+      expect(receipts()).toMatchObject([
+        {
+          changes: `{"favorite":true,"favoriteChangedAt":${T1001}}`,
+          appliedFields: '["favorite"]',
+          conflicts: '[]',
+        },
+      ]);
+    });
+
+    it('unfavourites a favourite item', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const response = accepted(favMutate(1, 1, false, T1002));
+
+      expect(response.appliedFields).toEqual(['favorite']);
+      expect(response.item.favorite).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+      });
+    });
+
+    it.each(['rename', 'cross off'] as const)(
+      'keeps both a %s and a favourite from the same base, in either arrival order',
+      (kind) => {
+        const other: ItemMutationBody['changes'] =
+          kind === 'rename' ? { name: 'Granny Smith' } : { crossedOff: true };
+        const arrivals = [
+          () => mutate(1, 1, other),
+          () => favMutate(2, 1, true, T1001),
+        ];
+        for (const arrival of [arrivals, [...arrivals].reverse()]) {
+          db.update(listItem)
+            .set({
+              name: 'Apples',
+              nameKey: 'apples',
+              crossedOffAt: null,
+              favorite: false,
+              favoriteIntentAt: null,
+              itemRevision: 1,
+            })
+            .where(eq(listItem.id, ITEM))
+            .run();
+          db.delete(itemMutationReceipt).run();
+          db.delete(itemChange).run();
+
+          const results = arrival.map((run) => accepted(run()));
+
+          expect(results.flatMap((r) => r.conflicts)).toEqual([]);
+          expect(itemRow(ITEM)).toMatchObject({
+            name: kind === 'rename' ? 'Granny Smith' : 'Apples',
+            crossedOffAt: kind === 'rename' ? null : NOW,
+            favorite: true,
+            itemRevision: 3,
+          });
+        }
+      },
+    );
+
+    it('changes favorite with a rename in one request under one version and one journal entry', () => {
+      const response = accepted(
+        favMutate(1, 1, true, T1001, { name: 'Pears' }),
+      );
+
+      expect(response.appliedFields).toEqual(['name', 'favorite']);
+      expect(response.itemRevision).toBe(2);
+      expect(counter()).toBe(START_VERSION + 1);
+      expect(journal(ITEM)).toMatchObject([{ fields: '["name","favorite"]' }]);
+    });
+
+    it('does not change favorite for a rename or cross-off only request', () => {
+      setFavorite(ITEM, true, T1001);
+
+      accepted(mutate(1, 1, { name: 'Pears' }));
+      accepted(mutate(2, 2, { crossedOff: true }));
+
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+    });
+
+    it('accepts a stale request that equals the server value without a conflict, a version change or a journal entry', () => {
+      accepted(favMutate(1, 1, true, T1001));
+      const before = { counter: counter(), published: [...published] };
+
+      const response = accepted(favMutate(2, 1, true, T1003));
+
+      expect(response).toMatchObject({
+        appliedFields: [],
+        conflicts: [],
+        itemRevision: 2,
+        version: START_VERSION + 1,
+        replayed: false,
+      });
+      expect(response.item.favorite).toBe(true);
+      expect(counter()).toBe(before.counter);
+      expect(published).toEqual(before.published);
+      expect(journal(ITEM)).toHaveLength(1);
+      expect(receipts()).toHaveLength(2);
+    });
+
+    it('does not advance the ordering metadata for a stale or current repeated favourite', () => {
+      accepted(favMutate(1, 1, true, T1001));
+
+      accepted(favMutate(2, 1, true, T1003));
+      accepted(favMutate(3, 2, true, T1003));
+
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+    });
+
+    it('reports a stale differing favourite as a conflict and applies nothing', () => {
+      accepted(favMutate(1, 1, true, T1001));
+
+      const response = accepted(favMutate(2, 1, false, T1003));
+
+      expect(response.appliedFields).toEqual([]);
+      expect(response.conflicts).toEqual([
+        { field: 'favorite', attemptedValue: false, serverValue: true },
+      ]);
+      expect(response.item.favorite).toBe(true);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+        itemRevision: 2,
+      });
+      expect(counter()).toBe(START_VERSION + 1);
+      expect(receipts()[1]).toMatchObject({
+        appliedFields: '[]',
+        conflicts:
+          '[{"field":"favorite","attemptedValue":false,"serverValue":true}]',
+      });
+    });
+
+    it('splits one stale request into an applied rename and a favourite conflict', () => {
+      accepted(favMutate(1, 1, true, T1001));
+
+      const response = accepted(
+        favMutate(2, 1, false, T1003, { name: 'Pears' }),
+      );
+
+      expect(response.appliedFields).toEqual(['name']);
+      expect(response.conflicts).toEqual([
+        { field: 'favorite', attemptedValue: false, serverValue: true },
+      ]);
+      expect(itemRow(ITEM)).toMatchObject({ name: 'Pears', favorite: true });
+    });
+
+    it('does not advance the ordering metadata for a no-op favourite', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const response = accepted(favMutate(1, 1, true, T1003));
+
+      expect(response.appliedFields).toEqual([]);
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+      expect(counter()).toBe(START_VERSION);
+      expect(journal(ITEM)).toEqual([]);
+    });
+
+    it('records an explicit unfavourite on a non-favourite item without changing state or version', () => {
+      const response = accepted(favMutate(1, 1, false, T1002));
+
+      expect(response).toMatchObject({
+        appliedFields: [],
+        conflicts: [],
+        itemRevision: 1,
+        version: START_VERSION,
+      });
+      expect(response.item).toMatchObject({
+        favorite: false,
+        version: START_VERSION,
+        itemRevision: 1,
+      });
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+        version: START_VERSION,
+        itemRevision: 1,
+        updatedAt: 1,
+      });
+      expect(counter()).toBe(START_VERSION);
+      expect(published).toEqual([]);
+      expect(journal(ITEM)).toEqual([]);
+      expect(receipts()).toHaveLength(1);
+    });
+
+    it('records the explicit unfavourite also when the request is stale against a newer change', () => {
+      accepted(mutate(1, 1, { name: 'Pears' }));
+
+      accepted(favMutate(2, 1, false, T1002));
+
+      expect(itemRow(ITEM)).toMatchObject({
+        favoriteIntentAt: T1002,
+        itemRevision: 2,
+      });
+    });
+
+    it('does not record an intent when the request omits favorite', () => {
+      accepted(mutate(1, 1, { name: 'Pears' }));
+      accepted(mutate(2, 2, { crossedOff: true }));
+
+      expect(itemRow(ITEM).favoriteIntentAt).toBeNull();
+      expect(itemRow(ITEM).favorite).toBe(false);
+    });
+
+    it('does not acknowledge an unfavourite whose intent cannot be stored', () => {
+      db.$client.exec(
+        "CREATE TRIGGER fail_intent BEFORE UPDATE OF favorite_intent_at ON list_item BEGIN SELECT RAISE(ABORT, 'intent failed'); END",
+      );
+
+      expect(() => favMutate(1, 1, false, T1002)).toThrow('intent failed');
+
+      expect(itemRow(ITEM).favoriteIntentAt).toBeNull();
+      expect(receipts()).toEqual([]);
+      expect(published).toEqual([]);
+    });
+
+    it('rolls back a favourite change when the receipt cannot be written', () => {
+      db.$client.exec(
+        "CREATE TRIGGER fail_receipt BEFORE INSERT ON item_mutation_receipt BEGIN SELECT RAISE(ABORT, 'receipt failed'); END",
+      );
+
+      expect(() => favMutate(1, 1, true, T1001)).toThrow('receipt failed');
+
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+        itemRevision: 1,
+      });
+      expect(journal(ITEM)).toEqual([]);
+    });
+  });
+
+  describe('ordering of intents', () => {
+    it('lets a later explicit unfavourite recorded first beat an older favourite arriving after it', () => {
+      accepted(favMutate(1, 1, false, T1002));
+
+      const response = accepted(favMutate(2, 1, true, T1001_30));
+
+      expect(response.conflicts).toEqual([
+        { field: 'favorite', attemptedValue: true, serverValue: false },
+      ]);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+      });
+      expect(counter()).toBe(START_VERSION);
+    });
+
+    it('lets a later favourite win over an older recorded unfavourite', () => {
+      accepted(favMutate(1, 1, false, T1001));
+
+      const response = accepted(favMutate(2, 1, true, T1002));
+
+      expect(response.appliedFields).toEqual(['favorite']);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1002,
+      });
+    });
+
+    it('resolves equal timestamps to unfavourite when the favourite arrives first', () => {
+      accepted(favMutate(1, 1, true, T1002));
+
+      const response = accepted(favMutate(2, 2, false, T1002));
+
+      expect(response.appliedFields).toEqual(['favorite']);
+      expect(itemRow(ITEM).favorite).toBe(false);
+    });
+
+    it('resolves equal timestamps to unfavourite when the unfavourite arrives first', () => {
+      accepted(favMutate(1, 1, false, T1002));
+
+      const response = accepted(favMutate(2, 1, true, T1002));
+
+      expect(response.conflicts).toHaveLength(1);
+      expect(itemRow(ITEM).favorite).toBe(false);
+    });
+
+    it.each([
+      ['older first', T1001, T1002],
+      ['newer first', T1002, T1001],
+    ])(
+      'keeps equal-valued favourite intents favourite whatever the arrival order (%s)',
+      (_label, first, second) => {
+        accepted(favMutate(1, 1, true, first));
+        const response = accepted(favMutate(2, 1, true, second));
+
+        expect(response.conflicts).toEqual([]);
+        expect(response.appliedFields).toEqual([]);
+        expect(itemRow(ITEM)).toMatchObject({
+          favorite: true,
+          favoriteIntentAt: first,
+        });
+      },
+    );
+
+    it('accepts a device action time far in the future without correcting the clock skew', () => {
+      const future = NOW + 5 * HOUR;
+
+      accepted(favMutate(1, 1, true, future));
+
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(future);
+    });
+
+    it('applies the first intent on a migrated item whatever its action time', () => {
+      accepted(favMutate(1, 1, true, 0));
+
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: 0,
+      });
+    });
+  });
+
+  describe('idempotency, missing history and lookup', () => {
+    it('replays the stored answer for the same favourite mutation without a second version', () => {
+      accepted(favMutate(1, 1, true, T1001));
+      const countBefore = counter();
+
+      const replay = accepted(favMutate(1, 1, true, T1001));
+
+      expect(replay).toMatchObject({
+        replayed: true,
+        appliedFields: ['favorite'],
+        conflicts: [],
+      });
+      expect(counter()).toBe(countBefore);
+      expect(journal(ITEM)).toHaveLength(1);
+    });
+
+    it.each([
+      ['another action time', () => favMutate(1, 1, true, T1002)],
+      ['another value', () => favMutate(1, 1, false, T1001)],
+    ])('rejects a reused mutation id with %s', (_label, run) => {
+      accepted(favMutate(1, 1, true, T1001));
+
+      expect(rejected(run()).code).toBe('MUTATION_ID_REUSED');
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+    });
+
+    it.each([true, false])(
+      'rejects a favourite %s whose base is older than the retained history, keeping the value and recording nothing',
+      (favorite) => {
+        db.update(listItem)
+          .set({ itemRevision: 6, prunedThroughItemRevision: 5 })
+          .where(eq(listItem.id, ITEM))
+          .run();
+
+        const result = rejected(favMutate(1, 4, favorite, T1002));
+
+        expect(result).toMatchObject({
+          code: 'BASE_VERSION_EXPIRED',
+          itemRevision: 6,
+          version: START_VERSION,
+        });
+        expect(result.item.favorite).toBe(false);
+        expect(itemRow(ITEM)).toMatchObject({
+          favorite: false,
+          favoriteIntentAt: null,
+          itemRevision: 6,
+        });
+        expect(receipts()).toEqual([]);
+        expect(counter()).toBe(START_VERSION);
+        expect(published).toEqual([]);
+      },
+    );
+
+    it('answers 404 to a late favourite update for a deleted item and does not resurrect it', () => {
+      setFavorite(ITEM, true, T1001);
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+      const countBefore = counter();
+
+      expect(thrownStatus(() => favMutate(1, 1, true, T1003))).toBe(404);
+
+      expect(itemRow(ITEM)).toMatchObject({
+        deletedAt: NOW,
+        favorite: false,
+        favoriteIntentAt: null,
+      });
+      expect(receipts()).toEqual([]);
+      expect(counter()).toBe(countBefore);
+    });
+
+    it('answers 403 for a list of another household before any item lookup', () => {
+      const queries = recordQueries();
+
+      expect(
+        thrownStatus(() =>
+          favMutate(
+            1,
+            1,
+            true,
+            T1001,
+            {},
+            { listId: LIST_OTHER, itemId: ITEM_OTHER_HOUSEHOLD },
+          ),
+        ),
+      ).toBe(403);
+
+      expect(touching(queries, 'list_item')).toEqual([]);
+      expect(itemRow(ITEM_OTHER_HOUSEHOLD).favorite).toBe(false);
+    });
+
+    it.each([
+      ['an item of another household', ITEM_OTHER_HOUSEHOLD],
+      ['an unknown item', 'no-such-item'],
+    ])(
+      'answers 404 for %s through an own list and changes nothing',
+      (_l, id) => {
+        expect(
+          thrownStatus(() => favMutate(1, 1, true, T1001, {}, { itemId: id })),
+        ).toBe(404);
+
+        expect(itemRow(ITEM_OTHER_HOUSEHOLD)).toMatchObject({
+          favorite: false,
+          favoriteIntentAt: null,
+        });
+        expect(counter()).toBe(START_VERSION);
+      },
+    );
+  });
+
+  describe('legacy upsert', () => {
+    it('defaults a new item to not favourite without an intent when favorite is omitted', () => {
+      const result = putFav('new-item', 'Bread');
+
+      expect(result).toMatchObject({ created: true, applied: true });
+      expect(result.item.favorite).toBe(false);
+      expect(itemRow('new-item')).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+      });
+    });
+
+    it('creates a favourite item at its creation time, unclamped, for an explicit true', () => {
+      const result = putFav('new-item', 'Bread', {
+        favorite: true,
+        at: NOW + HOUR,
+      });
+
+      expect(result.item.favorite).toBe(true);
+      expect(itemRow('new-item')).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: NOW + HOUR,
+        updatedAt: NOW,
+      });
+      expect(journal('new-item')).toEqual([]);
+    });
+
+    it('creates a non-favourite item for an explicit false and records no intent', () => {
+      const result = putFav('new-item', 'Bread', {
+        favorite: false,
+        at: T1001,
+      });
+
+      expect(result.item.favorite).toBe(false);
+      expect(itemRow('new-item').favoriteIntentAt).toBeNull();
+    });
+
+    it('preserves an existing favourite and its metadata when favorite is omitted', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const result = putFav(ITEM, 'Granny Smith', { at: T1003 });
+
+      expect(result.item.favorite).toBe(true);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+      expect(journal(ITEM)).toMatchObject([{ fields: '["name"]' }]);
+    });
+
+    it('treats an omitted favorite on a state-identical existing favourite as an ignored no-op', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const result = putFav(ITEM, 'Apples');
+
+      expect(result.applied).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({ favorite: true, itemRevision: 1 });
+      expect(counter()).toBe(START_VERSION);
+    });
+
+    it('applies an explicit favourite to an existing item whose name and cross-off are unchanged', () => {
+      const result = putFav(ITEM, 'Apples', { favorite: true, at: T1001 });
+
+      expect(result).toMatchObject({ created: false, applied: true });
+      expect(result.item).toMatchObject({
+        favorite: true,
+        itemRevision: 2,
+        version: START_VERSION + 1,
+      });
+      expect(journal(ITEM)).toMatchObject([{ fields: '["favorite"]' }]);
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+      expect(db.select().from(itemSuggestion).all()).toEqual([]);
+      expect(published).toEqual([START_VERSION + 1]);
+    });
+
+    it('journals a rename and a favourite together under one version', () => {
+      putFav(ITEM, 'Pears', { favorite: true, at: T1001 });
+
+      expect(journal(ITEM)).toMatchObject([{ fields: '["name","favorite"]' }]);
+      expect(counter()).toBe(START_VERSION + 1);
+    });
+
+    it('orders the favourite by its own time when the rest of the write is stale', () => {
+      addItem('stale', LIST_1, H1, 'Stale', { updatedAt: NOW });
+
+      const result = putFav('stale', 'Other', {
+        favorite: true,
+        at: NOW - HOUR,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(itemRow('stale')).toMatchObject({
+        name: 'Stale',
+        favorite: true,
+        favoriteIntentAt: NOW - HOUR,
+        updatedAt: NOW,
+      });
+    });
+
+    it('records an explicit unfavourite on a non-favourite item without a version or an applied write', () => {
+      const result = putFav(ITEM, 'Apples', { favorite: false, at: T1002 });
+
+      expect(result.applied).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+        itemRevision: 1,
+      });
+      expect(counter()).toBe(START_VERSION);
+      expect(published).toEqual([]);
+    });
+
+    it('unfavourites with a newer explicit false and ignores an older one', () => {
+      setFavorite(ITEM, true, T1002);
+
+      const older = putFav(ITEM, 'Apples', { favorite: false, at: T1001 });
+      expect(older.applied).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1002,
+      });
+
+      const newer = putFav(ITEM, 'Apples', { favorite: false, at: T1003 });
+      expect(newer).toMatchObject({ applied: true });
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1003,
+      });
+      expect(journal(ITEM)).toMatchObject([{ fields: '["favorite"]' }]);
+    });
+
+    it('keeps a favourite when a same-name copy omits favorite', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const result = putFav('dup', 'apples', { crossedOff: true });
+
+      expect(result).toMatchObject({ applied: true, mergedFromId: 'dup' });
+      expect(result.item).toMatchObject({ id: ITEM, favorite: true });
+      expect(journal(ITEM)).toMatchObject([{ fields: '["crossedOff"]' }]);
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+    });
+
+    it('keeps a favourite when a same-name copy is created with an explicit false', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const result = putFav('dup', 'apples', { favorite: false, at: T1003 });
+
+      expect(result.applied).toBe(false);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+    });
+
+    it('treats a same-name copy created as favourite for an already favourite item as a no-op', () => {
+      setFavorite(ITEM, true, T1001);
+
+      const result = putFav('dup', 'apples', { favorite: true, at: T1003 });
+
+      expect(result).toMatchObject({ applied: false, mergedFromId: 'dup' });
+      expect(itemRow(ITEM).favoriteIntentAt).toBe(T1001);
+      expect(counter()).toBe(START_VERSION);
+    });
+
+    it('favourites a non-favourite item through a same-name copy created as favourite', () => {
+      const result = putFav('dup', 'apples', { favorite: true, at: T1001 });
+
+      expect(result).toMatchObject({ applied: true, mergedFromId: 'dup' });
+      expect(result.item.favorite).toBe(true);
+      expect(journal(ITEM)).toMatchObject([{ fields: '["favorite"]' }]);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+    });
+
+    it('journals a cross-off and a favourite of a same-name copy together', () => {
+      putFav('dup', 'apples', { favorite: true, crossedOff: true, at: T1001 });
+
+      expect(journal(ITEM)).toMatchObject([
+        { fields: '["crossedOff","favorite"]' },
+      ]);
+    });
+
+    it('orders a stale same-name copy created as favourite by its own time', () => {
+      db.update(listItem)
+        .set({ updatedAt: NOW })
+        .where(eq(listItem.id, ITEM))
+        .run();
+
+      const result = putFav('dup', 'apples', {
+        favorite: true,
+        at: NOW - HOUR,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(itemRow(ITEM)).toMatchObject({ favorite: true, updatedAt: NOW });
+    });
+
+    it('does not insert a row for the merged copy', () => {
+      putFav('dup', 'apples', { favorite: true, at: T1001 });
+
+      expect(
+        db.select().from(listItem).where(eq(listItem.id, 'dup')).all(),
+      ).toEqual([]);
+    });
+
+    it('answers 403 for an explicit favourite on a list of another household', () => {
+      expect(
+        thrownStatus(() =>
+          service.put(H1, LIST_OTHER, ITEM_OTHER_HOUSEHOLD, {
+            ...putBody('Pears'),
+            favorite: true,
+          }),
+        ),
+      ).toBe(403);
+      expect(itemRow(ITEM_OTHER_HOUSEHOLD).favorite).toBe(false);
+    });
+  });
+
+  describe('worked example: same-name copies and an explicit unfavourite', () => {
+    const MILK = 'alex-milk';
+    const alexUnfavourite = () =>
+      favMutate(1, 1, false, T1002, {}, { itemId: MILK });
+
+    it('ends not favourite when the copy and the 10:03 no-op arrive before the 10:02 unfavourite', () => {
+      putFav(MILK, 'Milk', { favorite: true, at: T1001 });
+      putFav('sam-milk', 'milk', { favorite: true, at: T1001_30 });
+      const staleSam = putFav('sam-2-milk', 'MILK', {
+        favorite: true,
+        at: T1003,
+      });
+
+      expect(staleSam.applied).toBe(false);
+      expect(itemRow(MILK)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+
+      const response = accepted(alexUnfavourite());
+
+      expect(response.appliedFields).toEqual(['favorite']);
+      expect(itemRow(MILK)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+      });
+    });
+
+    it('ends not favourite when the 10:02 unfavourite arrives before the 10:01:30 copy', () => {
+      putFav(MILK, 'Milk', { favorite: true, at: T1001 });
+      accepted(alexUnfavourite());
+      const countBefore = counter();
+
+      const sam = putFav('sam-milk', 'milk', { favorite: true, at: T1001_30 });
+
+      expect(sam).toMatchObject({ applied: false, mergedFromId: 'sam-milk' });
+      expect(itemRow(MILK)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: T1002,
+      });
+      expect(counter()).toBe(countBefore);
+    });
+  });
+
+  describe('tombstones and re-adding', () => {
+    it('clears the favourite state when a favourite item is deleted', () => {
+      setFavorite(ITEM, true, T1001);
+
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+        deletedAt: NOW,
+      });
+      const tombstone = new SyncService(db)
+        .getChanges(H1, START_VERSION)
+        .items.find((i) => i.id === ITEM)!;
+      expect(tombstone).toMatchObject({ favorite: false, deletedAt: iso(NOW) });
+    });
+
+    it('keeps the favourite of a live item when a stale single delete is refused', () => {
+      setFavorite(ITEM, true, T1001);
+      db.update(listItem)
+        .set({ updatedAt: NOW + 1000 })
+        .run();
+
+      const result = service.delete(H1, LIST_1, ITEM, iso(NOW));
+
+      expect(result).toMatchObject({
+        status: 'stale',
+        item: { favorite: true, deletedAt: null },
+      });
+    });
+
+    it('deletes favourite and non-favourite items in a batch of 500 and reports tombstones as not favourite', () => {
+      const ids = Array.from({ length: 500 }, (_, i) => `bulk-${i}`);
+      ids.forEach((id, i) =>
+        addItem(id, LIST_1, H1, id, {
+          favorite: i % 2 === 0,
+          favoriteIntentAt: i % 2 === 0 ? T1001 : null,
+        }),
+      );
+
+      service.deleteBatch(H1, LIST_1, ids, iso(NOW));
+
+      const rows = db
+        .select()
+        .from(listItem)
+        .all()
+        .filter((r) => ids.includes(r.id));
+      expect(rows).toHaveLength(500);
+      expect(rows.every((r) => r.deletedAt === NOW && !r.favorite)).toBe(true);
+      expect(rows.every((r) => r.favoriteIntentAt === null)).toBe(true);
+      expect(counter()).toBe(START_VERSION + 1);
+      const synced = new SyncService(db)
+        .getChanges(H1, START_VERSION)
+        .items.filter((i) => ids.includes(i.id));
+      expect(synced).toHaveLength(500);
+      expect(synced.every((i) => i.favorite === false)).toBe(true);
+    });
+
+    it('does not touch the items that are not in the batch', () => {
+      setFavorite(ITEM, true, T1001);
+      addItem('crossed', LIST_1, H1, 'Eggs', {
+        crossedOffAt: 5,
+        favorite: true,
+      });
+
+      service.deleteBatch(H1, LIST_1, ['crossed'], iso(NOW));
+
+      expect(itemRow(ITEM)).toMatchObject({ favorite: true, deletedAt: null });
+      expect(itemRow('crossed')).toMatchObject({
+        favorite: false,
+        deletedAt: NOW,
+      });
+    });
+
+    it('creates an active non-favourite item when a deleted favourite is added again with the same name', () => {
+      setFavorite(ITEM, true, T1001);
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+
+      const result = putFav('readded', 'Apples');
+
+      expect(result).toMatchObject({ created: true, applied: true });
+      expect(result.item.favorite).toBe(false);
+      expect(itemRow('readded')).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+        deletedAt: null,
+      });
+    });
+
+    it('restores a deleted favourite as an active non-favourite when the legacy upsert omits favorite', () => {
+      setFavorite(ITEM, true, T1001);
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+
+      const result = putFav(ITEM, 'Apples');
+
+      expect(result).toMatchObject({ created: false, applied: true });
+      expect(result.item).toMatchObject({ favorite: false, deletedAt: null });
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+        deletedAt: null,
+      });
+    });
+
+    it('does not carry a stored favourite of a tombstone row into the restore or its journal', () => {
+      addItem('ghost', LIST_1, H1, 'Ghost', {
+        deletedAt: NOW,
+        updatedAt: NOW,
+        favorite: true,
+        favoriteIntentAt: T1001,
+      });
+
+      const result = putFav('ghost', 'Ghost');
+
+      expect(result.item.favorite).toBe(false);
+      expect(itemRow('ghost')).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+      });
+      expect(journal('ghost')).toEqual([]);
+    });
+
+    it('restores as a favourite only for an explicit favourite in the restoring request', () => {
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+
+      const result = putFav(ITEM, 'Apples', { favorite: true });
+
+      expect(result.item.favorite).toBe(true);
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: true,
+        favoriteIntentAt: NOW,
+        deletedAt: null,
+      });
+      expect(journal(ITEM)).toMatchObject([{ fields: '["favorite"]' }]);
+    });
+
+    it('does not resurrect a deleted item for a stale legacy write with a favourite', () => {
+      service.delete(H1, LIST_1, ITEM, iso(NOW));
+      const countBefore = counter();
+
+      const result = putFav(ITEM, 'Apples', { favorite: true, at: NOW - HOUR });
+
+      expect(result.applied).toBe(false);
+      expect(result.item).toMatchObject({
+        favorite: false,
+        deletedAt: iso(NOW),
+      });
+      expect(itemRow(ITEM)).toMatchObject({
+        favorite: false,
+        favoriteIntentAt: null,
+        deletedAt: NOW,
+      });
+      expect(counter()).toBe(countBefore);
+    });
+  });
+});
