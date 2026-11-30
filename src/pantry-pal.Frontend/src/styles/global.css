@@ -208,6 +208,8 @@ body::before {
 
 .app-header__account {
   position: relative;
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
@@ -240,6 +242,7 @@ body::before {
 }
 
 .app-logo__mark {
+  display: block;
   width: 2rem;
   height: 2rem;
   border-radius: 22%;
@@ -478,7 +481,7 @@ body::before {
 .list-form {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 0.75rem;
   margin-bottom: 1rem;
 }
@@ -488,12 +491,43 @@ body::before {
   margin-bottom: 0;
 }
 
-.list-form .button {
-  margin-top: 1.75rem;
+.list-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.create-list-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.25rem;
+  border: 2px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.create-list-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.create-list-dialog h2 {
+  margin: 0 0 1rem;
+}
+
+.create-list-dialog .list-form {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+}
+
+.create-list-dialog .field {
+  flex: none;
 }
 
 .list-form--item {
   flex-wrap: nowrap;
+  align-items: flex-start;
   margin-top: 0.5rem;
 }
 
@@ -534,18 +568,25 @@ body::before {
   background: var(--color-row);
 }
 
+.list-row--list {
+  padding: 0;
+}
+
 .list-row .list-row__link {
-  display: inline-flex;
-  flex: 0 1 auto;
+  display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-width: 44px;
+  width: 100%;
   min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: inherit;
   color: var(--color-text);
   text-decoration: none;
 }
 
 .list-row__name {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

@@ -56,14 +56,10 @@ describe('ListRow count', () => {
     },
   );
 
-  it('navigates only when the link is activated', async () => {
+  it('navigates when the count pill is activated', async () => {
     const user = userEvent.setup();
     renderRow(3);
-    await user.click(screen.getByRole('listitem'));
-    expect(screen.getByLabelText('Current path')).toHaveTextContent('/lists');
-    const link = screen.getByRole('link', { name: 'Market 3 items left' });
-    link.focus();
-    await user.keyboard('{Enter}');
+    await user.click(screen.getByText('3'));
     expect(screen.getByLabelText('Current path')).toHaveTextContent(
       '/lists/list-1',
     );

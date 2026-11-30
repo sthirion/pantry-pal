@@ -12,7 +12,9 @@ export function ListRow({ list, remaining }: Props) {
   const { t } = useTranslation();
   const tint = tintClasses(list.color);
   return (
-    <li className={tint ? `list-row ${tint}` : 'list-row'}>
+    <li
+      className={`${tint ? `list-row ${tint}` : 'list-row'} list-row--list`}
+    >
       <Link to={`/lists/${list.id}`} className="list-row__link" tabIndex={0}>
         <span className="list-row__name">{list.name}</span>{' '}
         {list.favorite && (
