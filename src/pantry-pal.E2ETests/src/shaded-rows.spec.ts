@@ -150,6 +150,21 @@ test.describe('Shaded list and item rows @TEST', () => {
             (headingBox!.y + headingBox!.height / 2),
         ),
       ).toBeLessThanOrEqual(1);
+      const logoBox = await page
+        .getByText('Pantry Pal', { exact: true })
+        .boundingBox();
+      const accountBox = await page
+        .getByRole('button', { name: /Sam/ })
+        .boundingBox();
+      expect(logoBox).not.toBeNull();
+      expect(accountBox).not.toBeNull();
+      expect(
+        Math.abs(
+          logoBox!.y +
+            logoBox!.height / 2 -
+            (accountBox!.y + accountBox!.height / 2),
+        ),
+      ).toBeLessThanOrEqual(1);
       const link = page.getByRole('link', {
         name: 'Market 1 item left',
         exact: true,
@@ -174,13 +189,29 @@ test.describe('Shaded list and item rows @TEST', () => {
       const linkBox = await link.boundingBox();
       expect(linkBox!.width).toBeGreaterThanOrEqual(44);
       expect(linkBox!.height).toBeGreaterThanOrEqual(44);
-      await clickBlankSpace(page, link, null, async () => {
-        await expect(page).toHaveURL(/\/lists$/);
+      const rowBox = await listRow.boundingBox();
+      const pillBox = await pill.boundingBox();
+      expect(rowBox).not.toBeNull();
+      expect(pillBox).not.toBeNull();
+      expect(linkBox!.x).toBe(rowBox!.x);
+      expect(linkBox!.width).toBe(rowBox!.width);
+      expect(linkBox!.height).toBe(rowBox!.height);
+      expect(
+        rowBox!.x + rowBox!.width - (pillBox!.x + pillBox!.width),
+      ).toBeLessThanOrEqual(16);
+      await link.click({
+        position: { x: linkBox!.width - 2, y: linkBox!.height / 2 },
       });
-      await expect(page).toHaveURL(/\/lists$/);
+      await expect(page.getByRole('heading', { name: 'Market' })).toBeVisible();
+      await page.getByRole('link', { name: 'Back to lists' }).click();
       await addList.click();
+      const dialog = page.getByRole('dialog', { name: 'Add new list' });
+      await expect(dialog).toBeVisible();
+      await expect(page.getByLabel('New list name')).toBeFocused();
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await page.getByLabel('New list name').fill('Pantry');
       await page.getByRole('button', { name: 'Create list' }).click();
+      await expect(dialog).not.toBeVisible();
       const otherList = page.getByRole('link', {
         name: 'Pantry no items left',
       });
@@ -191,7 +222,7 @@ test.describe('Shaded list and item rows @TEST', () => {
         secondListBox!.y - firstListBox!.y - firstListBox!.height,
       ).toBeGreaterThanOrEqual(8);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-      await page.getByRole('button', { name: 'Create list' }).focus();
+      await addList.focus();
       await page.keyboard.press('Tab');
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS('outline-style', 'solid');
@@ -280,4 +311,26 @@ test.describe('Shaded list and item rows @TEST', () => {
       expect(second!.y - first!.y - first!.height).toBeGreaterThanOrEqual(8);
     });
   }
+
+  test('mobile create dialog can be cancelled and reopened with its draft', async ({
+    page,
+    api,
+  }) => {
+    void api;
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/lists');
+    const add = page.getByRole('button', { name: 'Add new list' });
+    await add.click();
+    const dialog = page.getByRole('dialog', { name: 'Add new list' });
+    const input = dialog.getByLabel('New list name');
+    await input.fill('Draft');
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await expect(add).toBeFocused();
+    await add.click();
+    await expect(input).toHaveValue('Draft');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(add).toBeFocused();
+  });
 });
