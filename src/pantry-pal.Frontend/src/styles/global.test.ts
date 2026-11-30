@@ -53,7 +53,7 @@ describe('forced colours', () => {
 
   it('draws rows and the tinted title area with system colours and a 1px border', () => {
     expect(forced).toMatch(
-      /\.list-row,\s*\.items-title-bar\.tint\s*\{[^}]*border:\s*1px solid CanvasText[^}]*background:\s*Canvas[^}]*color:\s*CanvasText/,
+      /\.list-row\.list-row,\s*\.list-row\.list-row\.tint,\s*\.items-title-bar\.items-title-bar\.tint\s*\{[^}]*border:\s*1px solid CanvasText[^}]*background:\s*Canvas[^}]*color:\s*CanvasText/,
     );
   });
 
@@ -74,7 +74,7 @@ describe('forced colours', () => {
       /\.count-pill\s*\{[^}]*border:\s*1px solid CanvasText/,
     );
     expect(forced).toMatch(
-      /\.menu-option__swatch\s*\{[^}]*border-color:\s*CanvasText/,
+      /\.menu-option__swatch\.menu-option__swatch\s*\{[^}]*border-color:\s*CanvasText/,
     );
   });
 });

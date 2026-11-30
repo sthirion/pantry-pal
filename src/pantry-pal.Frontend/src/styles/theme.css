@@ -45,3 +45,15 @@
     --tint-purple: #dfd2f1;
   }
 }
+
+/* Tint fills give way to the user's system colours. */
+@media (forced-colors: active) {
+  :root {
+    --tint-red: Canvas;
+    --tint-orange: Canvas;
+    --tint-green: Canvas;
+    --tint-teal: Canvas;
+    --tint-blue: Canvas;
+    --tint-purple: Canvas;
+  }
+}

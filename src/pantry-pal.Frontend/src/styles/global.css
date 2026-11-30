@@ -695,14 +695,18 @@ body::before {
 
 /* Tint fills give way to system colours; a border keeps rows and the title area distinguishable. */
 @media (forced-colors: active) {
-  .list-row,
-  .items-title-bar.tint {
+  /* Doubled classes outrank the tint rules, so engines that keep author fills (WebKit) still drop them. */
+  .list-row.list-row,
+  .list-row.list-row.tint,
+  .items-title-bar.items-title-bar.tint {
+    --tint: Canvas;
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }
 
-  .menu-option__swatch {
+  .menu-option__swatch.menu-option__swatch {
+    --tint: Canvas;
     border-color: CanvasText;
     background: Canvas;
   }

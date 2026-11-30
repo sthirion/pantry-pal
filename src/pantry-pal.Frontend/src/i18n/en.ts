@@ -92,7 +92,7 @@ export const en = {
         keep: 'Keep current',
         keepLabel: 'Keep current {{field}} of {{name}}',
         useMine: 'Use my value',
-        useMineLabel: 'Use my {{field}} for {{name}}',
+        useMineLabel: 'Use my value for the {{field}} of {{name}}',
       },
       blocked: {
         BASE_VERSION_EXPIRED:
@@ -112,9 +112,9 @@ export const en = {
         problems: 'Problems with your change to {{name}}',
         problem: '{{field}}: {{message}}',
         discard: 'Discard my change',
-        discardLabel: 'Discard my {{field}} change to {{name}}',
+        discardLabel: 'Discard my change to the {{field}} of {{name}}',
         retry: 'Apply my change again',
-        retryLabel: 'Apply my {{field}} change again for {{name}}',
+        retryLabel: 'Apply my change again to the {{field}} of {{name}}',
       },
     },
   },
