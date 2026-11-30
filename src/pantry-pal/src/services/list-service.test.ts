@@ -452,6 +452,28 @@ describe('ListService.delete', () => {
     expect(published).toEqual([{ householdId: H1, version: 2 }]);
   });
 
+  it('clears the favourite state of the items it deletes and leaves other lists alone', () => {
+    service.put(H1, ID_B, body('Other', NOW - 9000));
+    addItem('other-fav', ID_B);
+    for (const id of ['item-1', 'other-fav']) {
+      db.update(listItem)
+        .set({ favorite: true, favoriteIntentAt: 7 })
+        .where(eq(listItem.id, id))
+        .run();
+    }
+
+    service.delete(H1, ID_A, iso(NOW - 5000));
+
+    expect(itemRow('item-1')).toMatchObject({
+      favorite: false,
+      favoriteIntentAt: null,
+    });
+    expect(itemRow('other-fav')).toMatchObject({
+      favorite: true,
+      favoriteIntentAt: 7,
+    });
+  });
+
   it('leaves already-deleted items untouched', () => {
     service.delete(H1, ID_A, iso(NOW - 5000));
     expect(itemRow('item-gone')).toMatchObject({

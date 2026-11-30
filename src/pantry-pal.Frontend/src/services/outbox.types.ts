@@ -14,12 +14,21 @@ export interface UpdateItemMutation {
   itemId: string;
   baseItemRevision: number;
   changes: ItemChanges;
+  /**
+   * Device time (ISO 8601) of the member's tap that set `changes.favorite`, captured when the edit was
+   * queued, never at replay. It is the ordering intent the server compares; a favourite change without it
+   * is never sent and is blocked for review instead.
+   */
+  favoriteChangedAt?: string;
 }
 
 export type QueuedMutation = OutboxMutation | UpdateItemMutation;
 
-/** Why a queued edit stopped: a stable server code, or `rejected` for any other non-accepted status. */
-export type BlockReason = ItemMutationRejectionCode | 'rejected';
+/** Why a queued edit stopped: a stable server code, `rejected` for any other non-accepted status, or `missingFavoriteTime` for a favourite change without its action time. */
+export type BlockReason =
+  | ItemMutationRejectionCode
+  | 'rejected'
+  | 'missingFavoriteTime';
 
 /** Marks a queued edit the server did not accept; it waits here until the member reconciles it. */
 export interface BlockedState {

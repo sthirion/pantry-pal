@@ -6,6 +6,7 @@ import {
   discardBlockedEdit,
   isItemMutationResponse,
   keepServerValues,
+  lacksFavoriteTime,
   parseRejection,
   resubmitAttemptedValues,
   resubmitBlockedEdit,
@@ -20,6 +21,7 @@ const row = (over: Partial<ListItem> = {}): ListItem => ({
   listId: 'l',
   name: 'Online name',
   crossedOffAt: null,
+  favorite: false,
   version: 30,
   itemRevision: 16,
   updatedAt: '2026-01-01T00:00:00.000Z',
@@ -165,6 +167,14 @@ describe('isItemMutationResponse', () => {
       { name: 'Online name' },
     );
     expect(isItemMutationResponse(stale, sent)).toBe(false);
+  });
+
+  it('rejects a fresh outcome where a submitted name or cross-off is neither applied nor conflicted and still differs', () => {
+    const lost = response(
+      { appliedFields: ['crossedOff'] },
+      { name: 'Online name' },
+    );
+    expect(isItemMutationResponse(lost, sent)).toBe(false);
   });
 
   it('rejects a patch field reported as both applied and conflicting', () => {
@@ -405,5 +415,241 @@ describe('conflict records', () => {
 
     expect(await queued()).toEqual([]);
     expect(await db.itemConflicts.count()).toBe(1);
+  });
+});
+
+describe('favourite changes', () => {
+  const AT = '2026-11-13T10:01:30.123Z';
+  const favourite = (
+    id = 'f1',
+    favorite = true,
+    favoriteChangedAt: string | null = AT,
+  ): UpdateItemMutation => ({
+    ...edit(id, { favorite }),
+    ...(favoriteChangedAt !== null && { favoriteChangedAt }),
+  });
+  const response = (
+    over: Partial<ItemMutationResponse> = {},
+    item: Partial<ListItem> = {},
+  ): ItemMutationResponse => ({
+    mutationId: 'f1',
+    item: row({ favorite: true, itemRevision: 15, version: 28, ...item }),
+    itemRevision: 15,
+    version: 28,
+    appliedFields: ['favorite'],
+    conflicts: [],
+    replayed: false,
+    ...over,
+  });
+
+  describe('isItemMutationResponse', () => {
+    it('accepts an applied favourite whose item holds the new value', () => {
+      expect(isItemMutationResponse(response(), favourite())).toBe(true);
+    });
+
+    it('rejects an applied favourite whose item does not hold the new value', () => {
+      expect(
+        isItemMutationResponse(response({}, { favorite: false }), favourite()),
+      ).toBe(false);
+    });
+
+    it('accepts a no-op when the item already holds the favourite value', () => {
+      const noop = response(
+        { appliedFields: [], itemRevision: 14 },
+        { favorite: true, itemRevision: 14 },
+      );
+      expect(isItemMutationResponse(noop, favourite())).toBe(true);
+    });
+
+    it('accepts a losing ordered intent that applied nothing and left the server value', () => {
+      const losing = response(
+        { appliedFields: [], itemRevision: 14 },
+        { favorite: false, itemRevision: 14 },
+      );
+      expect(isItemMutationResponse(losing, favourite())).toBe(true);
+    });
+
+    it('accepts a superseded favourite next to an applied field as a normal outcome', () => {
+      const sent = {
+        ...edit('f1', { name: 'Offline name', favorite: true }),
+        favoriteChangedAt: AT,
+      };
+      const merged = response(
+        { appliedFields: ['name'] },
+        { name: 'Offline name', favorite: false },
+      );
+      expect(isItemMutationResponse(merged, sent)).toBe(true);
+    });
+
+    it.each([
+      ['the server value kept', true, false],
+      ['an attempted value equal to the server value', true, true],
+    ])(
+      'never accepts a favourite conflict, even with %s',
+      (_case, attemptedValue, serverValue) => {
+        const conflicted = response(
+          {
+            appliedFields: [],
+            itemRevision: 14,
+            conflicts: [{ field: 'favorite', attemptedValue, serverValue }],
+          },
+          { favorite: serverValue, itemRevision: 14 },
+        );
+        expect(isItemMutationResponse(conflicted, favourite())).toBe(false);
+      },
+    );
+
+    it('never accepts a favourite conflict next to a real name conflict', () => {
+      const sent = {
+        ...edit('f1', { name: 'Offline name', favorite: true }),
+        favoriteChangedAt: AT,
+      };
+      const mixed = response(
+        {
+          appliedFields: [],
+          conflicts: [
+            {
+              field: 'name',
+              attemptedValue: 'Offline name',
+              serverValue: 'Online name',
+            },
+            { field: 'favorite', attemptedValue: true, serverValue: false },
+          ],
+        },
+        { name: 'Online name', favorite: false },
+      );
+      expect(isItemMutationResponse(mixed, sent)).toBe(false);
+    });
+
+    it('rejects an applied favourite that was not submitted', () => {
+      expect(
+        isItemMutationResponse(
+          response({ appliedFields: ['favorite'] }),
+          edit('f1', { name: 'x' }),
+        ),
+      ).toBe(false);
+    });
+
+    it('rejects an item without a boolean favourite value', () => {
+      const bad = response();
+      delete (bad.item as Partial<ListItem>).favorite;
+      expect(isItemMutationResponse(bad, favourite())).toBe(false);
+      const text = response({}, { favorite: 'yes' as never });
+      expect(isItemMutationResponse(text, favourite())).toBe(false);
+    });
+  });
+
+  describe('lacksFavoriteTime', () => {
+    it('is true for a favourite change without a time or with an unreadable one', () => {
+      expect(lacksFavoriteTime(favourite('f1', true, null))).toBe(true);
+      expect(lacksFavoriteTime(favourite('f1', false, 'soon'))).toBe(true);
+    });
+
+    it('is false for a favourite change with a readable time', () => {
+      expect(lacksFavoriteTime(favourite())).toBe(false);
+    });
+
+    it('is false for a change that has no favourite value, whatever the time', () => {
+      expect(lacksFavoriteTime(edit('m', { name: 'x' }))).toBe(false);
+    });
+  });
+
+  describe('resubmitBlockedEdit', () => {
+    const blockedAt = (mutation: UpdateItemMutation) =>
+      db.outbox.add({
+        mutation,
+        blocked: {
+          reason: 'BASE_VERSION_EXPIRED',
+          status: 409,
+          serverItemRevision: 20,
+        },
+      });
+
+    it('keeps the time the member tapped the favourite when the change is resubmitted', async () => {
+      await db.items.put(row({ itemRevision: 20 }));
+      await blockedAt(favourite('1', false));
+
+      await resubmitBlockedEdit((await queued())[0]!.seq);
+
+      expect((await queued())[0]!.mutation).toMatchObject({
+        changes: { favorite: false },
+        favoriteChangedAt: AT,
+        baseItemRevision: 20,
+      });
+    });
+
+    it('stamps the retry time on a favourite change that had none', async () => {
+      await db.items.put(row({ itemRevision: 20 }));
+      await blockedAt(favourite('1', true, null));
+      const before = Date.now();
+
+      await resubmitBlockedEdit((await queued())[0]!.seq);
+
+      const mutation = (await queued())[0]!.mutation as UpdateItemMutation;
+      expect(lacksFavoriteTime(mutation)).toBe(false);
+      expect(Date.parse(mutation.favoriteChangedAt!)).toBeGreaterThanOrEqual(
+        before,
+      );
+    });
+
+    it('adds no favourite time to an edit that does not change the favourite', async () => {
+      await db.items.put(row({ itemRevision: 20 }));
+      await blockedAt(edit('1', { name: 'x' }));
+
+      await resubmitBlockedEdit((await queued())[0]!.seq);
+
+      expect((await queued())[0]!.mutation).not.toHaveProperty(
+        'favoriteChangedAt',
+      );
+    });
+  });
+
+  describe('resubmitAttemptedValues', () => {
+    const record = (attemptedValue: boolean) =>
+      db.itemConflicts.put({
+        mutationId: 'm1',
+        listId: 'l',
+        itemId: 'i1',
+        conflicts: [
+          { field: 'favorite', attemptedValue, serverValue: !attemptedValue },
+        ],
+        recordedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+    it('never queues a favourite change from a stored favourite conflict', async () => {
+      await db.items.put(row({ favorite: false }));
+      await record(true);
+
+      await resubmitAttemptedValues('m1');
+
+      expect(await queued()).toEqual([]);
+      expect((await db.items.get('i1'))?.favorite).toBe(false);
+    });
+
+    it('queues only the real conflicts of a record that also holds a favourite conflict', async () => {
+      await db.items.put(row({ favorite: false }));
+      await db.itemConflicts.put({
+        mutationId: 'm1',
+        listId: 'l',
+        itemId: 'i1',
+        conflicts: [
+          {
+            field: 'name',
+            attemptedValue: 'Offline',
+            serverValue: 'Online name',
+          },
+          { field: 'favorite', attemptedValue: true, serverValue: false },
+        ],
+        recordedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      await resubmitAttemptedValues('m1');
+
+      const [entry] = await queued();
+      expect(entry!.mutation).toMatchObject({ changes: { name: 'Offline' } });
+      expect(entry!.mutation).not.toHaveProperty('favoriteChangedAt');
+      expect(entry!.mutation).not.toHaveProperty('changes.favorite');
+      expect((await db.items.get('i1'))?.favorite).toBe(false);
+    });
   });
 });

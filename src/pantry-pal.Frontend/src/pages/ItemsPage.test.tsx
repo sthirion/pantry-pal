@@ -1,5 +1,5 @@
-﻿import 'fake-indexeddb/auto';
-import { act, render, screen, within } from '@testing-library/react';
+import 'fake-indexeddb/auto';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -1466,5 +1466,262 @@ describe('ItemsPage', () => {
 
       expect(results.violations).toEqual([]);
     });
+  });
+});
+
+describe('ItemsPage favourites', () => {
+  const makeFavourite = async (...favourites: string[]) => {
+    for (const row of await db.items.toArray()) {
+      if (favourites.includes(row.name)) {
+        await db.items.update(row.id, { favorite: true });
+      }
+    }
+  };
+  const activeList = () => screen.getByRole('list', { name: 'Items to buy' });
+  const crossedList = () => screen.getByRole('list', { name: 'Crossed Off' });
+  const toggleFavourite = async (
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    label: 'Mark as favourite' | 'Remove favourite',
+  ) => {
+    await user.click(
+      screen.getByRole('button', { name: `Actions for ${name}` }),
+    );
+    await user.click(screen.getByRole('button', { name: label }));
+  };
+
+  it('lists favourites first among the items to buy, keeping the order inside each group', async () => {
+    await seed(
+      { name: 'milk' },
+      { name: 'bread' },
+      { name: 'eggs' },
+      { name: 'rice' },
+    );
+    await makeFavourite('eggs', 'rice');
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    expect(names(activeList())).toEqual(['eggs', 'rice', 'milk', 'bread']);
+  });
+
+  it('keeps the creation order when no item is a favourite', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' });
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    expect(names(activeList())).toEqual(['milk', 'bread']);
+    expect(document.querySelector('.item-row__star')).toBeNull();
+  });
+
+  it('keeps the creation order when every item is a favourite', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' });
+    await makeFavourite('milk', 'bread');
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    expect(names(activeList())).toEqual(['milk', 'bread']);
+  });
+
+  it('marks favourites with a star and the text Favourite', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' });
+    await makeFavourite('bread');
+    renderPage();
+    const favouriteRow = (
+      await screen.findByRole('button', { name: 'Cross off bread' })
+    ).closest('li')!;
+    expect(within(favouriteRow).getByText('Favourite')).toBeInTheDocument();
+    expect(favouriteRow.querySelector('.item-row__star')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    const plainRow = screen
+      .getByRole('button', { name: 'Cross off milk' })
+      .closest('li')!;
+    expect(within(plainRow).queryByText('Favourite')).not.toBeInTheDocument();
+  });
+
+  it('keeps a crossed-off favourite in the crossed-off section with its star and order', async () => {
+    await seed(
+      { name: 'milk' },
+      { name: 'bread', crossedOff: true, at: '2026-01-02T00:00:00.000Z' },
+      { name: 'eggs', crossedOff: true, at: '2026-01-02T00:00:00.000Z' },
+    );
+    await makeFavourite('eggs');
+    renderPage();
+    await screen.findByRole('list', { name: 'Crossed Off' });
+    expect(names(activeList())).toEqual(['milk']);
+    expect(names(crossedList())).toEqual(['bread', 'eggs']);
+    const row = screen
+      .getByRole('button', { name: 'Restore eggs' })
+      .closest('li')!;
+    expect(within(row).getByText('Favourite')).toBeInTheDocument();
+  });
+
+  it('marks an item as favourite: it moves to the top, is announced, keeps focus, and queues one explicit change', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' }, { name: 'eggs' });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    const before = Date.now();
+
+    await toggleFavourite(user, 'eggs', 'Mark as favourite');
+
+    await waitFor(() =>
+      expect(names(activeList())).toEqual(['eggs', 'milk', 'bread']),
+    );
+    expect(
+      await screen.findByText('eggs marked as favourite'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Actions for eggs' }),
+    ).toHaveFocus();
+    const queued = await outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      kind: 'updateItem',
+      changes: { favorite: true },
+      favoriteChangedAt: expect.any(String),
+    });
+    const at = Date.parse(
+      (queued[0] as { favoriteChangedAt: string }).favoriteChangedAt,
+    );
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(queued[0]).not.toHaveProperty('changes.name');
+    expect(queued[0]).not.toHaveProperty('changes.crossedOff');
+  });
+
+  it('announces the change in a polite live region', async () => {
+    await seed({ name: 'milk' });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    await toggleFavourite(user, 'milk', 'Mark as favourite');
+    const message = await screen.findByText('milk marked as favourite');
+    expect(message).toHaveAttribute('aria-live', 'polite');
+    expect(message).toHaveAttribute('role', 'status');
+  });
+
+  it('removes a favourite: it goes back to its place by creation order and the removal is announced', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' }, { name: 'eggs' });
+    await makeFavourite('eggs');
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    expect(names(activeList())).toEqual(['eggs', 'milk', 'bread']);
+
+    await toggleFavourite(user, 'eggs', 'Remove favourite');
+
+    await waitFor(() =>
+      expect(names(activeList())).toEqual(['milk', 'bread', 'eggs']),
+    );
+    expect(
+      await screen.findByText('eggs is no longer a favourite'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Actions for eggs' }),
+    ).toHaveFocus();
+    expect(await outbox()).toMatchObject([
+      { changes: { favorite: false }, favoriteChangedAt: expect.any(String) },
+    ]);
+  });
+
+  it('keeps the favourite when the item is crossed off and returns it to the top of the active items when restored', async () => {
+    await seed({ name: 'milk' }, { name: 'bread' }, { name: 'eggs' });
+    await makeFavourite('eggs');
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Cross off eggs' }),
+    );
+
+    await screen.findByRole('list', { name: 'Crossed Off' });
+    expect(names(activeList())).toEqual(['milk', 'bread']);
+    expect(names(crossedList())).toEqual(['eggs']);
+    const row = screen
+      .getByRole('button', { name: 'Restore eggs' })
+      .closest('li')!;
+    expect(within(row).getByText('Favourite')).toBeInTheDocument();
+    // The cross-off sends only the cross-off: no favourite intent.
+    expect(await outbox()).toMatchObject([{ changes: { crossedOff: true } }]);
+    expect(await outbox()).not.toContainEqual(
+      expect.objectContaining({ favoriteChangedAt: expect.anything() }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Restore eggs' }));
+    await waitFor(() =>
+      expect(names(activeList())).toEqual(['eggs', 'milk', 'bread']),
+    );
+    expect(
+      (await db.items.toArray()).find((i) => i.name === 'eggs')?.favorite,
+    ).toBe(true);
+  });
+
+  it('keeps the favourite when a favourite is renamed and sends no favourite change', async () => {
+    await seed({ name: 'milk' }, { name: 'eggs' });
+    await makeFavourite('eggs');
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    await user.click(screen.getByRole('button', { name: 'Actions for eggs' }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'New name for eggs' });
+    await user.clear(input);
+    await user.type(input, 'Free-range eggs{Enter}');
+
+    expect(
+      await screen.findByRole('button', { name: 'Cross off Free-range eggs' }),
+    ).toBeInTheDocument();
+    expect(names(activeList())).toEqual(['Free-range eggs', 'milk']);
+    expect(await outbox()).toMatchObject([
+      { changes: { name: 'Free-range eggs' } },
+    ]);
+    expect(await outbox()).not.toContainEqual(
+      expect.objectContaining({ favoriteChangedAt: expect.anything() }),
+    );
+    const row = screen
+      .getByRole('button', { name: 'Cross off Free-range eggs' })
+      .closest('li')!;
+    expect(within(row).getByText('Favourite')).toBeInTheDocument();
+  });
+
+  it('shows an alert, no announcement, and leaves the item unchanged when the change cannot be saved', async () => {
+    await seed({ name: 'milk' }, { name: 'eggs' });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('list', { name: 'Items to buy' });
+    const add = vi
+      .spyOn(db.outbox, 'add')
+      .mockRejectedValueOnce(new Error('disk full'));
+
+    await toggleFavourite(user, 'eggs', 'Mark as favourite');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not change the favourite for eggs. Please try again.',
+    );
+    expect(
+      screen.queryByText('eggs marked as favourite'),
+    ).not.toBeInTheDocument();
+    expect(names(activeList())).toEqual(['milk', 'eggs']);
+    expect(await outbox()).toEqual([]);
+    add.mockRestore();
+  });
+
+  it('has no axe violations with favourites in both sections and the menu open', async () => {
+    await seed(
+      { name: 'milk' },
+      { name: 'bread', crossedOff: true, at: '2026-01-02T00:00:00.000Z' },
+    );
+    await makeFavourite('milk', 'bread');
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for milk' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Remove favourite' }),
+    ).toBeInTheDocument();
+
+    const results = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+
+    expect(results.violations).toEqual([]);
   });
 });

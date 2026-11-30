@@ -113,6 +113,8 @@ export class ListService {
       tx.update(listItem)
         .set({
           deletedAt: changedAt,
+          favorite: false,
+          favoriteIntentAt: null,
           updatedAt: sql`max(${listItem.updatedAt}, ${changedAt})`,
           version,
         })

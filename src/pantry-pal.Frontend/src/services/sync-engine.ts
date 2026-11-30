@@ -14,9 +14,14 @@ import {
   requestPersistentStorage,
   setMeta,
 } from './db';
-import { isItemMutationResponse, parseRejection } from './itemRecovery';
+import {
+  isItemMutationResponse,
+  lacksFavoriteTime,
+  parseRejection,
+} from './itemRecovery';
 import {
   backoffDelayMs,
+  cancelClearBatches,
   classifyStatus,
   type FailureAction,
   nextSendable,
@@ -117,6 +122,10 @@ function toRequest(m: QueuedMutation): {
             mutationId: m.id,
             baseItemRevision: m.baseItemRevision,
             changes: m.changes,
+            ...(m.changes.favorite !== undefined &&
+              m.favoriteChangedAt !== undefined && {
+                favoriteChangedAt: m.favoriteChangedAt,
+              }),
           },
         },
       };
@@ -384,6 +393,10 @@ export class SyncEngine {
         } else if (outcome === 'drop') {
           attempt = 0;
           await removeEntry(entry.seq);
+          // A rejected clear batch stops the rest of that clear; its items show again and can be cleared again.
+          if (entry.mutation.kind === 'deleteItems') {
+            await cancelClearBatches(entry.mutation);
+          }
           await this.pull({ replace: true });
         } else {
           return; // auth: paused
@@ -505,6 +518,15 @@ export class SyncEngine {
     mutation: QueuedMutation,
     generation: number,
   ): Promise<SendResult> {
+    if (mutation.kind === 'updateItem' && lacksFavoriteTime(mutation)) {
+      // Without its action time the server cannot order the change: never send it, and never drop it.
+      return {
+        outcome: 'blocked',
+        rejection: {
+          blocked: { reason: 'missingFavoriteTime', status: 400 },
+        },
+      };
+    }
     const { path, init } = toRequest(mutation);
     try {
       const response = await this.deps.request<

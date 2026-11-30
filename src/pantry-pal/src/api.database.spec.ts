@@ -50,6 +50,8 @@ const EXPECTED_COLUMNS: Record<string, Col[]> = {
     ['deleted_at', 'INTEGER', 0, 0],
     ['item_revision', 'INTEGER', 1, 0],
     ['pruned_through_item_revision', 'INTEGER', 1, 0],
+    ['favorite', 'INTEGER', 1, 0],
+    ['favorite_intent_at', 'INTEGER', 0, 0],
   ],
   item_change: [
     ['item_id', 'TEXT', 1, 1],

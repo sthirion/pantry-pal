@@ -31,6 +31,8 @@ export function ItemsPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [favoriteError, setFavoriteError] = useState('');
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
   const orderedIds = useMemo(
     () => [...active, ...crossedOff].map((item) => item.id),
@@ -56,6 +58,23 @@ export function ItemsPage() {
   };
   const rename = (item: ListItem, name: string) =>
     actions.update(item.id, name, item.crossedOffAt !== null);
+  const favorite = async (item: ListItem, value: boolean) => {
+    setHighlightedId(null);
+    editing.dismiss();
+    setFavoriteError('');
+    try {
+      await actions.setFavorite(item.id, value);
+    } catch (error) {
+      setAnnouncement('');
+      setFavoriteError(t('items.favorite.failed', { name: item.name }));
+      throw error;
+    }
+    setAnnouncement(
+      t(value ? 'items.favorite.added' : 'items.favorite.removed', {
+        name: item.name,
+      }),
+    );
+  };
 
   const renderRow = (item: ListItem) => (
     <ItemRow
@@ -65,6 +84,7 @@ export function ItemsPage() {
       highlighted={item.id === highlightedId}
       onToggle={toggle}
       onRename={rename}
+      onFavorite={favorite}
       onDelete={(target) => actions.remove(target.id)}
       onEditingChange={editing.onEditingChange}
     />
@@ -122,6 +142,14 @@ export function ItemsPage() {
             onDiscard={resolve(actions.discardBlockedEdit)}
             onRetry={resolve(actions.resubmitBlockedEdit)}
           />
+          <p role="status" aria-live="polite" className="visually-hidden">
+            {announcement}
+          </p>
+          {favoriteError && (
+            <p role="alert" className="error-text">
+              {favoriteError}
+            </p>
+          )}
           <AddItemForm
             items={items}
             onAdd={actions.add}

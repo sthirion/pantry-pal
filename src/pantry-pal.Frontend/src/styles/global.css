@@ -652,6 +652,12 @@ body::before {
   overflow-wrap: anywhere;
 }
 
+/* Decorative; the favourite state is also carried as text. Uses the primary colour, which meets AA on the row in both themes. */
+.item-row__star {
+  color: var(--color-primary);
+  line-height: 1;
+}
+
 .item-row--highlight {
   outline: 3px solid var(--color-border);
 }

@@ -66,6 +66,7 @@ export const en = {
     alreadyOnList: 'Already on the list',
     cancel: 'Cancel',
     crossedOffState: 'Crossed off',
+    favoriteState: 'Favourite',
     crossOff: 'Cross off {{name}}',
     restore: 'Restore {{name}}',
     add: { label: 'Add an item', submit: 'Add item' },
@@ -86,12 +87,19 @@ export const en = {
       save: 'Save',
     },
     delete: { short: 'Delete' },
+    favorite: {
+      add: 'Mark as favourite',
+      remove: 'Remove favourite',
+      added: '{{name}} marked as favourite',
+      removed: '{{name}} is no longer a favourite',
+      failed: 'Could not change the favourite for {{name}}. Please try again.',
+    },
     recovery: {
       heading: 'Changes to review',
       summary_one: '{{count}} change needs your review.',
       summary_other: '{{count}} changes need your review.',
       unnamedItem: 'this item',
-      field: { name: 'Name', crossedOff: 'Crossed off' },
+      field: { name: 'Name', crossedOff: 'Crossed off', favorite: 'Favourite' },
       yes: 'Yes',
       no: 'No',
       serverValue: 'Current value: {{value}}',
@@ -111,6 +119,8 @@ export const en = {
           'Your change to "{{name}}" was based on a version the server does not have. Nothing was applied.',
         MUTATION_ID_REUSED:
           'Your change to "{{name}}" could not be sent because its identifier was already used. Nothing was applied.',
+        missingFavoriteTime:
+          'Your favourite change to "{{name}}" is missing the time it was made, so it cannot be ordered against other changes. Nothing was applied.',
         rejected:
           'Your change to "{{name}}" was not accepted (error {{status}}). Nothing was applied.',
         rejectedInvalid:

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clearAllStores, db, getMeta, setMeta } from './db';
 import {
   backoffDelayMs,
+  cancelClearBatches,
   classifyStatus,
   enqueue,
   hasQueuedCreate,
@@ -246,5 +247,98 @@ describe('meta', () => {
     expect(await getMeta('cursor')).toBeUndefined();
     await setMeta('cursor', 7);
     expect(await getMeta('cursor')).toBe(7);
+  });
+});
+
+describe('favourite intents in the queue', () => {
+  const favourite: UpdateItemMutation = {
+    id: 'm1',
+    kind: 'updateItem',
+    listId: 'l',
+    itemId: 'local-id',
+    baseItemRevision: 3,
+    changes: { favorite: false },
+    favoriteChangedAt: '2026-11-13T10:01:30.123Z',
+  };
+
+  it('keeps the explicit intent and its action time when the item id is remapped', async () => {
+    await enqueue(favourite);
+    await remapPendingIds('local-id', 'server-id');
+    expect((await db.outbox.toArray()).map((e) => e.mutation)).toEqual([
+      { ...favourite, itemId: 'server-id' },
+    ]);
+  });
+
+  it('keeps the action time when the list id is remapped', async () => {
+    await enqueue(favourite);
+    await remapPendingIds('l', 'l2');
+    expect((await db.outbox.toArray())[0]!.mutation).toEqual({
+      ...favourite,
+      listId: 'l2',
+    });
+  });
+
+  it('keeps a blocked favourite change, with its intent, out of the sendable queue', async () => {
+    await enqueue(favourite);
+    const [entry] = await db.outbox.toArray();
+    await db.outbox.update(entry!.seq, {
+      blocked: { reason: 'BASE_VERSION_EXPIRED', status: 409 },
+    });
+    expect(await nextSendable()).toBeUndefined();
+    expect(await pendingCount()).toBe(0);
+    expect((await db.outbox.toArray())[0]!.mutation).toEqual(favourite);
+  });
+});
+
+describe('cancelClearBatches', () => {
+  const changedAt = '2026-01-01T00:00:00.000Z';
+  const batch = (id: string, itemIds: string[], at = changedAt, list = 'l') =>
+    enqueue({
+      id,
+      kind: 'deleteItems',
+      listId: list,
+      body: { itemIds, changedAt: at },
+    });
+  const row = (id: string, deletedAt: string | null) => ({
+    id,
+    listId: 'l',
+    name: id,
+    crossedOffAt: changedAt,
+    favorite: true,
+    version: 1,
+    itemRevision: 1,
+    updatedAt: changedAt,
+    deletedAt,
+  });
+
+  it('removes the unsent batches of the same clear and shows their items again', async () => {
+    await db.items.bulkPut([
+      row('a', changedAt),
+      row('b', changedAt),
+      row('c', changedAt),
+      row('other', '2026-02-02T00:00:00.000Z'),
+    ]);
+    await batch('second', ['b']);
+    await batch('third', ['c']);
+    await batch('later-clear', ['other'], '2026-02-02T00:00:00.000Z');
+    await batch('other-list', ['a'], changedAt, 'l2');
+
+    await cancelClearBatches({
+      id: 'first',
+      kind: 'deleteItems',
+      listId: 'l',
+      body: { itemIds: ['a'], changedAt },
+    });
+
+    expect((await db.outbox.toArray()).map((e) => e.mutation.id)).toEqual([
+      'later-clear',
+      'other-list',
+    ]);
+    expect((await db.items.get('a'))?.deletedAt).toBeNull();
+    expect((await db.items.get('b'))?.deletedAt).toBeNull();
+    expect((await db.items.get('c'))?.deletedAt).toBeNull();
+    // A row deleted by another action stays deleted; a favourite keeps its flag.
+    expect((await db.items.get('other'))?.deletedAt).not.toBeNull();
+    expect((await db.items.get('a'))?.favorite).toBe(true);
   });
 });
