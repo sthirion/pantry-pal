@@ -6,14 +6,22 @@ import { tintClasses } from '../services/listsView';
 interface Props {
   readonly list: ShoppingList;
   readonly remaining: number;
+  readonly selected?: boolean;
 }
 
-export function ListRow({ list, remaining }: Props) {
+export function ListRow({ list, remaining, selected = false }: Props) {
   const { t } = useTranslation();
   const tint = tintClasses(list.color);
   return (
-    <li className={`${tint ? `list-row ${tint}` : 'list-row'} list-row--list`}>
-      <Link to={`/lists/${list.id}`} className="list-row__link" tabIndex={0}>
+    <li
+      className={`${tint ? `list-row ${tint}` : 'list-row'} list-row--list${selected ? ' list-row--selected' : ''}`}
+    >
+      <Link
+        to={`/lists/${list.id}`}
+        className="list-row__link"
+        aria-current={selected ? 'page' : undefined}
+        tabIndex={0}
+      >
         <span className="list-row__name">{list.name}</span>{' '}
         {list.favorite && (
           <>

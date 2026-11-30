@@ -66,6 +66,38 @@ describe('ListRow count', () => {
   });
 });
 
+describe('ListRow selection', () => {
+  const renderSelectable = (selected?: boolean) =>
+    render(
+      <MemoryRouter>
+        <ul>
+          <ListRow list={list} remaining={0} selected={selected} />
+        </ul>
+      </MemoryRouter>,
+    );
+
+  it('marks the selected list as the current page with a non-colour cue', () => {
+    renderSelectable(true);
+
+    expect(screen.getByRole('link', { current: 'page' })).toHaveAccessibleName(
+      'Market no items left',
+    );
+    expect(screen.getByRole('listitem')).toHaveClass('list-row--selected');
+  });
+
+  it.each([[false], [undefined]])(
+    'does not mark an unselected list (selected=%s)',
+    (selected) => {
+      renderSelectable(selected);
+
+      expect(screen.getByRole('link')).not.toHaveAttribute('aria-current');
+      expect(screen.getByRole('listitem')).not.toHaveClass(
+        'list-row--selected',
+      );
+    },
+  );
+});
+
 describe('ListRow favourite', () => {
   it('shows a decorative star and announces the favourite state in the link name', () => {
     renderRow(3, { favorite: true });

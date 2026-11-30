@@ -118,6 +118,23 @@ describe('ListTitleBar', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(back).toHaveFocus();
   });
+
+  it('omits the Back link while the lists stay visible beside the list', () => {
+    render(
+      <MemoryRouter>
+        <ListTitleBar
+          name="Market"
+          headingRef={createRef<HTMLHeadingElement>()}
+          showBack={false}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Market' })).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Back to lists' }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 const market: ShoppingList = {

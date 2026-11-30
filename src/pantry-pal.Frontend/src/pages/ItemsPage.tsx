@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import type { ListItem } from '@pantry-pal/shared';
@@ -19,12 +20,33 @@ import { useLists } from '../hooks/useLists';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
 
+interface OpenListProps {
+  readonly listId: string;
+  readonly alerts?: ReactNode;
+  /** Shown beside the lists: no Back link, and the lists pane owns the lists load error. */
+  readonly embedded?: boolean;
+  readonly onDeleted?: () => void;
+}
+
 /** One list: the add field, active items, the crossed-off section, and clear crossed off. */
 export function ItemsPage() {
-  const { t } = useTranslation();
   const { listId = '' } = useParams();
-  const navigate = useNavigate();
   const shell = useOutletContext<ShellContext | null>();
+  return (
+    <main className="app-main app-main--items">
+      <OpenList listId={listId} alerts={shell?.alerts} />
+    </main>
+  );
+}
+
+export function OpenList({
+  listId,
+  alerts,
+  embedded = false,
+  onDeleted,
+}: OpenListProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
   const { loaded, error, list, items } = useListItems(listId);
   const actions = useItemActions(listId);
   const listActions = useListActions();
@@ -94,10 +116,11 @@ export function ItemsPage() {
   );
 
   return (
-    <main className="app-main app-main--items">
+    <>
       <ListTitleBar
         name={loaded && !error ? list?.name : undefined}
         headingRef={headingRef}
+        showBack={!embedded}
         actions={
           loaded && !error && list && lists.loaded && !lists.error
             ? {
@@ -111,13 +134,14 @@ export function ItemsPage() {
                 onDelete: async () => {
                   await listActions.remove(listId);
                   navigate('/lists', { replace: true });
+                  onDeleted?.();
                 },
               }
             : undefined
         }
       />
-      {shell?.alerts}
-      {lists.error && (
+      {alerts}
+      {lists.error && !embedded && (
         <p role="alert" className="error-text">
           {t('lists.loadError')}
         </p>
@@ -192,6 +216,6 @@ export function ItemsPage() {
           )}
         </>
       )}
-    </main>
+    </>
   );
 }

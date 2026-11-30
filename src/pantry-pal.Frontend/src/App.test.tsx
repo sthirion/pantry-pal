@@ -154,6 +154,41 @@ describe('sign in', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps typed credentials and focus when the viewport crosses 1,023 and 1,024 px', async () => {
+    let width = 1024;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return width >= Number(/min-width: (\d+)px/.exec(query)?.[1]);
+      },
+      addEventListener: (_type: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        listeners.delete(listener),
+    }));
+    const resizeTo = (next: number) =>
+      act(() => {
+        width = next;
+        listeners.forEach((listener) => listener());
+      });
+    const user = renderApp('/sign-in');
+    const email = await screen.findByLabelText('Email');
+    await user.type(email, 'sam@example.com');
+    await user.type(screen.getByLabelText('Password'), 'secret');
+
+    await resizeTo(1023);
+    await resizeTo(1024);
+
+    expect(screen.getByLabelText('Email')).toBe(email);
+    expect(email).toHaveValue('sam@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('secret');
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Lists' }),
+    ).toBeInTheDocument();
+  });
+
   it('labels the form fields and marks them required', async () => {
     renderApp('/sign-in');
     expect(await screen.findByLabelText('Email')).toBeRequired();
