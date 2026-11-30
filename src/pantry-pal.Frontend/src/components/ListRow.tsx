@@ -11,7 +11,9 @@ interface Props {
 export function ListRow({ list, remaining, selected = false }: Props) {
   const { t } = useTranslation();
   return (
-    <li className={`list-row${selected ? ' list-row--selected' : ''}`}>
+    <li
+      className={`list-row list-row--list${selected ? ' list-row--selected' : ''}`}
+    >
       <Link
         to={`/lists/${list.id}`}
         className="list-row__link"
