@@ -113,7 +113,7 @@ describe('ListRow colour', () => {
   ])('leaves the row untinted for %s', (_label, color) => {
     renderRow(1, { color: color as ShoppingList['color'] });
     const row = screen.getByRole('listitem');
-    expect(row.className).toBe('list-row');
+    expect(row).toHaveClass('list-row', 'list-row--list');
     expect(
       screen.getByRole('link', { name: 'Market 1 item left' }),
     ).toBeVisible();
