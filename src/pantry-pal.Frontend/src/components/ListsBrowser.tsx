@@ -25,13 +25,48 @@ export function ListsBrowser({
   const { loaded, error, summaries } = state;
   const actions = useListActions();
   const [creating, setCreating] = useState(false);
+  const [mobile, setMobile] = useState(
+    () => window.matchMedia?.('(max-width: 600px)').matches ?? false,
+  );
   const formId = useId();
+  const dialogTitleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const lists = summaries.map((s) => s.list);
 
   useEffect(() => {
-    if (creating && loaded && !error) inputRef.current?.focus();
-  }, [creating, loaded, error]);
+    const query = window.matchMedia?.('(max-width: 600px)');
+    if (!query) return;
+    const update = () => setMobile(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!creating || !loaded || error) return;
+    const dialog = mobile ? dialogRef.current : null;
+    dialog?.showModal();
+    inputRef.current?.focus();
+    return () => dialog?.close();
+  }, [creating, loaded, error, mobile]);
+
+  const closeForm = () => {
+    dialogRef.current?.close();
+    setCreating(false);
+    addRef.current?.focus();
+  };
+
+  const form = (
+    <CreateListForm
+      lists={lists}
+      onCreate={actions.create}
+      inputRef={inputRef}
+      onCreated={mobile ? closeForm : undefined}
+      onCancel={mobile ? closeForm : undefined}
+    />
+  );
 
   return (
     <>
@@ -45,12 +80,14 @@ export function ListsBrowser({
         </h1>
         {loaded && !error && (
           <button
+            ref={addRef}
             type="button"
             className="icon-button"
             aria-label={t('lists.create.open')}
             title={t('lists.create.open')}
             aria-expanded={creating}
             aria-controls={formId}
+            aria-haspopup={mobile ? 'dialog' : undefined}
             onClick={() => setCreating((open) => !open)}
           >
             <svg
@@ -77,13 +114,25 @@ export function ListsBrowser({
       )}
       {loaded && !error && (
         <>
-          <div id={formId} hidden={!creating}>
-            <CreateListForm
-              lists={lists}
-              onCreate={actions.create}
-              inputRef={inputRef}
-            />
-          </div>
+          {mobile ? (
+            <dialog
+              ref={dialogRef}
+              id={formId}
+              className="create-list-dialog"
+              aria-labelledby={dialogTitleId}
+              onCancel={(event) => {
+                event.preventDefault();
+                closeForm();
+              }}
+            >
+              <h2 id={dialogTitleId}>{t('lists.create.open')}</h2>
+              {form}
+            </dialog>
+          ) : (
+            <div id={formId} hidden={!creating}>
+              {form}
+            </div>
+          )}
           {summaries.length === 0 ? (
             <p>{t('lists.empty')}</p>
           ) : (
