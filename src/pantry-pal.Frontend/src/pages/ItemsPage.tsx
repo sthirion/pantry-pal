@@ -6,6 +6,7 @@ import { AddItemForm } from '../components/AddItemForm';
 import { ClearCrossedOff } from '../components/ClearCrossedOff';
 import { ItemRecovery } from '../components/ItemRecovery';
 import { ItemRow } from '../components/ItemRow';
+import { ListRecovery } from '../components/ListRecovery';
 import { ListTitleBar } from '../components/ListTitleBar';
 import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
@@ -13,6 +14,7 @@ import { useDeletedWhileEditing } from '../hooks/useDeletedWhileEditing';
 import { useItemRecovery } from '../hooks/useItemRecovery';
 import { useListItems } from '../hooks/useListItems';
 import { useListActions } from '../hooks/useListActions';
+import { useListRecovery } from '../hooks/useListRecovery';
 import { useLists } from '../hooks/useLists';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
@@ -28,6 +30,7 @@ export function ItemsPage() {
   const listActions = useListActions();
   const lists = useLists();
   const recovery = useItemRecovery(listId);
+  const listReviews = useListRecovery(listId);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -82,6 +85,9 @@ export function ItemsPage() {
                 allLists: lists.summaries.map((summary) => summary.list),
                 itemCount: items.length,
                 onRename: (name) => listActions.rename(listId, name),
+                onSetFavorite: (favorite) =>
+                  listActions.setFavorite(listId, favorite),
+                onSetColor: (color) => listActions.setColor(listId, color),
                 onDelete: async () => {
                   await listActions.remove(listId);
                   navigate('/lists', { replace: true });
@@ -114,6 +120,11 @@ export function ItemsPage() {
           {editing.deleted && (
             <p role="alert">{t('items.deletedWhileEditing')}</p>
           )}
+          <ListRecovery
+            entries={listReviews}
+            onDismiss={resolve(listActions.dismissReview)}
+            onResubmit={resolve(listActions.resubmitReview)}
+          />
           <ItemRecovery
             conflicts={recovery.conflicts}
             blocked={recovery.blocked}

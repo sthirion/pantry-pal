@@ -7,6 +7,76 @@ const css = readFileSync(join(import.meta.dirname, 'global.css'), 'utf8');
 const ruleFor = (selector: string): string =>
   css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
+describe('list tints', () => {
+  it.each(['red', 'orange', 'green', 'teal', 'blue', 'purple'])(
+    'maps the %s class to its theme token',
+    (color) => {
+      expect(ruleFor(`\\.tint--${color}`)).toMatch(
+        new RegExp(`--tint:\\s*var\\(--tint-${color}\\)`),
+      );
+    },
+  );
+
+  it('fills a tinted row and the tinted title area, not only their text', () => {
+    expect(ruleFor('\\.list-row\\.tint')).toMatch(/background:\s*var\(--tint\)/);
+    expect(ruleFor('\\.items-title-bar\\.tint')).toMatch(
+      /background:\s*var\(--tint\)/,
+    );
+  });
+
+  it('keeps the title area controls in place when tinted', () => {
+    const tinted = ruleFor('\\.items-title-bar\\.tint');
+    expect(tinted).toMatch(/margin-inline:\s*-8px/);
+    expect(tinted).toMatch(/padding-inline:\s*8px/);
+  });
+
+  it('gives menu buttons, colour options included, a 44px touch target', () => {
+    expect(ruleFor('\\.button')).toMatch(/min-height:\s*44px/);
+    expect(ruleFor('\\.button')).toMatch(/min-width:\s*44px/);
+  });
+
+  it('lets a long colour menu scroll instead of leaving the viewport', () => {
+    const panel = ruleFor('\\.items-title-bar__menu-panel');
+    expect(panel).toMatch(/max-height:\s*calc\(100dvh/);
+    expect(panel).toMatch(/overflow-y:\s*auto/);
+  });
+});
+
+describe('forced colours', () => {
+  const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+
+  it('has a forced-colours block', () => {
+    expect(css).toContain('@media (forced-colors: active)');
+  });
+
+  it('draws rows and the tinted title area with system colours and a 1px border', () => {
+    expect(forced).toMatch(
+      /\.list-row,\s*\.items-title-bar\.tint\s*\{[^}]*border:\s*1px solid CanvasText[^}]*background:\s*Canvas[^}]*color:\s*CanvasText/,
+    );
+  });
+
+  it('keeps the star and the check mark visible in the text colour', () => {
+    expect(forced).toMatch(
+      /\.items-title-bar__star,\s*\.list-row__star,\s*\.menu-option__check\s*\{[^}]*color:\s*CanvasText/,
+    );
+  });
+
+  it('outlines focus with the Highlight colour', () => {
+    expect(forced).toMatch(
+      /:focus-visible\s*\{[^}]*outline-color:\s*Highlight/,
+    );
+  });
+
+  it('keeps the count pill and the colour swatch visible without their fills', () => {
+    expect(forced).toMatch(
+      /\.count-pill\s*\{[^}]*border:\s*1px solid CanvasText/,
+    );
+    expect(forced).toMatch(
+      /\.menu-option__swatch\s*\{[^}]*border-color:\s*CanvasText/,
+    );
+  });
+});
+
 describe('sync status summary layout', () => {
   it('reserves one line while empty instead of collapsing', () => {
     expect(css).not.toContain('.sync-status__summary:empty');

@@ -79,3 +79,54 @@ describe('theme tokens', () => {
     });
   });
 });
+
+const TINTS = ['red', 'orange', 'green', 'teal', 'blue', 'purple'] as const;
+
+// What sits on a tinted row or title area; 4.5 for text, 3 for control boundaries and the focus ring.
+const ON_TINT: ReadonlyArray<[string, number]> = [
+  ['color-text', 4.5],
+  ['color-text-muted', 4.5],
+  ['color-error', 4.5],
+  ['color-border', 3],
+  ['color-focus', 3],
+  ['color-primary', 3],
+];
+
+describe('list tints', () => {
+  describe.each([
+    ['dark', dark],
+    ['light', light],
+  ])('%s theme', (_name, tokens) => {
+    it('defines exactly the six palette tints', () => {
+      expect(
+        Object.keys(tokens)
+          .filter((name) => name.startsWith('tint-'))
+          .sort(),
+      ).toEqual(TINTS.map((color) => `tint-${color}`).sort());
+    });
+
+    it('gives every colour its own value', () => {
+      const values = TINTS.map((color) => tokens[`tint-${color}`]);
+
+      expect(new Set(values).size).toBe(TINTS.length);
+    });
+
+    describe.each(TINTS)('%s', (color) => {
+      const tint = (): string => tokens[`tint-${color}`]!;
+
+      it.each(ON_TINT)('%s on the tint meets %d:1', (fg, min) => {
+        expect(contrast(tokens[fg]!, tint())).toBeGreaterThanOrEqual(min);
+      });
+
+      it('stands out from the row surface by at least 1.2:1', () => {
+        expect(contrast(tint(), tokens['color-surface']!)).toBeGreaterThanOrEqual(
+          1.2,
+        );
+      });
+
+      it('stands out from the page background behind the title area by at least 1.2:1', () => {
+        expect(contrast(tint(), tokens['color-bg']!)).toBeGreaterThanOrEqual(1.2);
+      });
+    });
+  });
+});

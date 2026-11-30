@@ -15,6 +15,12 @@
   --color-focus: #ffd166;
   --color-frame-start: #3ddbd9;
   --color-frame-end: #a855f7;
+  --tint-red: #4a2929;
+  --tint-orange: #4a3927;
+  --tint-green: #29402f;
+  --tint-teal: #29403e;
+  --tint-blue: #29384a;
+  --tint-purple: #3c2f4a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -31,5 +37,11 @@
     --color-focus: #0b3d91;
     --color-frame-start: #1aa8a6;
     --color-frame-end: #7e22ce;
+    --tint-red: #f6cfcf;
+    --tint-orange: #f4d9ac;
+    --tint-green: #c6e4cc;
+    --tint-teal: #bde3de;
+    --tint-blue: #cbdcf6;
+    --tint-purple: #dfd2f1;
   }
 }

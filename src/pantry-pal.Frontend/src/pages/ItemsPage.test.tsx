@@ -136,7 +136,7 @@ describe('ItemsPage', () => {
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
-    ).toEqual(['Rename', 'Delete']);
+    ).toEqual(['Rename', 'Delete', 'Add to favourites']);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -168,7 +168,12 @@ describe('ItemsPage', () => {
       await screen.findByRole('heading', { name: 'Farm supplies' }),
     ).toBeVisible();
     expect(await outbox()).toMatchObject([
-      { kind: 'putList', listId: LIST, body: { name: 'Farm supplies' } },
+      {
+        kind: 'updateList',
+        listId: LIST,
+        baseListRevision: 1,
+        changes: { name: 'Farm supplies' },
+      },
     ]);
   });
 

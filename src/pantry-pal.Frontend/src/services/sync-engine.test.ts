@@ -214,7 +214,7 @@ describe('flush', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('drops an entry on another 4xx, reports it, and restores state with a full pull', async () => {
+  it('keeps a list edit rejected with 409 in review and restores the server list with a full pull', async () => {
     await db.lists.put(list('l1', 'Original'));
     await saveList('Renamed', 'l1'); // optimistic local rename
     const { engine, onError, request } = makeEngine((path) =>
@@ -223,10 +223,35 @@ describe('flush', () => {
         : new ApiError(409),
     );
     await engine.flush();
-    expect(onError).toHaveBeenCalledWith(409);
+    expect(onError).not.toHaveBeenCalled();
     expect(await db.outbox.count()).toBe(0);
+    expect(await db.listConflicts.toArray()).toMatchObject([
+      {
+        key: 'l1:name',
+        listId: 'l1',
+        field: 'name',
+        kind: 'blocked',
+        attemptedValue: 'Renamed',
+        reason: 'rejected',
+        status: 409,
+      },
+    ]);
     expect(request).toHaveBeenCalledWith('/api/sync?since=0');
     expect((await db.lists.get('l1'))?.name).toBe('Original');
+  });
+
+  it('drops a non-list entry on another 4xx, reports it, and restores state with a full pull', async () => {
+    const l = await saveList('A');
+    await db.outbox.clear();
+    await saveItem(l, { name: 'milk', crossedOff: false });
+    const { engine, onError, request } = makeEngine((path) =>
+      path.startsWith('/api/sync') ? snapshot() : new ApiError(409),
+    );
+    await engine.flush();
+    expect(onError).toHaveBeenCalledWith(409);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.listConflicts.count()).toBe(0);
+    expect(request).toHaveBeenCalledWith('/api/sync?since=0');
   });
 
   it('runs only one flush at a time', async () => {
