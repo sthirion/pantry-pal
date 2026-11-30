@@ -10,7 +10,7 @@ interface Props {
 export function ListRow({ list, remaining }: Props) {
   const { t } = useTranslation();
   return (
-    <li className="list-row">
+    <li className="list-row list-row--list">
       <Link to={`/lists/${list.id}`} className="list-row__link" tabIndex={0}>
         <span className="list-row__name">{list.name}</span>{' '}
         {remaining > 0 && (
