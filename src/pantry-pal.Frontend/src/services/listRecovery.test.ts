@@ -62,7 +62,7 @@ const reply = (
 
 const queue = async (mutation: QueuedMutation) =>
   db.outbox.add({ mutation } as OutboxEntry);
-const queued = async () => (await db.outbox.orderBy('seq').toArray());
+const queued = async () => await db.outbox.orderBy('seq').toArray();
 const reviewOf = async (key: string) => db.listConflicts.get(key);
 
 describe('isListMutationResponse', () => {
@@ -124,42 +124,107 @@ describe('isListMutationResponse', () => {
 
   it.each([
     ['another mutation id', { mutationId: 'other' }],
-    ['a list of another id', { list: row({ id: 'l2', color: 'red', listRevision: 4 }) }],
-    ['a list row without the favourite', { list: { ...row({ color: 'red', listRevision: 4 }), favorite: undefined } }],
-    ['a list row with an unknown colour', { list: row({ color: 'mauve' as never, listRevision: 4 }) }],
+    [
+      'a list of another id',
+      { list: row({ id: 'l2', color: 'red', listRevision: 4 }) },
+    ],
+    [
+      'a list row without the favourite',
+      {
+        list: {
+          ...row({ color: 'red', listRevision: 4 }),
+          favorite: undefined,
+        },
+      },
+    ],
+    [
+      'a list row with an unknown colour',
+      { list: row({ color: 'mauve' as never, listRevision: 4 }) },
+    ],
     ['a list revision that differs from the list row', { listRevision: 7 }],
-    ['a list older than the edit base', { list: row({ color: 'red', listRevision: 2 }), listRevision: 2 }],
+    [
+      'a list older than the edit base',
+      { list: row({ color: 'red', listRevision: 2 }), listRevision: 2 },
+    ],
     ['a version below the list row version', { version: 5 }],
     ['a non-boolean replayed flag', { replayed: 'no' as never }],
     ['no applied fields array', { appliedFields: undefined as never }],
     ['an unknown applied field', { appliedFields: ['position'] as never }],
-    ['an applied field the edit never changed', { appliedFields: ['favorite'] as never }],
-    ['a duplicated applied field', { appliedFields: ['color', 'color'] as never }],
-    ['an applied value the list does not hold', { list: row({ color: 'blue', listRevision: 4 }) }],
-    ['a deleted list', { list: row({ color: 'red', listRevision: 4, deletedAt: '2026-01-02T00:00:00.000Z' }) }],
-    ['an applied field that also conflicts', { conflicts: [{ field: 'color', attemptedValue: 'red', serverValue: 'red' }] }],
-    ['a conflict with another attempted value', { appliedFields: [], list: row({ color: 'blue', listRevision: 4 }), conflicts: [{ field: 'color', attemptedValue: 'green', serverValue: 'blue' }] }],
-    ['a conflict whose server value the list does not hold', { appliedFields: [], list: row({ color: 'blue', listRevision: 4 }), conflicts: [{ field: 'color', attemptedValue: 'red', serverValue: 'teal' }] }],
-    ['a field that is neither applied nor in conflict', { appliedFields: [], list: row({ color: 'blue', listRevision: 4 }) }],
-    ['applied fields without an advanced revision', { list: row({ color: 'red', listRevision: 3 }), listRevision: 3 }],
+    [
+      'an applied field the edit never changed',
+      { appliedFields: ['favorite'] as never },
+    ],
+    [
+      'a duplicated applied field',
+      { appliedFields: ['color', 'color'] as never },
+    ],
+    [
+      'an applied value the list does not hold',
+      { list: row({ color: 'blue', listRevision: 4 }) },
+    ],
+    [
+      'a deleted list',
+      {
+        list: row({
+          color: 'red',
+          listRevision: 4,
+          deletedAt: '2026-01-02T00:00:00.000Z',
+        }),
+      },
+    ],
+    [
+      'an applied field that also conflicts',
+      {
+        conflicts: [
+          { field: 'color', attemptedValue: 'red', serverValue: 'red' },
+        ],
+      },
+    ],
+    [
+      'a conflict with another attempted value',
+      {
+        appliedFields: [],
+        list: row({ color: 'blue', listRevision: 4 }),
+        conflicts: [
+          { field: 'color', attemptedValue: 'green', serverValue: 'blue' },
+        ],
+      },
+    ],
+    [
+      'a conflict whose server value the list does not hold',
+      {
+        appliedFields: [],
+        list: row({ color: 'blue', listRevision: 4 }),
+        conflicts: [
+          { field: 'color', attemptedValue: 'red', serverValue: 'teal' },
+        ],
+      },
+    ],
+    [
+      'a field that is neither applied nor in conflict',
+      { appliedFields: [], list: row({ color: 'blue', listRevision: 4 }) },
+    ],
+    [
+      'applied fields without an advanced revision',
+      { list: row({ color: 'red', listRevision: 3 }), listRevision: 3 },
+    ],
   ])('rejects %s', (_name, over) => {
-    expect(
-      isListMutationResponse({ ...applied(), ...over }, colorEdit),
-    ).toBe(false);
+    expect(isListMutationResponse({ ...applied(), ...over }, colorEdit)).toBe(
+      false,
+    );
   });
 });
 
 describe('parseListRejection', () => {
-  it.each([
-    'BASE_VERSION_EXPIRED',
-    'BASE_VERSION_AHEAD',
-    'MUTATION_ID_REUSED',
-  ])('keeps the stable code %s as the reason', (code) => {
-    expect(parseListRejection(409, { error: { code } })).toMatchObject({
-      reason: code,
-      status: 409,
-    });
-  });
+  it.each(['BASE_VERSION_EXPIRED', 'BASE_VERSION_AHEAD', 'MUTATION_ID_REUSED'])(
+    'keeps the stable code %s as the reason',
+    (code) => {
+      expect(parseListRejection(409, { error: { code } })).toMatchObject({
+        reason: code,
+        status: 409,
+      });
+    },
+  );
 
   it.each([
     ['an unknown code', { error: { code: 'name_taken' } }],
@@ -180,7 +245,8 @@ describe('parseListRejection', () => {
 
   it('ignores an incomplete list row', () => {
     expect(
-      parseListRejection(409, { error: { code: 'x' }, list: { id: 'l1' } }).list,
+      parseListRejection(409, { error: { code: 'x' }, list: { id: 'l1' } })
+        .list,
     ).toBeUndefined();
   });
 
@@ -238,9 +304,9 @@ describe('mergePendingFields', () => {
     delete old.color;
     delete old.listRevision;
 
-    expect(mergePendingFields(old as ShoppingList, undefined, undefined)).toMatchObject(
-      { favorite: false, color: null, listRevision: 1 },
-    );
+    expect(
+      mergePendingFields(old as ShoppingList, undefined, undefined),
+    ).toMatchObject({ favorite: false, color: null, listRevision: 1 });
   });
 });
 
@@ -288,6 +354,24 @@ describe('putServerList', () => {
 
     expect(await db.lists.get('l9')).toMatchObject({ name: 'Fresh' });
   });
+
+  it('leaves the row alone while the list is queued for deletion', async () => {
+    const deletedAt = '2026-01-02T00:00:00.000Z';
+    await db.lists.put(row({ name: 'Local', deletedAt }));
+    await queue({
+      id: 'd1',
+      kind: 'deleteList',
+      listId: 'l1',
+      changedAt: deletedAt,
+    });
+
+    await putServerList(row({ name: 'Server' }));
+
+    expect(await db.lists.get('l1')).toMatchObject({
+      name: 'Local',
+      deletedAt,
+    });
+  });
 });
 
 describe('settleListUpdate', () => {
@@ -324,9 +408,55 @@ describe('settleListUpdate', () => {
       reply(first, server, { appliedFields: ['color'] }),
     );
 
-    expect((await queued()).map((e) => [e.mutation.id, (e.mutation as UpdateListMutation).baseListRevision])).toEqual([
+    expect(
+      (await queued()).map((e) => [
+        e.mutation.id,
+        (e.mutation as UpdateListMutation).baseListRevision,
+      ]),
+    ).toEqual([
       ['m2', 4],
       ['m3', 3],
+    ]);
+  });
+
+  it('rebases the next edit of each applied field and retires its review entry', async () => {
+    const mutation = update({ name: 'Bulk', color: 'red' });
+    const seq = await queue(mutation);
+    await queue(update({ name: 'Bulk 2' }, { id: 'm2' }));
+    await queue(update({ color: 'blue' }, { id: 'm3' }));
+    await queue(update({ favorite: true }, { id: 'm4' }));
+    const old = {
+      listId: 'l1',
+      kind: 'conflict',
+      attemptedValue: 'x',
+      recordedAt: '2026-01-01T00:00:00.000Z',
+    } as const;
+    await db.listConflicts.bulkPut([
+      { ...old, key: 'l1:name', field: 'name' },
+      { ...old, key: 'l1:color', field: 'color' },
+      { ...old, key: 'l1:favorite', field: 'favorite' },
+    ]);
+
+    await settleListUpdate(
+      { seq, mutation },
+      mutation,
+      reply(mutation, row({ name: 'Bulk', color: 'red', listRevision: 6 }), {
+        appliedFields: ['name', 'color'],
+      }),
+    );
+
+    expect(
+      (await queued()).map((e) => [
+        e.mutation.id,
+        (e.mutation as UpdateListMutation).baseListRevision,
+      ]),
+    ).toEqual([
+      ['m2', 6],
+      ['m3', 6],
+      ['m4', 3],
+    ]);
+    expect((await db.listConflicts.toArray()).map((r) => r.key)).toEqual([
+      'l1:favorite',
     ]);
   });
 
@@ -496,6 +626,21 @@ describe('blockListUpdate', () => {
     expect((await db.lists.get('l1'))?.name).toBe('Server');
   });
 
+  it('keeps one entry per field of an edit, with the name as the server normalizes it', async () => {
+    const mutation = update({ name: '  Bulk   buy ', color: 'red' });
+    const seq = await queue(mutation);
+
+    await blockListUpdate({ seq, mutation }, mutation, rejection());
+
+    const records = await db.listConflicts.toArray();
+    expect(records).toMatchObject([
+      { key: 'l1:color', attemptedValue: 'red', seq },
+      { key: 'l1:name', attemptedValue: 'Bulk buy', seq },
+    ]);
+    expect(records[0]).not.toHaveProperty('details');
+    expect(records[0]).not.toHaveProperty('serverListRevision');
+  });
+
   it('leaves the local row as it is when the server sent none', async () => {
     await db.lists.put(row({ name: 'Mine' }));
     const mutation = update({ name: 'Mine' });
@@ -564,6 +709,26 @@ describe('dismissListReview', () => {
     ]);
   });
 
+  it('rebases only the edit of the dismissed field', async () => {
+    await db.listConflicts.put(
+      record({ kind: 'blocked', reason: 'rejected', serverListRevision: 9 }),
+    );
+    await queue(update({ name: 'Other' }, { id: 'name-edit' }));
+    await queue(update({ color: 'green' }, { id: 'color-edit' }));
+
+    await dismissListReview('l1:color');
+
+    expect(
+      (await queued()).map((e) => [
+        e.mutation.id,
+        (e.mutation as UpdateListMutation).baseListRevision,
+      ]),
+    ).toEqual([
+      ['name-edit', 3],
+      ['color-edit', 9],
+    ]);
+  });
+
   it('removes only the entry it was asked for', async () => {
     await db.listConflicts.bulkPut([
       record(),
@@ -619,7 +784,9 @@ describe('resubmitListAttempt', () => {
   ] as const)(
     'resubmits the %s field with only that field',
     async (field, value, changes) => {
-      await db.lists.put(row({ name: 'Server', favorite: false, color: 'blue' }));
+      await db.lists.put(
+        row({ name: 'Server', favorite: false, color: 'blue' }),
+      );
       await db.listConflicts.put(
         record({ key: `l1:${field}`, field, attemptedValue: value }),
       );
@@ -647,6 +814,80 @@ describe('resubmitListAttempt', () => {
 
     expect(await queued()).toEqual([]);
     expect(await db.listConflicts.count()).toBe(1);
+  });
+
+  it('bases a retried edit on the list revision when it is newer than the one the rejection reported', async () => {
+    await db.lists.put(row({ color: 'blue', listRevision: 12 }));
+    await db.listConflicts.put(
+      record({
+        kind: 'blocked',
+        reason: 'BASE_VERSION_EXPIRED',
+        serverListRevision: 9,
+      }),
+    );
+
+    await resubmitListAttempt('l1:color');
+
+    expect((await queued())[0]?.mutation).toMatchObject({
+      baseListRevision: 12,
+    });
+  });
+
+  it('shows a resubmitted name at once with a new change time', async () => {
+    await db.lists.put(row({ name: 'Server' }));
+    await db.listConflicts.put(
+      record({
+        key: 'l1:name',
+        field: 'name',
+        attemptedValue: 'Mine',
+        serverValue: 'Server',
+      }),
+    );
+
+    await resubmitListAttempt('l1:name');
+
+    const stored = await db.lists.get('l1');
+    expect(stored?.name).toBe('Mine');
+    expect(stored?.updatedAt).not.toBe('2026-01-01T00:00:00.000Z');
+    expect((await queued())[0]?.mutation).toMatchObject({
+      changes: { name: 'Mine' },
+    });
+  });
+
+  it('does not change the change time when a field other than the name is resubmitted', async () => {
+    await db.lists.put(row({ color: 'blue' }));
+    await db.listConflicts.put(record());
+
+    await resubmitListAttempt('l1:color');
+
+    expect((await db.lists.get('l1'))?.updatedAt).toBe(
+      '2026-01-01T00:00:00.000Z',
+    );
+  });
+
+  it('queues a retried blocked edit at the end when its old queue place is taken', async () => {
+    await db.lists.put(row({ color: 'blue' }));
+    const taken = await queue(update({ name: 'Other' }, { id: 'later' }));
+    await db.listConflicts.put(
+      record({
+        kind: 'blocked',
+        reason: 'rejected',
+        serverListRevision: 9,
+        seq: taken,
+      }),
+    );
+
+    await resubmitListAttempt('l1:color');
+
+    const entries = await queued();
+    expect(entries.map((e) => e.mutation.id)).toEqual([
+      'later',
+      expect.any(String),
+    ]);
+    expect(entries[1]?.mutation).toMatchObject({
+      changes: { color: 'red' },
+      baseListRevision: 9,
+    });
   });
 
   it('keeps the entry when the list was deleted', async () => {

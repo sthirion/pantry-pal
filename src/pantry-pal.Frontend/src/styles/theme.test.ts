@@ -119,13 +119,15 @@ describe('list tints', () => {
       });
 
       it('stands out from the row surface by at least 1.2:1', () => {
-        expect(contrast(tint(), tokens['color-surface']!)).toBeGreaterThanOrEqual(
-          1.2,
-        );
+        expect(
+          contrast(tint(), tokens['color-surface']!),
+        ).toBeGreaterThanOrEqual(1.2);
       });
 
       it('stands out from the page background behind the title area by at least 1.2:1', () => {
-        expect(contrast(tint(), tokens['color-bg']!)).toBeGreaterThanOrEqual(1.2);
+        expect(contrast(tint(), tokens['color-bg']!)).toBeGreaterThanOrEqual(
+          1.2,
+        );
       });
     });
   });

@@ -28,7 +28,9 @@ async function read(listId?: string): Promise<ListReviewView[]> {
       : db.listConflicts.where('listId').equals(listId).toArray(),
     db.lists.toArray(),
   ]);
-  const records = stored.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+  const records = stored.sort((a, b) =>
+    a.recordedAt.localeCompare(b.recordedAt),
+  );
   const nameOf = (id: string) => lists.find((list) => list.id === id)?.name;
   return records.map((record) => ({
     key: record.key,

@@ -4,6 +4,7 @@ import { renderHook } from '@testing-library/react';
 import type {
   ItemMutationResponse,
   ListItem,
+  ListMutationResponse,
   ShoppingList,
   SyncResponse,
 } from '@pantry-pal/shared';
@@ -16,7 +17,13 @@ import {
   PantryDb,
   setMeta,
 } from './db';
-import { removeItem, removeList, saveItem, saveList } from './mutations';
+import {
+  removeItem,
+  removeList,
+  saveItem,
+  saveList,
+  saveListFields,
+} from './mutations';
 import { cancelPreservation } from './preservedNames';
 import { SyncEngine } from './sync-engine';
 import { resetNotices, useSyncNotices } from './syncNotices';
@@ -1828,5 +1835,463 @@ describe('item updates', () => {
     await engine.flush();
     expect(onAuthRequired).toHaveBeenCalledTimes(1);
     expect((await queued())[0]!.blocked).toBeUndefined();
+  });
+});
+
+describe('list updates', () => {
+  const rowOf = (
+    id: string,
+    over: Partial<ShoppingList> = {},
+  ): ShoppingList => ({
+    ...list(id, 'Market'),
+    favorite: false,
+    color: null,
+    listRevision: 4,
+    ...over,
+  });
+  const response = (
+    mutationId: string,
+    row: ShoppingList,
+    over: Partial<ListMutationResponse> = {},
+  ): ListMutationResponse => ({
+    mutationId,
+    list: row,
+    listRevision: row.listRevision,
+    version: row.version,
+    appliedFields: [],
+    conflicts: [],
+    replayed: false,
+    ...over,
+  });
+  // Answers with the id of the mutation actually sent, as the server does.
+  const accepted =
+    (row: ShoppingList, over: Partial<ListMutationResponse> = {}) =>
+    (init?: { body?: unknown }) =>
+      response((init?.body as { mutationId: string }).mutationId, row, over);
+  const rejected = (code: string, row?: ShoppingList, status = 409): ApiError =>
+    new ApiError(status, {
+      error: { code, message: 'x' },
+      ...(row && { list: row }),
+    });
+  const server = (over: Partial<ShoppingList> = {}) =>
+    rowOf('l1', { version: 40, listRevision: 5, ...over });
+  const queued = async () => await db.outbox.toArray();
+  const bodies = (request: ReturnType<typeof vi.fn>) =>
+    writes(request).map(([, init]) => init.body);
+  const changedField = (init?: { body?: unknown }) =>
+    (init?.body as { changes?: Record<string, unknown> } | undefined)?.changes;
+
+  beforeEach(async () => {
+    await db.lists.put(rowOf('l1'));
+  });
+
+  it('sends the persisted patch with its list, base revision, and mutation id', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const [entry] = await queued();
+    const { engine, request } = makeEngine(() =>
+      accepted(server({ color: 'red' }), { appliedFields: ['color'] }),
+    );
+
+    await engine.flush();
+
+    expect(request).toHaveBeenCalledWith('/api/lists/l1', {
+      method: 'PUT',
+      body: {
+        mutationId: entry!.mutation.id,
+        baseListRevision: 4,
+        changes: { color: 'red' },
+      },
+    });
+  });
+
+  it('takes the accepted list and its revision but leaves the household cursor alone', async () => {
+    await setMeta('cursor', 3);
+    await saveListFields('l1', { favorite: true });
+    const row = server({ favorite: true });
+    const { engine } = makeEngine(() =>
+      accepted(row, { appliedFields: ['favorite'] }),
+    );
+
+    await engine.flush();
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.lists.get('l1')).toEqual(row);
+    expect(await getMeta('cursor')).toBe(3);
+  });
+
+  it('sends each field of one edit as its own request', async () => {
+    await saveListFields('l1', { favorite: true, color: 'teal' });
+    const { engine, request } = makeEngine((_path, init) =>
+      changedField(init)?.favorite !== undefined
+        ? accepted(server({ favorite: true }), { appliedFields: ['favorite'] })
+        : accepted(server({ favorite: true, color: 'teal', listRevision: 6 }), {
+            appliedFields: ['color'],
+          }),
+    );
+
+    await engine.flush();
+
+    expect(bodies(request)).toMatchObject([
+      { baseListRevision: 4, changes: { favorite: true } },
+      { baseListRevision: 4, changes: { color: 'teal' } },
+    ]);
+  });
+
+  it('bases the next edit of an applied field on the returned revision and leaves other fields on their base', async () => {
+    await saveListFields('l1', { color: 'red' });
+    await saveList('Bulk', 'l1');
+    await saveListFields('l1', { color: 'blue' });
+    const { engine, request } = makeEngine((_path, init) => {
+      const changes = changedField(init);
+      if (changes?.color === 'red') {
+        return accepted(server({ color: 'red' }), { appliedFields: ['color'] });
+      }
+      if (changes?.name) {
+        return accepted(server({ name: 'Bulk', listRevision: 6 }), {
+          appliedFields: ['name'],
+        });
+      }
+      return accepted(server({ color: 'blue', listRevision: 7 }), {
+        appliedFields: ['color'],
+      });
+    });
+
+    await engine.flush();
+
+    expect(bodies(request)).toMatchObject([
+      { baseListRevision: 4, changes: { color: 'red' } },
+      { baseListRevision: 4, changes: { name: 'Bulk' } },
+      { baseListRevision: 5, changes: { color: 'blue' } },
+    ]);
+  });
+
+  it('retries after a failure with the same mutation id and identical payload', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const results = [
+      new ApiError(503),
+      new TypeError('offline'),
+      accepted(server({ color: 'red' }), { appliedFields: ['color'] }),
+    ];
+    const { engine, request } = makeEngine(() => results.shift());
+
+    await engine.flush();
+
+    const sent = bodies(request);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('keeps the same payload across a reload of the queue', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const reopened = new PantryDb();
+    const [stored] = await reopened.outbox.toArray();
+    reopened.close();
+    const { engine, request } = makeEngine(() =>
+      accepted(server({ color: 'red' }), { appliedFields: ['color'] }),
+    );
+
+    await engine.flush();
+
+    expect(bodies(request)[0]).toEqual({
+      mutationId: stored!.mutation.id,
+      baseListRevision: 4,
+      changes: { color: 'red' },
+    });
+  });
+
+  it('retries the same mutation when a 2xx body cannot confirm the edit', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const results = [
+      undefined,
+      { mutationId: 'someone-else' },
+      accepted(server({ color: 'red' }), { appliedFields: ['color'] }),
+    ];
+    const { engine, request, onError, sleep } = makeEngine(() =>
+      results.shift(),
+    );
+
+    await engine.flush();
+
+    const sent = bodies(request);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(onError).not.toHaveBeenCalled();
+    expect(await db.lists.get('l1')).toMatchObject({ color: 'red' });
+  });
+
+  it('keeps an unconfirmed edit queued and shown while a bad 2xx is retried', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const { engine, sleep } = makeEngine(() => undefined);
+    sleep.mockImplementation(async () => engine.stop());
+
+    await engine.flush();
+
+    expect(await queued()).toMatchObject([
+      { mutation: { kind: 'updateList', changes: { color: 'red' } } },
+    ]);
+    expect(await db.listConflicts.count()).toBe(0);
+    expect(await db.lists.get('l1')).toMatchObject({
+      color: 'red',
+      listRevision: 4,
+    });
+  });
+
+  it('settles a replayed outcome although the list has moved on since', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const moved = server({ color: 'green', listRevision: 9, version: 50 });
+    const { engine } = makeEngine(() =>
+      accepted(moved, { appliedFields: ['color'], replayed: true }),
+    );
+
+    await engine.flush();
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.lists.get('l1')).toEqual(moved);
+    expect(await db.listConflicts.count()).toBe(0);
+  });
+
+  it('keeps the attempted value of a lost field for review, shows the server value, and does not retry', async () => {
+    await saveList('Offline name', 'l1');
+    const { engine, request } = makeEngine(() =>
+      accepted(server({ name: 'Online name' }), {
+        conflicts: [
+          {
+            field: 'name',
+            attemptedValue: 'Offline name',
+            serverValue: 'Online name',
+          },
+        ],
+      }),
+    );
+
+    await engine.flush();
+    await engine.flush();
+
+    expect(writes(request)).toHaveLength(1);
+    expect(await db.outbox.count()).toBe(0);
+    expect((await db.lists.get('l1'))?.name).toBe('Online name');
+    expect(await db.listConflicts.toArray()).toMatchObject([
+      {
+        key: 'l1:name',
+        kind: 'conflict',
+        attemptedValue: 'Offline name',
+        serverValue: 'Online name',
+      },
+    ]);
+  });
+
+  it.each(['BASE_VERSION_EXPIRED', 'BASE_VERSION_AHEAD', 'MUTATION_ID_REUSED'])(
+    'takes a list edit rejected with %s out of the queue into review and refreshes the list',
+    async (code) => {
+      await saveListFields('l1', { color: 'red' });
+      const { engine, request, onError } = makeEngine(() =>
+        rejected(code, server({ color: 'blue', listRevision: 9 })),
+      );
+
+      await engine.flush();
+      await engine.flush();
+
+      expect(writes(request)).toHaveLength(1);
+      expect(request).not.toHaveBeenCalledWith('/api/sync?since=0');
+      expect(onError).not.toHaveBeenCalled();
+      expect(await db.outbox.count()).toBe(0);
+      expect(await db.listConflicts.toArray()).toMatchObject([
+        {
+          key: 'l1:color',
+          kind: 'blocked',
+          attemptedValue: 'red',
+          reason: code,
+          status: 409,
+          serverListRevision: 9,
+        },
+      ]);
+      expect(await db.lists.get('l1')).toMatchObject({
+        color: 'blue',
+        listRevision: 9,
+      });
+    },
+  );
+
+  it('holds later edits of a rejected field but still sends another field of the same list', async () => {
+    await saveListFields('l1', { color: 'red' });
+    await saveListFields('l1', { color: 'blue' });
+    await saveListFields('l1', { favorite: true });
+    const { engine, request } = makeEngine((_path, init) =>
+      changedField(init)?.color !== undefined
+        ? rejected('BASE_VERSION_EXPIRED', server({ listRevision: 9 }))
+        : accepted(server({ favorite: true, listRevision: 10 }), {
+            appliedFields: ['favorite'],
+          }),
+    );
+
+    await engine.flush();
+
+    expect(bodies(request)).toMatchObject([
+      { changes: { color: 'red' } },
+      { changes: { favorite: true } },
+    ]);
+    expect(await queued()).toMatchObject([
+      { mutation: { changes: { color: 'blue' }, baseListRevision: 4 } },
+    ]);
+    expect(await db.lists.get('l1')).toMatchObject({
+      color: null,
+      favorite: true,
+      listRevision: 10,
+    });
+  });
+
+  it('keeps the validation details of a 400 with the review entry', async () => {
+    await saveList('Bulk', 'l1');
+    const details = [
+      { path: 'changes.name', message: 'Must be 1 to 100 characters.' },
+    ];
+    const { engine } = makeEngine((path) =>
+      path.startsWith('/api/sync')
+        ? snapshot({ lists: [server()] })
+        : new ApiError(400, {
+            error: { code: 'validation_failed', message: 'x', details },
+          }),
+    );
+
+    await engine.flush();
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.listConflicts.toArray()).toMatchObject([
+      {
+        key: 'l1:name',
+        kind: 'blocked',
+        attemptedValue: 'Bulk',
+        reason: 'rejected',
+        status: 400,
+        details,
+      },
+    ]);
+  });
+
+  it('refreshes everything with a full pull when the rejection carries no list', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const fresh = server({ color: 'blue', listRevision: 8 });
+    const { engine, request } = makeEngine((path) =>
+      path.startsWith('/api/sync')
+        ? snapshot({ lists: [fresh] })
+        : rejected('BASE_VERSION_AHEAD'),
+    );
+
+    await engine.flush();
+
+    expect(request).toHaveBeenCalledWith('/api/sync?since=0');
+    expect(await db.listConflicts.toArray()).toMatchObject([
+      { key: 'l1:color', reason: 'BASE_VERSION_AHEAD' },
+    ]);
+    expect((await db.listConflicts.toArray())[0]).not.toHaveProperty(
+      'serverListRevision',
+    );
+    expect(await db.lists.get('l1')).toEqual(fresh);
+  });
+
+  it('lets deletion win on 404: drops the edit without a review entry and pulls', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const { engine, request, onError } = makeEngine((path) =>
+      path.startsWith('/api/sync') ? snapshot() : new ApiError(404),
+    );
+
+    await engine.flush();
+
+    expect(request).toHaveBeenCalledWith('/api/sync?since=0');
+    expect(onError).not.toHaveBeenCalled();
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.listConflicts.count()).toBe(0);
+    expect(await db.lists.get('l1')).toBeUndefined();
+  });
+
+  it('pauses on 401 and keeps the edit queued without a review entry', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const { engine, onAuthRequired } = makeEngine(() => new ApiError(401));
+
+    await engine.flush();
+
+    expect(onAuthRequired).toHaveBeenCalledTimes(1);
+    expect(await db.outbox.count()).toBe(1);
+    expect(await db.listConflicts.count()).toBe(0);
+  });
+
+  it('sends favourite and colour set on a not-yet-synced list inside its create', async () => {
+    const id = await saveList('Fresh');
+    await saveListFields(id, { favorite: true, color: 'teal' });
+    const { engine, request } = makeEngine(() => undefined);
+
+    await engine.flush();
+
+    expect(writes(request).map(([path]) => path)).toEqual([
+      `/api/lists/${id}`,
+      `/api/lists/${id}`,
+    ]);
+    const [, upsert] = bodies(request) as Array<Record<string, unknown>>;
+    expect(upsert).toMatchObject({
+      name: 'Fresh',
+      favorite: true,
+      color: 'teal',
+    });
+    expect(upsert).not.toHaveProperty('changes');
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('keeps a field with a queued edit when a pull brings the server row', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const { engine } = makeEngine(() =>
+      snapshot({
+        lists: [
+          server({
+            name: 'Server',
+            color: 'blue',
+            favorite: true,
+            listRevision: 6,
+          }),
+        ],
+      }),
+    );
+
+    await engine.pull();
+
+    expect(await db.lists.get('l1')).toMatchObject({
+      name: 'Server',
+      color: 'red',
+      favorite: true,
+      listRevision: 6,
+    });
+  });
+
+  it('lets a pull refresh a field whose edit waits for review', async () => {
+    await saveListFields('l1', { color: 'red' });
+    const { engine } = makeEngine((path) =>
+      path.startsWith('/api/sync')
+        ? snapshot({ lists: [server({ color: 'green', listRevision: 12 })] })
+        : rejected('BASE_VERSION_EXPIRED', server({ listRevision: 9 })),
+    );
+
+    await engine.flush();
+    await engine.pull();
+
+    expect(await db.lists.get('l1')).toMatchObject({
+      color: 'green',
+      listRevision: 12,
+    });
+  });
+
+  it('stores a pulled row that lacks the new fields with the defaults', async () => {
+    const { engine } = makeEngine(() =>
+      snapshot({ lists: [list('old', 'Old', 3)] }),
+    );
+
+    await engine.pull();
+
+    expect(await db.lists.get('old')).toMatchObject({
+      favorite: false,
+      color: null,
+      listRevision: 1,
+    });
   });
 });

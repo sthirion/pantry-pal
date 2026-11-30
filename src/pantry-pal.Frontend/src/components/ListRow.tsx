@@ -20,7 +20,9 @@ export function ListRow({ list, remaining }: Props) {
             <span className="list-row__star" aria-hidden="true">
               ★
             </span>
-            <span className="visually-hidden">{t('lists.favorite.label')}</span>{' '}
+            <span className="visually-hidden">
+              {t('lists.favorite.label')}
+            </span>{' '}
           </>
         )}
         {remaining > 0 && (

@@ -342,8 +342,10 @@ export class SyncEngine {
         if (!entry) return;
         const householdId = this.sessionHouseholdId;
         const generation = this.sessionGeneration;
-        const { outcome, response, rejection, listRejection } =
-          await this.send(entry.mutation, generation);
+        const { outcome, response, rejection, listRejection } = await this.send(
+          entry.mutation,
+          generation,
+        );
         if (this.sessionGeneration !== generation || this.stopRequested) {
           return;
         }
@@ -741,7 +743,9 @@ export class SyncEngine {
         ]);
         if (replace) {
           await db.lists
-            .filter((list) => !pending.has(list.id) && !pendingFields.has(list.id))
+            .filter(
+              (list) => !pending.has(list.id) && !pendingFields.has(list.id),
+            )
             .delete();
           await db.items.filter((item) => !pending.has(item.id)).delete();
         }
@@ -750,7 +754,11 @@ export class SyncEngine {
           response.lists
             .filter((list) => !pending.has(list.id))
             .map((list) =>
-              mergePendingFields(list, local.get(list.id), pendingFields.get(list.id)),
+              mergePendingFields(
+                list,
+                local.get(list.id),
+                pendingFields.get(list.id),
+              ),
             ),
         );
         const gone = response.lists

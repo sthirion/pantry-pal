@@ -18,7 +18,9 @@ describe('list tints', () => {
   );
 
   it('fills a tinted row and the tinted title area, not only their text', () => {
-    expect(ruleFor('\\.list-row\\.tint')).toMatch(/background:\s*var\(--tint\)/);
+    expect(ruleFor('\\.list-row\\.tint')).toMatch(
+      /background:\s*var\(--tint\)/,
+    );
     expect(ruleFor('\\.items-title-bar\\.tint')).toMatch(
       /background:\s*var\(--tint\)/,
     );

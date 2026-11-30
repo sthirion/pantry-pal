@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { db } from '../services/db';
-import { compareLists, type ListSummary, withListDefaults } from '../services/listsView';
+import {
+  compareLists,
+  type ListSummary,
+  withListDefaults,
+} from '../services/listsView';
 
 export interface ListsState {
   /** False until the first read from the local store finishes. */

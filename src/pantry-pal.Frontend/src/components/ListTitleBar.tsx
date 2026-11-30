@@ -404,7 +404,11 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
                 onClick={() =>
                   void applyChoice(
                     () => actions.onSetFavorite(!favorite),
-                    t(favorite ? 'lists.favorite.removed' : 'lists.favorite.added'),
+                    t(
+                      favorite
+                        ? 'lists.favorite.removed'
+                        : 'lists.favorite.added',
+                    ),
                   )
                 }
               >
@@ -415,10 +419,7 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
                 aria-labelledby={colorLabelId}
                 className="items-title-bar__menu-group"
               >
-                <span
-                  id={colorLabelId}
-                  className="items-title-bar__menu-label"
-                >
+                <span id={colorLabelId} className="items-title-bar__menu-label">
                   {t('lists.color.group')}
                 </span>
                 {[...LIST_COLORS, null].map((color) => {

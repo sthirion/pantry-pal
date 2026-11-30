@@ -53,7 +53,9 @@ export const ListRecovery = memo(function ListRecovery({
       );
     }
     if (field === 'color') {
-      return isListColor(value) ? t(`lists.color.${value}`) : t('lists.color.none');
+      return isListColor(value)
+        ? t(`lists.color.${value}`)
+        : t('lists.color.none');
     }
     return String(value ?? '');
   };

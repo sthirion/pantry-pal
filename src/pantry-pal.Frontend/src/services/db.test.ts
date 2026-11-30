@@ -96,7 +96,12 @@ describe('PantryDb version 5', () => {
 
     expect(rows).toMatchObject([
       { id: 'l1', name: 'Market', version: 3, deletedAt: null },
-      { id: 'l2', name: 'Old', version: 3, deletedAt: '2026-01-02T00:00:00.000Z' },
+      {
+        id: 'l2',
+        name: 'Old',
+        version: 3,
+        deletedAt: '2026-01-02T00:00:00.000Z',
+      },
     ]);
   });
 
@@ -148,6 +153,10 @@ describe('PantryDb version 5', () => {
     const row = await db.lists.get('l1');
     db.close();
 
-    expect(row).toMatchObject({ favorite: true, color: 'teal', listRevision: 5 });
+    expect(row).toMatchObject({
+      favorite: true,
+      color: 'teal',
+      listRevision: 5,
+    });
   });
 });

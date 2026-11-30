@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ListItem } from '@pantry-pal/shared';
+import type { ListItem, ShoppingList } from '@pantry-pal/shared';
 import { clearAllStores, db, PantryDb, setMeta } from './db';
 import {
   clearCrossedOff,
@@ -8,6 +8,7 @@ import {
   removeList,
   saveItem,
   saveList,
+  saveListFields,
 } from './mutations';
 
 beforeEach(clearAllStores);
@@ -270,5 +271,244 @@ describe('item edits of a server-known item', () => {
   it('gives a new item the first revision', async () => {
     const id = await saveItem('l', { name: 'milk', crossedOff: false });
     expect((await db.items.get(id))?.itemRevision).toBe(1);
+  });
+});
+
+describe('list edits of a server-known list', () => {
+  const known = (over: Partial<ShoppingList> = {}): ShoppingList => ({
+    id: 'l1',
+    name: 'Market',
+    favorite: false,
+    color: null,
+    version: 7,
+    listRevision: 4,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    deletedAt: null,
+    ...over,
+  });
+
+  it('shows a favourite at once, keeping the server revisions, and queues only that field', async () => {
+    await db.lists.put(known());
+
+    await saveListFields('l1', { favorite: true });
+
+    expect(await db.lists.get('l1')).toEqual(known({ favorite: true }));
+    expect(await queue()).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        kind: 'updateList',
+        listId: 'l1',
+        baseListRevision: 4,
+        changes: { favorite: true },
+      },
+    ]);
+  });
+
+  it('shows a colour at once and queues a cleared colour as null', async () => {
+    await db.lists.put(known({ color: 'red' }));
+
+    await saveListFields('l1', { color: null });
+
+    expect((await db.lists.get('l1'))?.color).toBeNull();
+    expect(await queue()).toMatchObject([
+      { kind: 'updateList', changes: { color: null } },
+    ]);
+  });
+
+  it('queues each changed field as its own mutation on the same base revision', async () => {
+    await db.lists.put(known());
+
+    await saveListFields('l1', { favorite: true, color: 'teal' });
+
+    const [first, second] = await queue();
+    expect(first!.id).not.toBe(second!.id);
+    expect([first, second]).toMatchObject([
+      { baseListRevision: 4, changes: { favorite: true } },
+      { baseListRevision: 4, changes: { color: 'teal' } },
+    ]);
+    expect(await db.lists.get('l1')).toMatchObject({
+      favorite: true,
+      color: 'teal',
+      listRevision: 4,
+    });
+  });
+
+  it('queues only the field that differs from the stored value', async () => {
+    await db.lists.put(known({ favorite: true }));
+
+    await saveListFields('l1', { favorite: true, color: 'blue' });
+
+    expect(await queue()).toMatchObject([{ changes: { color: 'blue' } }]);
+  });
+
+  it.each([
+    ['an empty patch', {}],
+    ['values the list already holds', { favorite: false, color: null }],
+  ])('queues nothing for %s', async (_name, fields) => {
+    await db.lists.put(known());
+
+    await saveListFields('l1', fields);
+
+    expect(await queue()).toEqual([]);
+    expect(await db.lists.get('l1')).toEqual(known());
+  });
+
+  it('does not touch the name or its change time when only favourite or colour changes', async () => {
+    await db.lists.put(known());
+
+    await saveListFields('l1', { favorite: true, color: 'red' });
+
+    expect(await db.lists.get('l1')).toMatchObject({
+      name: 'Market',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+  });
+
+  it('reads a stored row that lacks the new fields with the defaults', async () => {
+    const old: Partial<ShoppingList> = known();
+    delete old.favorite;
+    delete old.color;
+    delete old.listRevision;
+    await db.lists.put(old as ShoppingList);
+
+    await saveListFields('l1', { favorite: true });
+
+    expect(await queue()).toMatchObject([
+      { baseListRevision: 1, changes: { favorite: true } },
+    ]);
+  });
+
+  it('folds the fields into a full upsert while the list itself is still queued as new', async () => {
+    const id = await saveList('Fresh');
+
+    await saveListFields(id, { favorite: true, color: 'teal' });
+
+    const mutations = await queue();
+    expect(mutations.map((m) => m.kind)).toEqual(['putList', 'putList']);
+    expect(mutations[1]).toMatchObject({
+      listId: id,
+      body: { name: 'Fresh', favorite: true, color: 'teal' },
+    });
+    expect(await db.lists.get(id)).toMatchObject({
+      favorite: true,
+      color: 'teal',
+      version: 0,
+    });
+  });
+
+  it('folds only the changed field into the queued create', async () => {
+    const id = await saveList('Fresh');
+    await saveListFields(id, { favorite: true });
+
+    await saveListFields(id, { favorite: true, color: 'blue' });
+
+    const { body } = (await queue())[2] as { body: Record<string, unknown> };
+    expect(body).toMatchObject({ name: 'Fresh', color: 'blue' });
+    expect(body).not.toHaveProperty('favorite');
+  });
+
+  it.each([
+    ['is not stored', undefined],
+    ['was deleted', known({ deletedAt: '2026-01-02T00:00:00.000Z' })],
+  ])(
+    'rejects the edit and queues nothing when the list %s',
+    async (_n, row) => {
+      if (row) await db.lists.put(row);
+
+      await expect(saveListFields('l1', { favorite: true })).rejects.toThrow(
+        'no longer available',
+      );
+
+      expect(await queue()).toEqual([]);
+      expect(await db.lists.get('l1')).toEqual(row);
+    },
+  );
+
+  it('writes nothing to the store when the outbox write fails', async () => {
+    await db.lists.put(known());
+    const spy = vi
+      .spyOn(db.outbox, 'add')
+      .mockRejectedValueOnce(new Error('boom'));
+
+    await expect(saveListFields('l1', { favorite: true })).rejects.toThrow(
+      'boom',
+    );
+    spy.mockRestore();
+
+    expect(await db.lists.get('l1')).toEqual(known());
+    expect(await queue()).toEqual([]);
+  });
+
+  it('renames a known list with a name-only mutation based on its revision', async () => {
+    await db.lists.put(known({ favorite: true, color: 'red' }));
+
+    await saveList('Bulk buy', 'l1');
+
+    expect(await queue()).toMatchObject([
+      {
+        kind: 'updateList',
+        listId: 'l1',
+        baseListRevision: 4,
+        changes: { name: 'Bulk buy' },
+      },
+    ]);
+    expect(await db.lists.get('l1')).toMatchObject({
+      name: 'Bulk buy',
+      favorite: true,
+      color: 'red',
+      version: 7,
+      listRevision: 4,
+    });
+  });
+
+  it('queues nothing when a known list is saved under its own name', async () => {
+    await db.lists.put(known());
+
+    await saveList('Market', 'l1');
+
+    expect(await queue()).toEqual([]);
+  });
+
+  it('keeps a rename and a later favourite independent on the same base revision', async () => {
+    await db.lists.put(known());
+
+    await saveList('Bulk buy', 'l1');
+    await saveListFields('l1', { favorite: true });
+
+    expect(await queue()).toMatchObject([
+      { baseListRevision: 4, changes: { name: 'Bulk buy' } },
+      { baseListRevision: 4, changes: { favorite: true } },
+    ]);
+  });
+
+  it('restores a deleted list with a full upsert that keeps its favourite and colour', async () => {
+    await db.lists.put(
+      known({
+        favorite: true,
+        color: 'red',
+        deletedAt: '2026-01-02T00:00:00.000Z',
+      }),
+    );
+
+    await saveList('Market', 'l1');
+
+    expect(await queue()).toMatchObject([{ kind: 'putList', listId: 'l1' }]);
+    expect(await db.lists.get('l1')).toMatchObject({
+      deletedAt: null,
+      favorite: true,
+      color: 'red',
+      listRevision: 4,
+    });
+  });
+
+  it('gives a new list no favourite, no colour, and the first revision', async () => {
+    const id = await saveList('Fresh');
+
+    expect(await db.lists.get(id)).toMatchObject({
+      favorite: false,
+      color: null,
+      version: 0,
+      listRevision: 1,
+    });
   });
 });
