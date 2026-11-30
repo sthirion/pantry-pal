@@ -252,7 +252,11 @@ describe('PantryDb version 4', () => {
     const item = await upgraded.items.get('milk');
     upgraded.close();
 
-    expect(list).toMatchObject({ favorite: false, color: null, listRevision: 1 });
+    expect(list).toMatchObject({
+      favorite: false,
+      color: null,
+      listRevision: 1,
+    });
     expect(item?.favorite).toBe(false);
   });
 
