@@ -108,7 +108,7 @@ const listLink = (name: string) =>
   within(listsPane()).findByRole('link', { name: new RegExp(`^${name}`) });
 const backLink = () => screen.queryByRole('link', { name: 'Back to lists' });
 const announcer = () =>
-  document.querySelector<HTMLElement>('[role="status"][aria-live="polite"]');
+  document.querySelector<HTMLElement>('.list-selection-announcer');
 
 const expectStablePanes = () => {
   expect(screen.getAllByRole('main')).toHaveLength(1);

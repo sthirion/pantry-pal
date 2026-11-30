@@ -86,8 +86,8 @@ function SplitLists({ shell }: { readonly shell: ShellContext | null }) {
       <div
         role="status"
         aria-live="polite"
+        className="visually-hidden list-selection-announcer"
         aria-atomic="true"
-        className="visually-hidden"
       >
         {announcement}
       </div>
