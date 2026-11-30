@@ -36,6 +36,28 @@ const EXPECTED_COLUMNS: Record<string, Col[]> = {
     ['created_at', 'INTEGER', 1, 0],
     ['updated_at', 'INTEGER', 1, 0],
     ['deleted_at', 'INTEGER', 0, 0],
+    ['favorite', 'INTEGER', 1, 0],
+    ['color', 'TEXT', 0, 0],
+    ['list_revision', 'INTEGER', 1, 0],
+    ['pruned_through_list_revision', 'INTEGER', 1, 0],
+  ],
+  list_change: [
+    ['list_id', 'TEXT', 1, 1],
+    ['household_id', 'TEXT', 1, 0],
+    ['list_revision', 'INTEGER', 1, 2],
+    ['mutation_id', 'TEXT', 1, 0],
+    ['fields', 'TEXT', 1, 0],
+    ['created_at', 'INTEGER', 1, 0],
+  ],
+  list_mutation_receipt: [
+    ['household_id', 'TEXT', 1, 1],
+    ['mutation_id', 'TEXT', 1, 2],
+    ['list_id', 'TEXT', 1, 0],
+    ['base_list_revision', 'INTEGER', 1, 0],
+    ['changes', 'TEXT', 1, 0],
+    ['applied_fields', 'TEXT', 1, 0],
+    ['conflicts', 'TEXT', 1, 0],
+    ['created_at', 'INTEGER', 1, 0],
   ],
   list_item: [
     ['id', 'TEXT', 1, 1],
@@ -174,6 +196,20 @@ const EXPECTED_INDEXES: Record<string, Record<string, IndexShape>> = {
       columns: ['household_id', 'version'],
     },
   },
+  list_change: {
+    list_change_created_at_idx: {
+      unique: false,
+      partial: false,
+      columns: ['created_at'],
+    },
+  },
+  list_mutation_receipt: {
+    list_mutation_receipt_list_id_idx: {
+      unique: false,
+      partial: false,
+      columns: ['list_id'],
+    },
+  },
   list_item: {
     list_item_list_name_key_live_unique: {
       unique: true,
@@ -262,7 +298,7 @@ describe('AC-1 fresh database boot and health', () => {
     const tables = appTables(db);
     db.close();
 
-    // Then exactly the 14 application tables exist
+    // Then exactly the 16 application tables exist
     expect(tables).toEqual(Object.keys(EXPECTED_COLUMNS).sort());
   });
 
@@ -325,7 +361,9 @@ describe('AC-1 fresh database boot and health', () => {
       'household_member.user_id->user.id',
       'item_change.item_id->list_item.id',
       'item_mutation_receipt.item_id->list_item.id',
+      'list_change.list_id->shopping_list.id',
       'list_item.list_id->shopping_list.id',
+      'list_mutation_receipt.list_id->shopping_list.id',
       'session.user_id->user.id',
     ]);
   });
@@ -408,7 +446,7 @@ describe('AC-1 fresh database boot and health', () => {
     // Then change_counter has exactly {1, 0} and every other table is empty
     expect(counter).toEqual([{ id: 1, value: 0 }]);
     expect(counts.every(([, n]) => n === 0)).toBe(true);
-    expect(counts).toHaveLength(13);
+    expect(counts).toHaveLength(15);
   });
 
   it('GetHealth_WithoutAuthentication_Returns200Ok', async () => {

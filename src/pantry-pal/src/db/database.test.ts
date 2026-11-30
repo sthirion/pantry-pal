@@ -51,6 +51,8 @@ describe('database', () => {
         'change_counter',
         'item_change',
         'item_mutation_receipt',
+        'list_change',
+        'list_mutation_receipt',
       ]),
     );
     expect(
@@ -82,7 +84,7 @@ describe('database', () => {
     ).toThrow(/FOREIGN KEY/);
 
     const insertList = sqlite.prepare(
-      "INSERT INTO shopping_list VALUES (?, 'h', 'A', 'a', 1, 1, 1, ?)",
+      "INSERT INTO shopping_list (id, household_id, name, name_key, version, created_at, updated_at, deleted_at) VALUES (?, 'h', 'A', 'a', 1, 1, 1, ?)",
     );
     insertList.run('l1', null);
     expect(() => insertList.run('l2', null)).toThrow(/UNIQUE/);

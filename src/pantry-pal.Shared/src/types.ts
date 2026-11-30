@@ -4,12 +4,19 @@ import type {
   deleteItemsBodySchema,
   itemChangesSchema,
   itemMutationBodySchema,
+  listChangesSchema,
+  listColorSchema,
+  listMutationBodySchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
 } from './schemas.js';
 
+export type ListColor = z.infer<typeof listColorSchema>;
 export type PutListBody = z.infer<typeof putListBodySchema>;
+export type ListChanges = z.infer<typeof listChangesSchema>;
+export type ListMutationBody = z.infer<typeof listMutationBodySchema>;
+export type ListField = keyof ListChanges;
 export type PutItemBody = z.infer<typeof putItemBodySchema>;
 export type DeleteItemsBody = z.infer<typeof deleteItemsBodySchema>;
 export type ItemChanges = z.infer<typeof itemChangesSchema>;
@@ -31,7 +38,12 @@ export interface MeResponse {
 export interface ShoppingList {
   id: string;
   name: string;
+  favorite: boolean;
+  color: ListColor | null;
+  /** Household-wide sync cursor value of this list's last change; the `since` cursor domain. */
   version: number;
+  /** Per-list merge revision; the base of a list mutation, never a `since` cursor. */
+  listRevision: number;
   updatedAt: string;
   deletedAt: string | null;
 }
@@ -62,6 +74,33 @@ export interface ItemMutationResponse {
   appliedFields: ItemField[];
   conflicts: ItemMutationConflict[];
   replayed: boolean;
+}
+
+export type ListMutationConflict =
+  | { field: 'name'; attemptedValue: string; serverValue: string }
+  | { field: 'favorite'; attemptedValue: boolean; serverValue: boolean }
+  | {
+      field: 'color';
+      attemptedValue: ListColor | null;
+      serverValue: ListColor | null;
+    };
+
+/** `200` body of an accepted list mutation; `version` is the household sync cursor. */
+export interface ListMutationResponse {
+  mutationId: string;
+  list: ShoppingList;
+  listRevision: number;
+  version: number;
+  appliedFields: ListField[];
+  conflicts: ListMutationConflict[];
+  replayed: boolean;
+}
+
+/** `409` body of a rejected list mutation. */
+export interface ListMutationRejection extends ApiError {
+  list: ShoppingList;
+  listRevision: number;
+  version: number;
 }
 
 /** `409` body of a rejected item mutation. */

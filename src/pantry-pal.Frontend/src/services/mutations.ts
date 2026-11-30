@@ -25,7 +25,10 @@ export async function saveList(
     const row: ShoppingList = {
       id,
       name,
+      favorite: existing?.favorite ?? false,
+      color: existing?.color ?? null,
       version: existing?.version ?? 0,
+      listRevision: existing?.listRevision ?? 1,
       updatedAt: changedAt,
       deletedAt: null,
     };

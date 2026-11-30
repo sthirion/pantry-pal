@@ -16,9 +16,45 @@ const boundedName = (max: number) =>
         .max(max, `Must be 1 to ${max} characters.`),
     );
 
+/** The fixed list colour palette; the wire value is the lower-case key. */
+export const LIST_COLORS = [
+  'red',
+  'orange',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+] as const;
+
+export const listColorSchema = z.enum(LIST_COLORS, {
+  error: 'Must be a lower-case palette colour key.',
+});
+
+const favoriteSchema = z.boolean({ error: 'Must be a boolean.' });
+
+/** Legacy upsert body; `favorite` and `color` are optional and omitted means unchanged. */
 export const putListBodySchema = z.object({
   name: boundedName(100),
   changedAt: changedAtSchema,
+  favorite: favoriteSchema.optional(),
+  color: listColorSchema.nullable().optional(),
+});
+
+/** Changed-field patch of a list mutation: only allowlisted fields, at least one. */
+export const listChangesSchema = z
+  .strictObject({
+    name: boundedName(100).optional(),
+    favorite: favoriteSchema.optional(),
+    color: listColorSchema.nullable().optional(),
+  })
+  .refine((changes) => Object.keys(changes).length > 0, {
+    message: 'Must change at least one field.',
+  });
+
+export const listMutationBodySchema = z.strictObject({
+  mutationId: uuidSchema,
+  baseListRevision: z.int().positive(),
+  changes: listChangesSchema,
 });
 
 export const putItemBodySchema = z.object({

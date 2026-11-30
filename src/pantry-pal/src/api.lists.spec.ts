@@ -60,8 +60,18 @@ function shoppingListJson(
   version: number,
   updatedAt: string,
   deletedAt: string | null = null,
+  listRevision = 1,
 ) {
-  return { id, name, version, updatedAt, deletedAt };
+  return {
+    id,
+    name,
+    favorite: false,
+    color: null,
+    version,
+    listRevision,
+    updatedAt,
+    deletedAt,
+  };
 }
 
 function validation(...details: Array<{ path: string; message?: string }>) {
@@ -565,7 +575,7 @@ describe('Lists API', () => {
       // Then the rename is applied with the next shared version
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Renamed', 2, NEWER),
+        list: shoppingListJson(LIST_ID, 'Renamed', 2, NEWER, null, 2),
         applied: true,
       });
       expect(counter()).toBe(2);
@@ -586,7 +596,7 @@ describe('Lists API', () => {
       // Then equality is applied
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Renamed', 2, iso(STORED)),
+        list: shoppingListJson(LIST_ID, 'Renamed', 2, iso(STORED), null, 2),
         applied: true,
       });
       expect(events).toEqual([2]);
