@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { db } from '../services/db';
-import { compareListNames, type ListSummary } from '../services/listsView';
+import {
+  compareLists,
+  type ListSummary,
+  withListDefaults,
+} from '../services/listsView';
 
 export interface ListsState {
   /** False until the first read from the local store finishes. */
@@ -23,8 +27,9 @@ async function readSummaries(): Promise<ListSummary[]> {
   }
   return lists
     .filter((list) => list.deletedAt === null)
+    .map((list) => withListDefaults(list))
     .map((list) => ({ list, remaining: remaining.get(list.id) ?? 0 }))
-    .sort((a, b) => compareListNames(a.list.name, b.list.name));
+    .sort((a, b) => compareLists(a.list, b.list));
 }
 
 /** The household's lists from the local store, sorted, with their remaining-item counts; updates live. */

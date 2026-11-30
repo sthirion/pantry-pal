@@ -413,8 +413,50 @@ body::before {
   right: 0;
   display: flex;
   min-width: 10rem;
+  max-width: calc(100vw - 46px);
+  max-height: calc(100dvh - 8rem);
   flex-direction: column;
   gap: 0.5rem;
+  overflow-y: auto;
+}
+
+.items-title-bar__menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.items-title-bar__menu-label {
+  font-weight: 600;
+}
+
+.menu-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.menu-option__swatch {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid var(--color-border);
+  border-radius: 0.25rem;
+  background: var(--tint, transparent);
+}
+
+.menu-option__check {
+  flex: none;
+  width: 1.25rem;
+  text-align: center;
+}
+
+.items-title-bar__star,
+.list-row__star {
+  flex: none;
+  color: var(--color-text);
 }
 
 .items-title-bar__back {
@@ -660,4 +702,75 @@ body::before {
 
 .item-row--highlight {
   outline: 3px solid var(--color-border);
+}
+
+.tint--red {
+  --tint: var(--tint-red);
+}
+
+.tint--orange {
+  --tint: var(--tint-orange);
+}
+
+.tint--green {
+  --tint: var(--tint-green);
+}
+
+.tint--teal {
+  --tint: var(--tint-teal);
+}
+
+.tint--blue {
+  --tint: var(--tint-blue);
+}
+
+.tint--purple {
+  --tint: var(--tint-purple);
+}
+
+.list-row.tint {
+  background: var(--tint);
+}
+
+/* Extends the tint to the scroll area's edges without moving the controls. */
+.items-title-bar.tint {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 0.75rem;
+  background: var(--tint);
+}
+
+/* Tint fills give way to system colours; a border keeps rows and the title area distinguishable. */
+@media (forced-colors: active) {
+  /* Doubled classes outrank the tint rules, so engines that keep author fills (WebKit) still drop them. */
+  .list-row.list-row,
+  .list-row.list-row.tint,
+  .items-title-bar.items-title-bar.tint {
+    --tint: Canvas;
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .menu-option__swatch.menu-option__swatch {
+    --tint: Canvas;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .count-pill {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .items-title-bar__star,
+  .list-row__star,
+  .menu-option__check {
+    color: CanvasText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
 }

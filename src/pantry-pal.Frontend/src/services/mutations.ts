@@ -1,7 +1,14 @@
 import { v7 as uuidv7 } from 'uuid';
-import type { ItemChanges, ListItem, ShoppingList } from '@pantry-pal/shared';
+import type {
+  ItemChanges,
+  ListChanges,
+  ListColor,
+  ListItem,
+  ShoppingList,
+} from '@pantry-pal/shared';
 import { db } from './db';
-import { enqueue, hasQueuedCreate } from './outbox';
+import { withListDefaults } from './listsView';
+import { enqueue, hasQueuedCreate, hasQueuedListCreate } from './outbox';
 
 /**
  * Local-first writes: each function updates the local store and appends to the
@@ -14,18 +21,68 @@ const writeTables = () => [db.lists, db.items, db.outbox];
 
 const now = () => new Date().toISOString();
 
-/** Creates (no `id`) or renames a list; returns its id. */
+/**
+ * Applies changed fields to a server-known list locally and queues one mutation per field, each based on the
+ * row's `listRevision`, so a rejected field never holds back another. Call inside a transaction on lists and outbox.
+ */
+export async function queueListUpdate(
+  existing: ShoppingList,
+  changes: ListChanges,
+): Promise<void> {
+  const changedAt = now();
+  const mutations: ListChanges[] = [
+    ...(changes.name !== undefined ? [{ name: changes.name }] : []),
+    ...(changes.favorite !== undefined ? [{ favorite: changes.favorite }] : []),
+    ...(changes.color !== undefined ? [{ color: changes.color }] : []),
+  ];
+  if (mutations.length === 0) return;
+  await db.lists.put({
+    ...existing,
+    ...(changes.name !== undefined && {
+      name: changes.name,
+      updatedAt: changedAt,
+    }),
+    ...(changes.favorite !== undefined && { favorite: changes.favorite }),
+    ...(changes.color !== undefined && { color: changes.color }),
+  });
+  for (const single of mutations) {
+    await enqueue({
+      id: uuidv7(),
+      kind: 'updateList',
+      listId: existing.id,
+      baseListRevision: existing.listRevision,
+      changes: single,
+    });
+  }
+}
+
+/**
+ * Creates (no `id`) or renames a list; returns its id. A list the server already knows is renamed with a
+ * changed-field mutation; a new one, or a deleted one, with the full upsert.
+ */
 export async function saveList(
   name: string,
   id: string = uuidv7(),
 ): Promise<string> {
   const changedAt = now();
   await db.transaction('rw', writeTables(), async () => {
-    const existing = await db.lists.get(id);
+    const stored = await db.lists.get(id);
+    const existing = stored && withListDefaults(stored);
+    if (
+      existing &&
+      existing.deletedAt === null &&
+      !(await hasQueuedListCreate(id))
+    ) {
+      if (name !== existing.name) await queueListUpdate(existing, { name });
+      return;
+    }
     const row: ShoppingList = {
       id,
       name,
+      favorite: existing?.favorite ?? false,
+      color: existing?.color ?? null,
       version: existing?.version ?? 0,
+      listRevision: existing?.listRevision ?? 1,
       updatedAt: changedAt,
       deletedAt: null,
     };
@@ -40,12 +97,48 @@ export async function saveList(
   return id;
 }
 
+/**
+ * Sets the favourite flag and/or colour of a live list. A list the server does not know yet folds them into
+ * a queued create; otherwise each changed field is queued on its own. Values already held queue nothing.
+ */
+export async function saveListFields(
+  listId: string,
+  fields: { favorite?: boolean; color?: ListColor | null },
+): Promise<void> {
+  const changedAt = now();
+  await db.transaction('rw', writeTables(), async () => {
+    const stored = await db.lists.get(listId);
+    const existing = stored && withListDefaults(stored);
+    if (!existing || existing.deletedAt !== null) {
+      throw new Error('The list is no longer available.');
+    }
+    const changes: ListChanges = {
+      ...(fields.favorite !== undefined &&
+        fields.favorite !== existing.favorite && { favorite: fields.favorite }),
+      ...(fields.color !== undefined &&
+        fields.color !== existing.color && { color: fields.color }),
+    };
+    if (Object.keys(changes).length === 0) return;
+    if (await hasQueuedListCreate(listId)) {
+      await db.lists.put({ ...existing, ...changes });
+      await enqueue({
+        id: uuidv7(),
+        kind: 'putList',
+        listId,
+        body: { name: existing.name, changedAt, ...changes },
+      });
+      return;
+    }
+    await queueListUpdate(existing, changes);
+  });
+}
+
 /** Captures live item names and soft-deletes the list in the same transaction. */
 export async function removeList(listId: string): Promise<void> {
   const changedAt = now();
   await db.transaction(
     'rw',
-    [...writeTables(), db.meta, db.preservedNames],
+    [...writeTables(), db.meta, db.preservedNames, db.listConflicts],
     async () => {
       const list = await db.lists.get(listId);
       if (!list || list.deletedAt !== null) {
@@ -74,6 +167,7 @@ export async function removeList(listId: string): Promise<void> {
         deletedAt: changedAt,
         updatedAt: changedAt,
       });
+      await db.listConflicts.where('listId').equals(listId).delete();
       await db.items
         .where('listId')
         .equals(listId)

@@ -7,14 +7,23 @@ import {
   classifyStatus,
   enqueue,
   hasQueuedCreate,
+  hasQueuedListCreate,
+  listFieldsOf,
   nextSendable,
   pendingCount,
+  pendingListFields,
   pendingTargets,
   peekOldest,
   rebaseNextUnsentEdit,
+  rebaseNextUnsentListEdit,
   remapPendingIds,
 } from './outbox';
-import type { UpdateItemMutation } from './outbox.types';
+import {
+  listFieldKey,
+  type ListReviewRecord,
+  type UpdateItemMutation,
+  type UpdateListMutation,
+} from './outbox.types';
 
 beforeEach(clearAllStores);
 
@@ -239,6 +248,202 @@ describe('hasQueuedCreate', () => {
 
     expect(await hasQueuedCreate('a')).toBe(true);
     expect(await hasQueuedCreate('b')).toBe(false);
+  });
+});
+
+const listEdit = (
+  id: string,
+  listId: string,
+  changes: UpdateListMutation['changes'],
+  baseListRevision = 3,
+): UpdateListMutation => ({
+  id,
+  kind: 'updateList',
+  listId,
+  baseListRevision,
+  changes,
+});
+const review = (
+  listId: string,
+  field: ListReviewRecord['field'],
+  kind: ListReviewRecord['kind'] = 'blocked',
+) =>
+  db.listConflicts.put({
+    key: listFieldKey(listId, field),
+    listId,
+    field,
+    kind,
+    attemptedValue: 'x',
+    recordedAt: '2026-01-01T00:00:00.000Z',
+  });
+const baseOf = async () =>
+  (await db.outbox.toArray()).map(
+    ({ mutation }) => (mutation as UpdateListMutation).baseListRevision,
+  );
+
+describe('listFieldsOf', () => {
+  it('lists the fields a list edit changes', () => {
+    expect(listFieldsOf(listEdit('1', 'l', { color: null }))).toEqual([
+      'color',
+    ]);
+    expect(
+      listFieldsOf(listEdit('1', 'l', { color: 'red', name: 'x' })),
+    ).toEqual(['name', 'color']);
+  });
+
+  it('has no fields for any other kind of change', () => {
+    expect(listFieldsOf(edit('1', 'a', { name: 'x' }))).toEqual([]);
+  });
+});
+
+describe('blocked list fields', () => {
+  it('skips edits of a blocked field but still offers another field of the same list', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await enqueue(listEdit('2', 'l', { color: 'blue' }));
+    await enqueue(listEdit('3', 'l', { favorite: true }));
+    await review('l', 'color');
+
+    expect((await nextSendable())?.mutation.id).toBe('3');
+  });
+
+  it('does not let a blocked field of one list stop another list', async () => {
+    await enqueue(listEdit('1', 'l', { name: 'x' }));
+    await enqueue(listEdit('2', 'm', { name: 'y' }));
+    await review('l', 'name');
+
+    expect((await nextSendable())?.mutation.id).toBe('2');
+  });
+
+  it('does not let a blocked list field stop an item edit', async () => {
+    await enqueue(listEdit('1', 'l', { name: 'x' }));
+    await enqueue(edit('2', 'a', { name: 'z' }));
+    await review('l', 'name');
+
+    expect((await nextSendable())?.mutation.id).toBe('2');
+  });
+
+  it('keeps sending a field whose review entry is only a conflict', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await review('l', 'color', 'conflict');
+
+    expect((await nextSendable())?.mutation.id).toBe('1');
+    expect(await pendingCount()).toBe(1);
+  });
+
+  it('offers the edit again once the review entry is gone', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await review('l', 'color');
+    expect(await nextSendable()).toBeUndefined();
+
+    await db.listConflicts.clear();
+
+    expect((await nextSendable())?.mutation.id).toBe('1');
+  });
+
+  it('does not count stopped list edits as waiting', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await enqueue(listEdit('2', 'l', { favorite: true }));
+    await review('l', 'color');
+
+    expect(await pendingCount()).toBe(1);
+  });
+});
+
+describe('pendingListFields', () => {
+  it('groups the fields of sendable list edits per list', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await enqueue(listEdit('2', 'l', { name: 'x' }));
+    await enqueue(listEdit('3', 'm', { favorite: true }));
+    await enqueue(edit('4', 'a', { name: 'y' }));
+
+    expect(await pendingListFields()).toEqual(
+      new Map([
+        ['l', new Set(['color', 'name'])],
+        ['m', new Set(['favorite'])],
+      ]),
+    );
+  });
+
+  it('leaves out a field that waits for review but keeps the other fields', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await enqueue(listEdit('2', 'l', { favorite: true }));
+    await review('l', 'color');
+
+    expect(await pendingListFields()).toEqual(
+      new Map([['l', new Set(['favorite'])]]),
+    );
+  });
+
+  it('does not list an update as a pending target of the whole list', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }));
+    await enqueue({
+      id: '2',
+      kind: 'putList',
+      listId: 'm',
+      body: { name: 'x', changedAt: 't' },
+    });
+
+    expect(await pendingTargets()).toEqual(new Set(['m']));
+  });
+});
+
+describe('rebaseNextUnsentListEdit', () => {
+  it('sets the base of only the next edit of that list field', async () => {
+    await enqueue(listEdit('1', 'l', { color: 'red' }, 3));
+    await enqueue(listEdit('2', 'l', { name: 'x' }, 3));
+    await enqueue(listEdit('3', 'm', { color: 'red' }, 3));
+    await enqueue(listEdit('4', 'l', { color: 'blue' }, 3));
+    await enqueue(listEdit('5', 'l', { color: 'green' }, 3));
+    await db.outbox.delete((await peekOldest())!.seq);
+
+    await rebaseNextUnsentListEdit('l', 'color', 8);
+
+    expect(await baseOf()).toEqual([3, 3, 8, 3]);
+  });
+
+  it('never changes the mutation id or patch', async () => {
+    await enqueue(listEdit('1', 'l', { name: 'x' }, 3));
+
+    await rebaseNextUnsentListEdit('l', 'name', 8);
+
+    expect((await peekOldest())?.mutation).toEqual(
+      listEdit('1', 'l', { name: 'x' }, 8),
+    );
+  });
+
+  it('does nothing when no edit of the field is queued', async () => {
+    await enqueue(listEdit('1', 'l', { name: 'x' }, 3));
+
+    await rebaseNextUnsentListEdit('l', 'favorite', 8);
+
+    expect(await baseOf()).toEqual([3]);
+  });
+});
+
+describe('hasQueuedListCreate', () => {
+  it('is true only while a create of that list is queued', async () => {
+    await enqueue({
+      id: '1',
+      kind: 'putList',
+      listId: 'a',
+      body: { name: 'x', changedAt: 't' },
+    });
+    await enqueue(listEdit('2', 'b', { name: 'y' }));
+
+    expect(await hasQueuedListCreate('a')).toBe(true);
+    expect(await hasQueuedListCreate('b')).toBe(false);
+  });
+});
+
+describe('remapPendingIds for list edits', () => {
+  it('replaces a merged list id in a queued list edit and keeps its base and patch', async () => {
+    await enqueue(listEdit('1', 'old', { color: 'red' }, 5));
+
+    await remapPendingIds('old', 'new');
+
+    expect((await peekOldest())?.mutation).toEqual(
+      listEdit('1', 'new', { color: 'red' }, 5),
+    );
   });
 });
 

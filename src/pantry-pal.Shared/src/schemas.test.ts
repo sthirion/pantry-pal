@@ -4,6 +4,10 @@ import {
   deleteItemsBodySchema,
   itemChangesSchema,
   itemMutationBodySchema,
+  LIST_COLORS,
+  listChangesSchema,
+  listColorSchema,
+  listMutationBodySchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
@@ -112,6 +116,260 @@ describe('putListBodySchema', () => {
   it('strips unknown properties', () => {
     const parsed = putListBodySchema.parse({ name: 'x', changedAt, extra: 1 });
     expect(parsed).toEqual({ name: 'x', changedAt });
+  });
+
+  it('keeps favorite and color optional and omitted means unchanged', () => {
+    const parsed = putListBodySchema.parse({ name: 'x', changedAt });
+    expect(parsed).not.toHaveProperty('favorite');
+    expect(parsed).not.toHaveProperty('color');
+  });
+
+  it('accepts a boolean favorite and a palette or null color', () => {
+    expect(
+      putListBodySchema.parse({
+        name: 'x',
+        changedAt,
+        favorite: false,
+        color: null,
+      }),
+    ).toEqual({ name: 'x', changedAt, favorite: false, color: null });
+    expect(
+      putListBodySchema.parse({ name: 'x', changedAt, color: 'purple' }).color,
+    ).toBe('purple');
+  });
+
+  it.each(['pink', 'Red', '', 5, true])(
+    'rejects color %j at color',
+    (color) => {
+      const result = putListBodySchema.safeParse({
+        name: 'x',
+        changedAt,
+        color,
+      });
+      expect(failingPath(result)).toEqual(['color']);
+    },
+  );
+
+  it.each(['true', 1, null])('rejects favorite %j at favorite', (favorite) => {
+    const result = putListBodySchema.safeParse({
+      name: 'x',
+      changedAt,
+      favorite,
+    });
+    expect(failingPath(result)).toEqual(['favorite']);
+  });
+});
+
+describe('listColorSchema', () => {
+  it('has the fixed six-key palette in order', () => {
+    expect(LIST_COLORS).toEqual([
+      'red',
+      'orange',
+      'green',
+      'teal',
+      'blue',
+      'purple',
+    ]);
+  });
+
+  it.each(LIST_COLORS)('accepts the palette key %s', (color) => {
+    expect(listColorSchema.parse(color)).toBe(color);
+  });
+
+  it.each(['RED', 'Red', 'pink', '', ' red', null, undefined, 1])(
+    'rejects %j with the palette message',
+    (value) => {
+      const result = listColorSchema.safeParse(value);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(
+        'Must be a lower-case palette colour key.',
+      );
+    },
+  );
+});
+
+describe('listChangesSchema', () => {
+  it('accepts each single field and all three together', () => {
+    expect(listChangesSchema.parse({ name: 'Costco' })).toEqual({
+      name: 'Costco',
+    });
+    expect(listChangesSchema.parse({ favorite: true })).toEqual({
+      favorite: true,
+    });
+    expect(listChangesSchema.parse({ color: 'teal' })).toEqual({
+      color: 'teal',
+    });
+    expect(
+      listChangesSchema.parse({ name: 'A', favorite: false, color: 'red' }),
+    ).toEqual({ name: 'A', favorite: false, color: 'red' });
+  });
+
+  it('accepts a null color as an explicit clear', () => {
+    expect(listChangesSchema.parse({ color: null })).toEqual({ color: null });
+  });
+
+  it('outputs the displayName form of the name and measures after normalization', () => {
+    expect(listChangesSchema.parse({ name: ' Rural   King ' }).name).toBe(
+      'Rural King',
+    );
+    expect(listChangesSchema.safeParse({ name: 'a'.repeat(100) }).success).toBe(
+      true,
+    );
+    expect(
+      listChangesSchema.safeParse({ name: `${'a'.repeat(99)}   b` }).success,
+    ).toBe(false);
+  });
+
+  it.each(['', '   ', 'a'.repeat(101), 5, null])('rejects name %j', (name) => {
+    expect(failingPath(listChangesSchema.safeParse({ name }))).toEqual([
+      'name',
+    ]);
+  });
+
+  it('reports the length message for a too-long name', () => {
+    const result = listChangesSchema.safeParse({ name: 'a'.repeat(101) });
+    expect(result.error?.issues[0]?.message).toBe(
+      'Must be 1 to 100 characters.',
+    );
+  });
+
+  it.each(['true', 1, 0, null])('rejects favorite %j', (favorite) => {
+    expect(failingPath(listChangesSchema.safeParse({ favorite }))).toEqual([
+      'favorite',
+    ]);
+  });
+
+  it.each(['pink', 'RED', 5, true, ''])('rejects color %j', (color) => {
+    expect(failingPath(listChangesSchema.safeParse({ color }))).toEqual([
+      'color',
+    ]);
+  });
+
+  it('rejects an empty patch', () => {
+    const result = listChangesSchema.safeParse({});
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(
+      'Must change at least one field.',
+    );
+  });
+
+  it.each([
+    ['version', 5],
+    ['listRevision', 2],
+    ['deletedAt', null],
+    ['updatedAt', 'x'],
+    ['householdId', 'h'],
+    ['id', 'x'],
+  ])('rejects the unsupported field %s', (field, value) => {
+    const result = listChangesSchema.safeParse({
+      favorite: true,
+      [field]: value,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.code).toBe('unrecognized_keys');
+  });
+
+  it('rejects a patch of only unsupported fields', () => {
+    expect(listChangesSchema.safeParse({ version: 5 }).success).toBe(false);
+  });
+});
+
+describe('listMutationBodySchema', () => {
+  const valid = {
+    mutationId: uuid,
+    baseListRevision: 3,
+    changes: { favorite: true },
+  };
+
+  it('accepts a complete mutation and keeps only the patch fields', () => {
+    expect(listMutationBodySchema.parse(valid)).toEqual(valid);
+  });
+
+  it('normalizes the patch name and keeps an explicit null color', () => {
+    const parsed = listMutationBodySchema.parse({
+      ...valid,
+      changes: { name: ' Rural   King ', color: null },
+    });
+    expect(parsed.changes).toEqual({ name: 'Rural King', color: null });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not a UUID', 'abc'],
+    ['empty', ''],
+    ['a number', 7],
+  ])('rejects a mutationId that is %s', (_label, mutationId) => {
+    const result = listMutationBodySchema.safeParse({ ...valid, mutationId });
+    expect(failingPath(result)).toEqual(['mutationId']);
+  });
+
+  it.each([1, 2, Number.MAX_SAFE_INTEGER])(
+    'accepts baseListRevision %i',
+    (baseListRevision) => {
+      expect(
+        listMutationBodySchema.safeParse({ ...valid, baseListRevision })
+          .success,
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    ['zero', 0],
+    ['negative', -1],
+    ['fractional', 1.5],
+    ['beyond the safe range', Number.MAX_SAFE_INTEGER + 1],
+    ['a numeric string', '5'],
+    ['null', null],
+    ['missing', undefined],
+  ])('rejects a baseListRevision that is %s', (_label, baseListRevision) => {
+    const result = listMutationBodySchema.safeParse({
+      ...valid,
+      baseListRevision,
+    });
+    expect(failingPath(result)).toEqual(['baseListRevision']);
+  });
+
+  it('rejects a missing changes object', () => {
+    const result = listMutationBodySchema.safeParse({
+      mutationId: uuid,
+      baseListRevision: 1,
+    });
+    expect(failingPath(result)).toEqual(['changes']);
+  });
+
+  it('rejects an empty patch and an unsupported patch field at the changes path', () => {
+    expect(
+      failingPath(listMutationBodySchema.safeParse({ ...valid, changes: {} })),
+    ).toEqual(['changes']);
+    expect(
+      failingPath(
+        listMutationBodySchema.safeParse({
+          ...valid,
+          changes: { favorite: true, version: 9 },
+        }),
+      ),
+    ).toEqual(['changes']);
+  });
+
+  it('reports an invalid color at changes.color', () => {
+    const result = listMutationBodySchema.safeParse({
+      ...valid,
+      changes: { color: 'pink' },
+    });
+    expect(failingPath(result)).toEqual(['changes.color']);
+  });
+
+  it('rejects an unknown top-level property', () => {
+    const result = listMutationBodySchema.safeParse({
+      ...valid,
+      householdId: 'other',
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.code).toBe('unrecognized_keys');
+  });
+
+  it.each([null, 'body', 5, []])('rejects a body of %j', (body) => {
+    expect(listMutationBodySchema.safeParse(body).success).toBe(false);
   });
 });
 

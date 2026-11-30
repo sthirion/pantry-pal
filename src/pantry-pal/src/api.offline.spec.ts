@@ -313,7 +313,10 @@ describe('Offline store, outbox and sync engine against the API', () => {
       await db.lists.put({
         id: phantom,
         name: 'Never reached server',
+        favorite: false,
+        color: null,
         version: 0,
+        listRevision: 1,
         updatedAt: new Date(NOW).toISOString(),
         deletedAt: null,
       });
@@ -408,7 +411,10 @@ describe('Offline store, outbox and sync engine against the API', () => {
       await db.lists.put({
         id: '0192f0c2-0000-7000-8000-0000000000bb',
         name: 'Ghost',
+        favorite: false,
+        color: null,
         version: 3,
+        listRevision: 1,
         updatedAt: new Date(NOW).toISOString(),
         deletedAt: null,
       });
@@ -562,7 +568,10 @@ describe('Offline store, outbox and sync engine against the API', () => {
       serverLists().map((l) => ({
         id: l.id,
         name: l.name,
+        favorite: l.favorite,
+        color: l.color,
         version: l.version,
+        listRevision: l.listRevision,
         updatedAt: new Date(l.updatedAt).toISOString(),
         deletedAt: null,
       })),

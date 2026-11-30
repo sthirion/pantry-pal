@@ -1,13 +1,22 @@
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { nameKey } from '@pantry-pal/shared';
-import type { PutListBody, ShoppingList } from '@pantry-pal/shared';
+import type {
+  ListMutationBody,
+  PutListBody,
+  ShoppingList,
+} from '@pantry-pal/shared';
 import { nextVersion } from '../db/change-counter.js';
 import type { AppDatabase, AppTransaction } from '../db/database.js';
 import { listItem, shoppingList } from '../db/schema.js';
 import type { HouseholdEventHub } from '../realtime/household-event-hub.js';
-
-type ListRow = typeof shoppingList.$inferSelect;
+import { findList, findLiveByKey, toShoppingList } from './list-access.js';
+import type { ListRow, Outcome } from './list-access.js';
+import { recordListChange } from './list-journal.js';
+import { applyListMutation } from './list-mutation.js';
+import type { ListMutationResult } from './list-mutation.js';
+import { changedListFields } from './list-rules.js';
 
 export interface PutListResult {
   created: boolean;
@@ -20,47 +29,6 @@ export type DeleteListResult =
   | { status: 'deleted' }
   | { status: 'stale'; list: ShoppingList };
 
-/** What a write transaction returns; `version` is set only when a new shared version was assigned. */
-interface Outcome<T> {
-  result: T;
-  version?: number;
-}
-
-export function toShoppingList(row: ListRow): ShoppingList {
-  return {
-    id: row.id,
-    name: row.name,
-    version: row.version,
-    updatedAt: new Date(row.updatedAt).toISOString(),
-    deletedAt:
-      row.deletedAt === null ? null : new Date(row.deletedAt).toISOString(),
-  };
-}
-
-function findList(tx: AppTransaction, id: string): ListRow | undefined {
-  return tx.select().from(shoppingList).where(eq(shoppingList.id, id)).get();
-}
-
-function findLiveByKey(
-  tx: AppTransaction,
-  householdId: string,
-  key: string,
-  excludeId?: string,
-): ListRow | undefined {
-  return tx
-    .select()
-    .from(shoppingList)
-    .where(
-      and(
-        eq(shoppingList.householdId, householdId),
-        eq(shoppingList.nameKey, key),
-        isNull(shoppingList.deletedAt),
-        excludeId === undefined ? undefined : ne(shoppingList.id, excludeId),
-      ),
-    )
-    .get();
-}
-
 export class ListService {
   constructor(
     private readonly db: AppDatabase,
@@ -68,7 +36,10 @@ export class ListService {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Upsert by client id with last-write-wins, same-name merge and rename conflict detection. */
+  /**
+   * Legacy upsert by client id with last-write-wins, same-name merge and rename conflict detection.
+   * Optional `favorite` and `color` set the initial values on create and apply to a non-stale existing list.
+   */
   put(householdId: string, listId: string, body: PutListBody): PutListResult {
     const changedAt = this.clamp(body.changedAt);
     const key = nameKey(body.name);
@@ -78,12 +49,25 @@ export class ListService {
         if (existing.householdId !== householdId) {
           throw new HTTPException(403);
         }
-        return this.putExisting(tx, existing, body.name, key, changedAt);
+        return this.putExisting(tx, existing, body, key, changedAt);
       }
       const sameName = findLiveByKey(tx, householdId, key);
       if (sameName) return this.merge(tx, sameName, listId, changedAt);
-      return this.create(tx, householdId, listId, body.name, key, changedAt);
+      return this.create(tx, householdId, listId, body, key, changedAt);
     });
+    this.publish(householdId, outcome);
+    return outcome.result;
+  }
+
+  /** Merges a changed-field patch against the list's journal; the server wins overlapping fields. */
+  mutate(
+    householdId: string,
+    listId: string,
+    body: ListMutationBody,
+  ): ListMutationResult {
+    const outcome = this.db.transaction((tx) =>
+      applyListMutation(tx, this.now(), householdId, listId, body),
+    );
     this.publish(householdId, outcome);
     return outcome.result;
   }
@@ -139,15 +123,21 @@ export class ListService {
   private putExisting(
     tx: AppTransaction,
     existing: ListRow,
-    name: string,
+    body: PutListBody,
     key: string,
     changedAt: number,
   ): Outcome<PutListResult> {
+    const stale = changedAt < existing.updatedAt;
+    const restoring = existing.deletedAt !== null;
+    const changed = stale
+      ? []
+      : changedListFields(existing, {
+          name: body.name,
+          favorite: body.favorite,
+          color: body.color,
+        });
     // An identical replay of a live list changes nothing, even with an equal or newer timestamp.
-    const ignored =
-      changedAt < existing.updatedAt ||
-      (existing.deletedAt === null && existing.name === name);
-    if (ignored) {
+    if (stale || (!restoring && changed.length === 0)) {
       return {
         result: {
           created: false,
@@ -156,22 +146,40 @@ export class ListService {
         },
       };
     }
-    if (findLiveByKey(tx, existing.householdId, key, existing.id)) {
+    const renamed = changed.includes('name');
+    if (
+      (renamed || restoring) &&
+      findLiveByKey(tx, existing.householdId, key, existing.id)
+    ) {
       throw new HTTPException(409);
     }
     const version = nextVersion(tx);
     const row = tx
       .update(shoppingList)
       .set({
-        name,
+        name: body.name,
         nameKey: key,
-        updatedAt: changedAt,
+        // `updatedAt` means last rename, create or delete; favourite and colour changes leave it alone.
+        updatedAt: renamed || restoring ? changedAt : existing.updatedAt,
         deletedAt: null,
+        ...(changed.includes('favorite') && { favorite: body.favorite }),
+        ...(changed.includes('color') && { color: body.color }),
         version,
+        listRevision: existing.listRevision + (changed.length > 0 ? 1 : 0),
       })
       .where(eq(shoppingList.id, existing.id))
       .returning()
       .get();
+    if (changed.length > 0) {
+      recordListChange(tx, {
+        householdId: row.householdId,
+        listId: row.id,
+        listRevision: row.listRevision,
+        mutationId: randomUUID(),
+        fields: changed,
+        createdAt: this.now(),
+      });
+    }
     return {
       result: { created: false, list: toShoppingList(row), applied: true },
       version,
@@ -217,7 +225,7 @@ export class ListService {
     tx: AppTransaction,
     householdId: string,
     id: string,
-    name: string,
+    body: PutListBody,
     key: string,
     changedAt: number,
   ): Outcome<PutListResult> {
@@ -227,8 +235,10 @@ export class ListService {
       .values({
         id,
         householdId,
-        name,
+        name: body.name,
         nameKey: key,
+        favorite: body.favorite ?? false,
+        color: body.color ?? null,
         version,
         createdAt: this.now(),
         updatedAt: changedAt,

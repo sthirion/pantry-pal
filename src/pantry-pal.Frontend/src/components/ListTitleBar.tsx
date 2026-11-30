@@ -3,10 +3,14 @@ import type { FormEvent, KeyboardEvent, RefObject } from 'react';
 import * as backIcon from '@fortawesome/free-solid-svg-icons/faChevronLeft';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { displayName } from '@pantry-pal/shared';
-import type { ShoppingList } from '@pantry-pal/shared';
+import { LIST_COLORS, displayName } from '@pantry-pal/shared';
+import type { ListColor, ShoppingList } from '@pantry-pal/shared';
 import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
-import { LIST_NAME_MAX, validateListName } from '../services/listsView';
+import {
+  LIST_NAME_MAX,
+  tintClasses,
+  validateListName,
+} from '../services/listsView';
 
 interface ListActions {
   readonly list: ShoppingList;
@@ -14,7 +18,11 @@ interface ListActions {
   readonly itemCount: number;
   readonly onRename: (name: string) => Promise<unknown>;
   readonly onDelete: () => Promise<unknown>;
+  readonly onSetFavorite: (favorite: boolean) => Promise<unknown>;
+  readonly onSetColor: (color: ListColor | null) => Promise<unknown>;
 }
+
+const MENU_ITEMS = '[role="menuitem"],[role="menuitemradio"]';
 
 interface Props {
   name?: string;
@@ -46,6 +54,7 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
   const menuId = useId();
   const inputId = useId();
   const errorId = useId();
+  const colorLabelId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<'view' | 'rename' | 'confirm'>('view');
@@ -55,6 +64,8 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
   const [overflow, setOverflow] = useState(false);
   const [animating, setAnimating] = useState(false);
   const [replay, setReplay] = useState(0);
+  const [status, setStatus] = useState('');
+  const [updateFailed, setUpdateFailed] = useState(false);
   const reducedMotion = useReducedMotion();
   const popup = useDismissiblePopup(true);
   const menu = useDismissiblePopup();
@@ -110,6 +121,22 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
     }
   };
 
+  // Closes the menu with focus back on its button, then announces the saved change.
+  const applyChoice = async (
+    apply: () => Promise<unknown>,
+    announcement: string,
+  ) => {
+    menu.close(true);
+    setStatus('');
+    setUpdateFailed(false);
+    try {
+      await apply();
+      setStatus(announcement);
+    } catch {
+      setUpdateFailed(true);
+    }
+  };
+
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     menu.onKeyDown(event);
     if (
@@ -118,9 +145,8 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
     )
       return;
     const buttons = Array.from(
-      menu.panelRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"]',
-      ) ?? [],
+      menu.panelRef.current?.querySelectorAll<HTMLButtonElement>(MENU_ITEMS) ??
+        [],
     );
     if (buttons.length === 0) return;
     event.preventDefault();
@@ -195,9 +221,12 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
     if (!overflow || !reducedMotion || mode === 'rename') popup.close(false);
   }, [mode, overflow, reducedMotion, popup.close]);
 
+  const favorite = actions?.list.favorite === true;
+  const tint = tintClasses(actions?.list.color);
+
   return (
     <div
-      className="items-title-bar"
+      className={tint ? `items-title-bar ${tint}` : 'items-title-bar'}
       onBlur={popup.onBlur}
       onKeyDown={popup.onKeyDown}
     >
@@ -218,6 +247,14 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
           <path d={backIcon.svgPathData} />
         </svg>
       </Link>
+      {name && mode !== 'rename' && favorite && (
+        <>
+          <span className="items-title-bar__star" aria-hidden="true">
+            ★
+          </span>
+          <span className="visually-hidden">{t('lists.favorite.state')}</span>
+        </>
+      )}
       {name && mode !== 'rename' && (
         <h1
           ref={headingRef}
@@ -360,9 +397,75 @@ export function ListTitleBar({ name, headingRef, actions }: Props) {
               >
                 {t('lists.delete.short')}
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="button button--secondary"
+                onClick={() =>
+                  void applyChoice(
+                    () => actions.onSetFavorite(!favorite),
+                    t(
+                      favorite
+                        ? 'lists.favorite.removed'
+                        : 'lists.favorite.added',
+                    ),
+                  )
+                }
+              >
+                {t(favorite ? 'lists.favorite.remove' : 'lists.favorite.add')}
+              </button>
+              <div
+                role="group"
+                aria-labelledby={colorLabelId}
+                className="items-title-bar__menu-group"
+              >
+                <span id={colorLabelId} className="items-title-bar__menu-label">
+                  {t('lists.color.group')}
+                </span>
+                {[...LIST_COLORS, null].map((color) => {
+                  const checked = (actions.list.color ?? null) === color;
+                  const colorName = t(`lists.color.${color ?? 'none'}`);
+                  return (
+                    <button
+                      key={color ?? 'none'}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={checked}
+                      className="button button--secondary menu-option"
+                      onClick={() =>
+                        void applyChoice(
+                          () => actions.onSetColor(color),
+                          color
+                            ? t('lists.color.set', { color: colorName })
+                            : t('lists.color.removed'),
+                        )
+                      }
+                    >
+                      <span
+                        className={`menu-option__swatch${color ? ` tint tint--${color}` : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span className="menu-option__check" aria-hidden="true">
+                        {checked ? '✓' : ''}
+                      </span>
+                      {colorName}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
+      )}
+      {name && actions && mode !== 'rename' && (
+        <p role="status" className="visually-hidden">
+          {status}
+        </p>
+      )}
+      {name && actions && updateFailed && (
+        <p role="alert" className="error-text popup items-title-bar__dialog">
+          {t('lists.errors.updateFailed')}
+        </p>
       )}
       {name && actions && mode === 'confirm' && (
         <div

@@ -5,7 +5,10 @@ import type {
   ApiErrorDetail,
   DeleteItemsBody,
   ItemMutationConflict,
+  ListChanges,
+  ListField,
   ListItem,
+  ListMutationBody,
   OutboxMutation,
   PutItemBody,
   PutListBody,
@@ -178,11 +181,44 @@ describe('shared types', () => {
     const list: ShoppingList = {
       id: 'i',
       name: 'n',
+      favorite: false,
+      color: null,
       version: 1,
+      listRevision: 1,
       updatedAt: 'u',
       // @ts-expect-error undefined is not assignable to string | null
       deletedAt: undefined,
     };
     expect(list.deletedAt).toBeUndefined();
+  });
+
+  it('types the list favourite, colour and revision fields', () => {
+    const list: ShoppingList = {
+      id: 'i',
+      name: 'n',
+      favorite: true,
+      color: 'teal',
+      version: 1,
+      listRevision: 3,
+      updatedAt: 'u',
+      deletedAt: null,
+    };
+    // @ts-expect-error color must be a palette key or null
+    const badColor: ShoppingList = { ...list, color: 'pink' };
+    // @ts-expect-error favorite must be a boolean
+    const badFavorite: ShoppingList = { ...list, favorite: 'yes' };
+    const patch: ListChanges = { color: null, favorite: false };
+    const mutation: ListMutationBody = {
+      mutationId: 'm',
+      baseListRevision: 1,
+      changes: patch,
+    };
+    const field: ListField = 'favorite';
+    // @ts-expect-error only name, favorite and color are list fields
+    const badField: ListField = 'version';
+    expect(list.color).toBe('teal');
+    expect([badColor, badFavorite, badField]).toHaveLength(3);
+    expect(mutation.changes).toBe(patch);
+    expect(field).toBe('favorite');
   });
 });

@@ -145,7 +145,10 @@ describe('PUT /api/lists/:listId', () => {
       list: {
         id: ID_A,
         name: 'Rural King',
+        favorite: false,
+        color: null,
         version: 1,
+        listRevision: 1,
         updatedAt: CHANGED,
         deletedAt: null,
       },
@@ -467,7 +470,10 @@ describe('DELETE /api/lists/:listId', () => {
       list: {
         id: ID_A,
         name: 'Market',
+        favorite: false,
+        color: null,
         version: 1,
+        listRevision: 1,
         updatedAt: CHANGED,
         deletedAt: null,
       },

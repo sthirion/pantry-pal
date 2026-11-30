@@ -8,6 +8,9 @@ import type {
   ItemMutationRejection,
   ItemMutationRejectionCode,
   ListItem,
+  ListMutationRejection,
+  ListMutationRejectionCode,
+  ShoppingList,
 } from '@pantry-pal/shared';
 
 /** Thrown by the validation helpers; mapped to `400 validation_failed`. */
@@ -112,6 +115,38 @@ export function mutationRejectionResponse(
     },
     item: rejection.item,
     itemRevision: rejection.itemRevision,
+    version: rejection.version,
+  };
+  return c.json(body, 409);
+}
+
+const LIST_MUTATION_REJECTION_MESSAGES: Record<
+  ListMutationRejectionCode,
+  string
+> = {
+  BASE_VERSION_EXPIRED:
+    'The base list revision is older than retained history.',
+  BASE_VERSION_AHEAD: 'The base list revision is newer than the list.',
+  MUTATION_ID_REUSED: 'The mutation id was already used for other content.',
+};
+
+/** `409` for a rejected list mutation: the stable code plus the authorized current list state. */
+export function listMutationRejectionResponse(
+  c: Context,
+  rejection: {
+    code: ListMutationRejectionCode;
+    list: ShoppingList;
+    listRevision: number;
+    version: number;
+  },
+): Response {
+  const body: ListMutationRejection = {
+    error: {
+      code: rejection.code,
+      message: LIST_MUTATION_REJECTION_MESSAGES[rejection.code],
+    },
+    list: rejection.list,
+    listRevision: rejection.listRevision,
     version: rejection.version,
   };
   return c.json(body, 409);

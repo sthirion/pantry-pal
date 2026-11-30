@@ -1,6 +1,7 @@
 import type {
   ItemMutationResponse,
   ListItem,
+  ListMutationResponse,
   PreserveSuggestionsResponse,
   ShoppingList,
   SyncResponse,
@@ -20,20 +21,31 @@ import {
   parseRejection,
 } from './itemRecovery';
 import {
+  blockListUpdate,
+  isListMutationResponse,
+  mergePendingFields,
+  parseListRejection,
+  putServerList,
+  settleListUpdate,
+} from './listRecovery';
+import {
   backoffDelayMs,
   cancelClearBatches,
   classifyStatus,
   type FailureAction,
   nextSendable,
+  pendingListFields,
   pendingTargets,
   rebaseNextUnsentEdit,
   remapPendingIds,
   removeEntry,
 } from './outbox';
-import type {
-  OutboxEntry,
-  QueuedMutation,
-  UpdateItemMutation,
+import {
+  listFieldKey,
+  type OutboxEntry,
+  type QueuedMutation,
+  type UpdateItemMutation,
+  type UpdateListMutation,
 } from './outbox.types';
 import {
   clearAuthRequired,
@@ -53,15 +65,18 @@ interface WriteResponse {
 type SendOutcome =
   | 'sent'
   | 'blocked'
+  | 'blocked-list'
   | 'blocked-create'
   | 'missing-create'
+  | 'gone'
   | 'stale'
   | FailureAction;
 
 interface SendResult {
   outcome: SendOutcome;
-  response?: WriteResponse | ItemMutationResponse;
+  response?: WriteResponse | ItemMutationResponse | ListMutationResponse;
   rejection?: ReturnType<typeof parseRejection>;
+  listRejection?: ReturnType<typeof parseListRejection>;
 }
 
 export interface SyncEngineDeps {
@@ -108,6 +123,18 @@ function toRequest(m: QueuedMutation): {
         path: `/api/lists/${enc(m.listId)}?changedAt=${enc(m.changedAt)}`,
         init: { method: 'DELETE' },
       };
+    case 'updateList':
+      return {
+        path: `/api/lists/${enc(m.listId)}`,
+        init: {
+          method: 'PUT',
+          body: {
+            mutationId: m.id,
+            baseListRevision: m.baseListRevision,
+            changes: m.changes,
+          },
+        },
+      };
     case 'putItem':
       return {
         path: `/api/lists/${enc(m.listId)}/items/${enc(m.itemId)}`,
@@ -148,20 +175,36 @@ async function remapLocalId(
   oldId: string,
   newId: string,
 ): Promise<void> {
-  await db.transaction('rw', [db.lists, db.items, db.outbox], async () => {
-    // Re-key the local row (keeping any optimistic state) rather than dropping it.
-    if (kind === 'list') {
-      const row = await db.lists.get(oldId);
-      await db.lists.delete(oldId);
-      if (row) await db.lists.put({ ...row, id: newId });
-      await db.items.where('listId').equals(oldId).modify({ listId: newId });
-    } else {
-      const row = await db.items.get(oldId);
-      await db.items.delete(oldId);
-      if (row) await db.items.put({ ...row, id: newId });
-    }
-    await remapPendingIds(oldId, newId);
-  });
+  await db.transaction(
+    'rw',
+    [db.lists, db.items, db.outbox, db.listConflicts],
+    async () => {
+      // Re-key the local row (keeping any optimistic state) rather than dropping it.
+      if (kind === 'list') {
+        const row = await db.lists.get(oldId);
+        await db.lists.delete(oldId);
+        if (row) await db.lists.put({ ...row, id: newId });
+        await db.items.where('listId').equals(oldId).modify({ listId: newId });
+        const reviews = await db.listConflicts
+          .where('listId')
+          .equals(oldId)
+          .toArray();
+        for (const record of reviews) {
+          await db.listConflicts.delete(record.key);
+          await db.listConflicts.put({
+            ...record,
+            key: listFieldKey(newId, record.field),
+            listId: newId,
+          });
+        }
+      } else {
+        const row = await db.items.get(oldId);
+        await db.items.delete(oldId);
+        if (row) await db.items.put({ ...row, id: newId });
+      }
+      await remapPendingIds(oldId, newId);
+    },
+  );
 }
 
 export class SyncEngine {
@@ -308,7 +351,7 @@ export class SyncEngine {
         if (!entry) return;
         const householdId = this.sessionHouseholdId;
         const generation = this.sessionGeneration;
-        const { outcome, response, rejection } = await this.send(
+        const { outcome, response, rejection, listRejection } = await this.send(
           entry.mutation,
           generation,
         );
@@ -323,6 +366,12 @@ export class SyncEngine {
               entry.mutation,
               response as ItemMutationResponse,
             );
+          } else if (entry.mutation.kind === 'updateList') {
+            await settleListUpdate(
+              entry,
+              entry.mutation,
+              response as ListMutationResponse,
+            );
           } else {
             await removeEntry(entry.seq);
             await this.applyWriteResult(
@@ -330,6 +379,19 @@ export class SyncEngine {
               response as WriteResponse | undefined,
             );
           }
+        } else if (outcome === 'gone') {
+          // The list was deleted or never existed: deletion wins and nothing is kept for review.
+          attempt = 0;
+          await removeEntry(entry.seq);
+          await this.pull({ replace: true });
+        } else if (outcome === 'blocked-list' && listRejection) {
+          attempt = 0;
+          await blockListUpdate(
+            entry,
+            entry.mutation as UpdateListMutation,
+            listRejection,
+          );
+          if (!listRejection.list) await this.pull({ replace: true });
         } else if (outcome === 'missing-create') {
           const mutation = entry.mutation;
           if (!householdId || mutation.kind !== 'putItem') return;
@@ -530,12 +592,14 @@ export class SyncEngine {
     const { path, init } = toRequest(mutation);
     try {
       const response = await this.deps.request<
-        WriteResponse | ItemMutationResponse | undefined
+        WriteResponse | ItemMutationResponse | ListMutationResponse | undefined
       >(path, init);
       // An empty or malformed 2xx cannot confirm the edit; retry the same mutation id and payload.
       if (
-        mutation.kind === 'updateItem' &&
-        !isItemMutationResponse(response, mutation)
+        (mutation.kind === 'updateItem' &&
+          !isItemMutationResponse(response, mutation)) ||
+        (mutation.kind === 'updateList' &&
+          !isListMutationResponse(response, mutation))
       ) {
         return { outcome: 'retry' };
       }
@@ -551,6 +615,9 @@ export class SyncEngine {
       if (mutation.kind === 'putItem' && error.status === 403) {
         return { outcome: 'blocked-create' };
       }
+      if (mutation.kind === 'updateList' && error.status === 404) {
+        return { outcome: 'gone' };
+      }
       const action = classifyStatus(error.status);
       if (action === 'auth') {
         this.paused = true;
@@ -561,6 +628,12 @@ export class SyncEngine {
           return {
             outcome: 'blocked',
             rejection: parseRejection(error.status, error.body),
+          };
+        }
+        if (mutation.kind === 'updateList') {
+          return {
+            outcome: 'blocked-list',
+            listRejection: parseListRejection(error.status, error.body),
           };
         }
         this.deps.onError(error.status);
@@ -581,7 +654,7 @@ export class SyncEngine {
   ): Promise<void> {
     await db.transaction(
       'rw',
-      [db.items, db.outbox, db.itemConflicts],
+      [db.items, db.outbox, db.itemConflicts, db.listConflicts],
       async () => {
         await db.outbox.delete(entry.seq);
         await rebaseNextUnsentEdit(mutation.itemId, response.itemRevision);
@@ -614,7 +687,7 @@ export class SyncEngine {
 
   /** Takes the server's authoritative row from a write response, unless newer changes are queued. */
   private async applyWriteResult(
-    mutation: Exclude<QueuedMutation, UpdateItemMutation>,
+    mutation: Exclude<QueuedMutation, UpdateItemMutation | UpdateListMutation>,
     response: WriteResponse | undefined,
   ): Promise<void> {
     if (!response) return;
@@ -631,10 +704,13 @@ export class SyncEngine {
     if (response.mergedFromId && requestedId) {
       await remapLocalId(isList ? 'list' : 'item', requestedId, row.id);
     }
+    if (isList) {
+      await putServerList(row as ShoppingList);
+      return;
+    }
     const pending = await pendingTargets();
     if (pending.has(row.id)) return;
-    if (isList) await db.lists.put(row as ShoppingList);
-    else await db.items.put(row as ListItem);
+    await db.items.put(row as ListItem);
   }
 
   /**
@@ -680,16 +756,39 @@ export class SyncEngine {
   ): Promise<void> {
     await db.transaction(
       'rw',
-      [db.lists, db.items, db.outbox, db.meta],
+      [db.lists, db.items, db.outbox, db.meta, db.listConflicts],
       async () => {
-        const pending = await pendingTargets();
+        const [pending, pendingFields, localLists] = await Promise.all([
+          pendingTargets(),
+          pendingListFields(),
+          db.lists.toArray(),
+        ]);
         if (replace) {
-          await db.lists.filter((list) => !pending.has(list.id)).delete();
+          await db.lists
+            .filter(
+              (list) => !pending.has(list.id) && !pendingFields.has(list.id),
+            )
+            .delete();
           await db.items.filter((item) => !pending.has(item.id)).delete();
         }
+        const local = new Map(localLists.map((list) => [list.id, list]));
         await db.lists.bulkPut(
-          response.lists.filter((list) => !pending.has(list.id)),
+          response.lists
+            .filter((list) => !pending.has(list.id))
+            .map((list) =>
+              mergePendingFields(
+                list,
+                local.get(list.id),
+                pendingFields.get(list.id),
+              ),
+            ),
         );
+        const gone = response.lists
+          .filter((list) => list.deletedAt !== null)
+          .map((list) => list.id);
+        if (gone.length > 0) {
+          await db.listConflicts.where('listId').anyOf(gone).delete();
+        }
         await db.items.bulkPut(
           response.items.filter((item) => !pending.has(item.id)),
         );

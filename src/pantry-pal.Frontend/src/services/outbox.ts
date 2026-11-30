@@ -1,5 +1,6 @@
+import type { ListField } from '@pantry-pal/shared';
 import { db, type OutboxEntry } from './db';
-import type { QueuedMutation } from './outbox.types';
+import { listFieldKey, type QueuedMutation } from './outbox.types';
 
 type DeleteItemsMutation = Extract<QueuedMutation, { kind: 'deleteItems' }>;
 
@@ -36,6 +37,7 @@ function itemIdsOf(mutation: QueuedMutation): readonly string[] {
   switch (mutation.kind) {
     case 'putList':
     case 'deleteList':
+    case 'updateList':
       return [];
     case 'putItem':
     case 'deleteItem':
@@ -46,24 +48,50 @@ function itemIdsOf(mutation: QueuedMutation): readonly string[] {
   }
 }
 
-/** Ids of items whose queue is stopped on an edit the server did not accept. */
-function blockedItems(entries: readonly OutboxEntry[]): Set<string> {
-  const ids = new Set<string>();
+const LIST_FIELDS: readonly ListField[] = ['name', 'favorite', 'color'];
+
+/** The fields a queued list edit changes. */
+export function listFieldsOf(mutation: QueuedMutation): readonly ListField[] {
+  if (mutation.kind !== 'updateList') return [];
+  return LIST_FIELDS.filter((field) => mutation.changes[field] !== undefined);
+}
+
+interface Stops {
+  items: ReadonlySet<string>;
+  /** `listFieldKey`s of the list fields whose queue is stopped on an edit awaiting review. */
+  listFields: ReadonlySet<string>;
+}
+
+/** What the queue is stopped on: blocked item edits, and list fields with a blocked review entry. */
+async function stopsOf(entries: readonly OutboxEntry[]): Promise<Stops> {
+  const items = new Set<string>();
   for (const { mutation, blocked } of entries) {
-    if (blocked) itemIdsOf(mutation).forEach((id) => ids.add(id));
+    if (blocked) itemIdsOf(mutation).forEach((id) => items.add(id));
   }
-  return ids;
+  const blockedRecords = await db.listConflicts
+    .filter((record) => record.kind === 'blocked')
+    .toArray();
+  return {
+    items,
+    listFields: new Set(blockedRecords.map((record) => record.key)),
+  };
 }
 
-function isStopped(entry: OutboxEntry, blocked: ReadonlySet<string>): boolean {
-  return itemIdsOf(entry.mutation).some((id) => blocked.has(id));
+function isStopped(entry: OutboxEntry, stops: Stops): boolean {
+  const { mutation } = entry;
+  if (mutation.kind === 'updateList') {
+    return listFieldsOf(mutation).some((field) =>
+      stops.listFields.has(listFieldKey(mutation.listId, field)),
+    );
+  }
+  return itemIdsOf(mutation).some((id) => stops.items.has(id));
 }
 
-/** The oldest queued change that is not stopped behind a blocked edit of the same item. */
+/** The oldest queued change that is not stopped behind a blocked edit of the same item or list field. */
 export async function nextSendable(): Promise<OutboxEntry | undefined> {
   const entries = await db.outbox.orderBy('seq').toArray();
-  const blocked = blockedItems(entries);
-  return entries.find((entry) => !isStopped(entry, blocked));
+  const stops = await stopsOf(entries);
+  return entries.find((entry) => !isStopped(entry, stops));
 }
 
 export async function removeEntry(seq: number): Promise<void> {
@@ -73,17 +101,17 @@ export async function removeEntry(seq: number): Promise<void> {
 /** Number of queued changes still waiting to be sent; stopped edits need review instead. */
 export async function pendingCount(): Promise<number> {
   const entries = await db.outbox.toArray();
-  const blocked = blockedItems(entries);
-  return entries.filter((entry) => !isStopped(entry, blocked)).length;
+  const stops = await stopsOf(entries);
+  return entries.filter((entry) => !isStopped(entry, stops)).length;
 }
 
-/** Ids of the lists and items that still have sendable queued changes. */
+/** Ids of the lists and items that still have sendable queued changes; list edits are tracked per field. */
 export async function pendingTargets(): Promise<Set<string>> {
   const entries = await db.outbox.toArray();
-  const blocked = blockedItems(entries);
+  const stops = await stopsOf(entries);
   const ids = new Set<string>();
   for (const entry of entries) {
-    if (isStopped(entry, blocked)) continue;
+    if (isStopped(entry, stops)) continue;
     const { mutation } = entry;
     if (mutation.kind === 'putList' || mutation.kind === 'deleteList') {
       ids.add(mutation.listId);
@@ -92,6 +120,23 @@ export async function pendingTargets(): Promise<Set<string>> {
     }
   }
   return ids;
+}
+
+/** Per list, the fields that still have a sendable queued edit; a pulled row must not overwrite them. */
+export async function pendingListFields(): Promise<
+  Map<string, Set<ListField>>
+> {
+  const entries = await db.outbox.toArray();
+  const stops = await stopsOf(entries);
+  const pending = new Map<string, Set<ListField>>();
+  for (const entry of entries) {
+    const { mutation } = entry;
+    if (mutation.kind !== 'updateList' || isStopped(entry, stops)) continue;
+    const fields = pending.get(mutation.listId) ?? new Set<ListField>();
+    listFieldsOf(mutation).forEach((field) => fields.add(field));
+    pending.set(mutation.listId, fields);
+  }
+  return pending;
 }
 
 /** True while a create of the item is still queued, so the server does not know it yet. */
@@ -121,6 +166,41 @@ export async function rebaseNextUnsentEdit(
   if (next && next.mutation.kind === 'updateItem') {
     await db.outbox.update(next.seq, {
       mutation: { ...next.mutation, baseItemRevision },
+    });
+  }
+}
+
+/** True while a create of the list is still queued, so the server does not know it yet. */
+export async function hasQueuedListCreate(listId: string): Promise<boolean> {
+  return (
+    (await db.outbox
+      .filter(
+        ({ mutation }) =>
+          mutation.kind === 'putList' && mutation.listId === listId,
+      )
+      .count()) > 0
+  );
+}
+
+/**
+ * Sets the base of the list field's next unsent edit to the revision its predecessor ended on.
+ * Other fields keep their base: a change to them after it is exactly what the server must compare against.
+ * Call inside a transaction on the outbox.
+ */
+export async function rebaseNextUnsentListEdit(
+  listId: string,
+  field: ListField,
+  baseListRevision: number,
+): Promise<void> {
+  const next = (await db.outbox.orderBy('seq').toArray()).find(
+    ({ mutation }) =>
+      mutation.kind === 'updateList' &&
+      mutation.listId === listId &&
+      mutation.changes[field] !== undefined,
+  );
+  if (next && next.mutation.kind === 'updateList') {
+    await db.outbox.update(next.seq, {
+      mutation: { ...next.mutation, baseListRevision },
     });
   }
 }
@@ -162,6 +242,7 @@ function remapMutation(
   switch (mutation.kind) {
     case 'putList':
     case 'deleteList':
+    case 'updateList':
       return { ...mutation, listId: swap(mutation.listId) };
     case 'putItem':
     case 'deleteItem':
