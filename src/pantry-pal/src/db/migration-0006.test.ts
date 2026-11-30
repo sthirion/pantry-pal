@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe('migration 0006 list favourite, colour and revision journal', () => {
-  it('registers 0006 after 0004 in the migration journal', () => {
+  it('registers migrations 0005 and 0006 after 0004 in the migration journal', () => {
     const journal = JSON.parse(
       fs.readFileSync(
         path.join(migrationsFolder, 'meta', '_journal.json'),
@@ -72,8 +72,9 @@ describe('migration 0006 list favourite, colour and revision journal', () => {
     ) as { entries: Array<{ tag: string; when: number }> };
     const tags = journal.entries.map((e) => e.tag);
 
-    expect(tags.slice(-2)).toEqual([
+    expect(tags.slice(-3)).toEqual([
       '0004_item_revision_journal',
+      '0005_favorite_items',
       '0006_list_favorite_color',
     ]);
     const whens = journal.entries.map((e) => e.when);

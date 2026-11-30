@@ -145,7 +145,7 @@ describe('database', () => {
     expect(() =>
       sqlite
         .prepare(
-          "INSERT INTO shopping_list VALUES ('l1', 'h', 'A', 'a', 1, 1, 1, NULL)",
+          "INSERT INTO shopping_list (id, household_id, name, name_key, version, created_at, updated_at, deleted_at) VALUES ('l1', 'h', 'A', 'a', 1, 1, 1, NULL)",
         )
         .run(),
     ).not.toThrow();
