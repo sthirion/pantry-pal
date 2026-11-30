@@ -410,6 +410,30 @@ describe('putItemBodySchema', () => {
   );
 });
 
+describe('putItemBodySchema favorite', () => {
+  const base = { name: 'a', crossedOff: false, changedAt };
+
+  it.each([true, false])('accepts the explicit boolean %s', (favorite) => {
+    expect(putItemBodySchema.parse({ ...base, favorite }).favorite).toBe(
+      favorite,
+    );
+  });
+
+  it('keeps an omitted favorite omitted, so omission is never an unfavourite', () => {
+    const parsed = putItemBodySchema.parse(base);
+    expect(parsed.favorite).toBeUndefined();
+    expect('favorite' in parsed).toBe(false);
+  });
+
+  it.each([['true'], ['false'], [1], [0], [null], [{}], [[]]])(
+    'rejects the non-boolean favorite %j',
+    (favorite) => {
+      const result = putItemBodySchema.safeParse({ ...base, favorite });
+      expect(failingPath(result)).toEqual(['favorite']);
+    },
+  );
+});
+
 describe('itemChangesSchema', () => {
   it('accepts a name-only, a crossedOff-only and a two-field patch', () => {
     expect(itemChangesSchema.parse({ name: 'Milk' })).toEqual({ name: 'Milk' });
@@ -470,6 +494,28 @@ describe('itemChangesSchema', () => {
     );
     expect(itemChangesSchema.safeParse({ name: spaced }).success).toBe(false);
   });
+
+  it.each([true, false])('accepts a favorite-only patch of %s', (favorite) => {
+    expect(itemChangesSchema.parse({ favorite })).toEqual({ favorite });
+  });
+
+  it('accepts favorite together with name and crossedOff', () => {
+    expect(
+      itemChangesSchema.parse({
+        name: 'Milk',
+        crossedOff: true,
+        favorite: true,
+      }),
+    ).toEqual({ name: 'Milk', crossedOff: true, favorite: true });
+  });
+
+  it.each([['true'], ['false'], [1], [0], [null], [{}], [[]]])(
+    'rejects the non-boolean favorite %j',
+    (favorite) => {
+      const result = itemChangesSchema.safeParse({ favorite });
+      expect(failingPath(result)).toEqual(['favorite']);
+    },
+  );
 
   it('rejects an empty patch', () => {
     const result = itemChangesSchema.safeParse({});
@@ -615,6 +661,96 @@ describe('itemMutationBodySchema', () => {
     });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.code).toBe('unrecognized_keys');
+  });
+
+  describe('favorite intent time', () => {
+    const favorite = {
+      ...valid,
+      changes: { favorite: true },
+      favoriteChangedAt: changedAt,
+    };
+
+    it.each([true, false])(
+      'accepts favorite %s with its action time and keeps both',
+      (value) => {
+        expect(
+          itemMutationBodySchema.parse({
+            ...favorite,
+            changes: { favorite: value },
+          }),
+        ).toEqual({ ...favorite, changes: { favorite: value } });
+      },
+    );
+
+    it('accepts an offset action time', () => {
+      expect(
+        itemMutationBodySchema.safeParse({
+          ...favorite,
+          favoriteChangedAt: '2026-11-09T18:00:00+02:00',
+        }).success,
+      ).toBe(true);
+    });
+
+    it('requires the action time when favorite changes', () => {
+      const result = itemMutationBodySchema.safeParse({
+        ...valid,
+        changes: { favorite: true },
+      });
+      expect(failingPath(result)).toEqual(['favoriteChangedAt']);
+      expect(result.error?.issues[0]?.message).toBe(
+        'Required when changing favorite.',
+      );
+    });
+
+    it('requires the action time even when favorite is false (no implicit intent)', () => {
+      const result = itemMutationBodySchema.safeParse({
+        ...valid,
+        changes: { favorite: false },
+      });
+      expect(failingPath(result)).toEqual(['favoriteChangedAt']);
+    });
+
+    it('rejects an action time without a favorite change', () => {
+      const result = itemMutationBodySchema.safeParse({
+        ...valid,
+        favoriteChangedAt: changedAt,
+      });
+      expect(failingPath(result)).toEqual(['favoriteChangedAt']);
+      expect(result.error?.issues[0]?.message).toBe(
+        'Only allowed when changing favorite.',
+      );
+    });
+
+    it('accepts favorite with other fields and one action time', () => {
+      expect(
+        itemMutationBodySchema.safeParse({
+          ...favorite,
+          changes: { name: 'Milk', favorite: true },
+        }).success,
+      ).toBe(true);
+    });
+
+    it.each(['2026-11-09', 'yesterday', 1731175200000, null])(
+      'rejects the action time %j',
+      (favoriteChangedAt) => {
+        const result = itemMutationBodySchema.safeParse({
+          ...favorite,
+          favoriteChangedAt,
+        });
+        expect(failingPath(result)).toEqual(['favoriteChangedAt']);
+      },
+    );
+
+    it.each(['true', 1, null])(
+      'rejects the non-boolean favorite %j in a mutation',
+      (value) => {
+        const result = itemMutationBodySchema.safeParse({
+          ...favorite,
+          changes: { favorite: value },
+        });
+        expect(failingPath(result)).toEqual(['changes.favorite']);
+      },
+    );
   });
 });
 

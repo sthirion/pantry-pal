@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "5b0f6d3e-8a41-4c7e-9d52-3f1a7e6c2b90",
-  "prevId": "728024bd-40d9-4d77-a246-29f08b087f9e",
+  "prevId": "4d23915d-9641-425b-9a07-93de851789e1",
   "tables": {
     "account": {
       "name": "account",
@@ -652,6 +652,21 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "favorite": {
+          "name": "favorite",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "favorite_intent_at": {
+          "name": "favorite_intent_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

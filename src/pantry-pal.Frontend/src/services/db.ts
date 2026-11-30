@@ -60,7 +60,19 @@ export class PantryDb extends Dexie {
     this.version(3).stores({
       preservedNames: 'id, householdId, state, [householdId+state]',
     });
-    // Version 4 belongs to the item favourites story, so lists take 5.
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        // Rows stored before 4 lack `favorite`: show them as not favourite now, and start the next pull
+        // from scratch so every row is refilled with the server's value.
+        await tx
+          .table('items')
+          .toCollection()
+          .modify((item: { favorite?: boolean }) => {
+            item.favorite = false;
+          });
+        await tx.table('meta').delete('cursor');
+      });
     this.version(5)
       .stores({ listConflicts: 'key, listId' })
       .upgrade(async (tx) => {

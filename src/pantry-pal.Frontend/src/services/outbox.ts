@@ -2,6 +2,8 @@ import type { ListField } from '@pantry-pal/shared';
 import { db, type OutboxEntry } from './db';
 import { listFieldKey, type QueuedMutation } from './outbox.types';
 
+type DeleteItemsMutation = Extract<QueuedMutation, { kind: 'deleteItems' }>;
+
 export const BACKOFF_BASE_MS = 1000;
 export const BACKOFF_MAX_MS = 60_000;
 
@@ -201,6 +203,34 @@ export async function rebaseNextUnsentListEdit(
       mutation: { ...next.mutation, baseListRevision },
     });
   }
+}
+
+/**
+ * Called when a clear batch was rejected: removes the batches of the same clear (same list and `changedAt`)
+ * that are still queued, and shows the items of the rejected batch and of the removed ones again, so none
+ * is left hidden. Batches the server already confirmed stay deleted.
+ */
+export async function cancelClearBatches(
+  rejected: DeleteItemsMutation,
+): Promise<void> {
+  await db.transaction('rw', [db.outbox, db.items], async () => {
+    const siblings = (await db.outbox.toArray()).filter(
+      (entry): entry is OutboxEntry & { mutation: DeleteItemsMutation } =>
+        entry.mutation.kind === 'deleteItems' &&
+        entry.mutation.listId === rejected.listId &&
+        entry.mutation.body.changedAt === rejected.body.changedAt,
+    );
+    await db.outbox.bulkDelete(siblings.map(({ seq }) => seq));
+    const itemIds = [
+      ...rejected.body.itemIds,
+      ...siblings.flatMap(({ mutation }) => mutation.body.itemIds),
+    ];
+    await db.items
+      .where('id')
+      .anyOf(itemIds)
+      .filter((item) => item.deletedAt === rejected.body.changedAt)
+      .modify({ deletedAt: null });
+  });
 }
 
 function remapMutation(

@@ -203,6 +203,13 @@ export const listItem = sqliteTable(
     prunedThroughItemRevision: integer('pruned_through_item_revision')
       .notNull()
       .default(0),
+    /** Household-wide favourite flag; always false on a soft-deleted row (see docs in story 48 design.md). */
+    favorite: integer('favorite', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * Action time (epoch ms) of the winning explicit favourite intent: the ordering register of favorite.
+     * Null until an explicit intent is recorded; favorite always equals the winning intent's value.
+     */
+    favoriteIntentAt: integer('favorite_intent_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),

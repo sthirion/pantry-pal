@@ -4,6 +4,7 @@ import type {
   ApiErrorCode,
   ApiErrorDetail,
   DeleteItemsBody,
+  ItemMutationConflict,
   ListChanges,
   ListField,
   ListItem,
@@ -70,6 +71,7 @@ describe('shared types', () => {
       listId: 'l',
       name: 'n',
       crossedOffAt: null,
+      favorite: false,
       version: 1,
       itemRevision: 1,
       updatedAt: 'u',
@@ -77,6 +79,8 @@ describe('shared types', () => {
     };
     // @ts-expect-error crossedOffAt must be string | null
     const bad: ListItem = { ...item, crossedOffAt: undefined };
+    // @ts-expect-error favorite must be a boolean, never missing or null
+    const noFavorite: ListItem = { ...item, favorite: null };
     const badSuggestion: Suggestion = {
       name: 'n',
       // @ts-expect-error useCount must be a number
@@ -85,6 +89,8 @@ describe('shared types', () => {
     };
     const s: Suggestion = { name: 'n', useCount: 1, lastUsedAt: 'u' };
     expect(item.listId).toBe('l');
+    expect(item.favorite).toBe(false);
+    expect(noFavorite.favorite).toBeNull();
     expect(bad.name).toBe('n');
     expect(badSuggestion.name).toBe('n');
     expect(s.useCount).toBe(1);
@@ -136,6 +142,39 @@ describe('shared types', () => {
       'deleteItems',
     ]);
     expect([badKind, missing, wrong]).toHaveLength(3);
+  });
+
+  it('types a favourite conflict with boolean values and rejects other fields', () => {
+    const conflict: ItemMutationConflict = {
+      field: 'favorite',
+      attemptedValue: true,
+      serverValue: false,
+    };
+    // @ts-expect-error a favourite conflict carries booleans, not strings
+    const badValue: ItemMutationConflict = {
+      field: 'favorite',
+      attemptedValue: 'yes',
+      serverValue: false,
+    };
+    expect(conflict.field).toBe('favorite');
+    expect(badValue.field).toBe('favorite');
+  });
+
+  it('keeps favorite optional on the legacy upsert body', () => {
+    const omitted: PutItemBody = {
+      name: 'n',
+      crossedOff: true,
+      changedAt: 'c',
+    };
+    const explicit: PutItemBody = { ...omitted, favorite: false };
+    const bad: PutItemBody = {
+      ...omitted,
+      // @ts-expect-error favorite must be boolean
+      favorite: 'true',
+    };
+    expect(omitted.favorite).toBeUndefined();
+    expect(explicit.favorite).toBe(false);
+    expect(bad.name).toBe('n');
   });
 
   it('requires deletedAt to be string or null', () => {

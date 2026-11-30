@@ -180,6 +180,8 @@ export async function removeList(listId: string): Promise<void> {
 /**
  * Applies changed fields to a server-known item locally and queues them as one mutation based on the
  * row's `itemRevision`. Queues nothing for an empty patch. Call inside a transaction on items and outbox.
+ * A `favorite` change is an explicit intent: the time of this call is queued with it as `favoriteChangedAt`.
+ * Only a caller that sets `changes.favorite` sends a favourite intent; other edits never carry one.
  */
 export async function queueItemUpdate(
   existing: ListItem,
@@ -195,6 +197,7 @@ export async function queueItemUpdate(
         ? (existing.crossedOffAt ?? changedAt)
         : null,
     }),
+    ...(changes.favorite !== undefined && { favorite: changes.favorite }),
     updatedAt: changedAt,
   });
   await enqueue({
@@ -204,6 +207,23 @@ export async function queueItemUpdate(
     itemId: existing.id,
     baseItemRevision: existing.itemRevision ?? 1,
     changes,
+    ...(changes.favorite !== undefined && { favoriteChangedAt: changedAt }),
+  });
+}
+
+/**
+ * Sets an item's favourite flag as an explicit member action: the row changes at once and one edit
+ * carrying only `favorite` and the action time is queued. Name and crossed-off state are untouched.
+ * Does nothing for an item that is missing or deleted locally.
+ */
+export async function saveFavorite(
+  itemId: string,
+  favorite: boolean,
+): Promise<void> {
+  await db.transaction('rw', writeTables(), async () => {
+    const existing = await db.items.get(itemId);
+    if (!existing || existing.deletedAt !== null) return;
+    await queueItemUpdate(existing, { favorite });
   });
 }
 
@@ -246,6 +266,8 @@ export async function saveItem(
       crossedOffAt: fields.crossedOff
         ? (existing?.crossedOffAt ?? changedAt)
         : null,
+      // A still-unsent create keeps its favourite; a deleted item that is added again starts as not favourite.
+      favorite: existing?.deletedAt === null ? existing.favorite : false,
       version: existing?.version ?? 0,
       itemRevision: existing?.itemRevision ?? 1,
       updatedAt: changedAt,
@@ -283,24 +305,36 @@ export async function removeItem(
   });
 }
 
-/** Deletes the crossed-off items shown for the list; does nothing when there are none. */
+/** The server accepts at most this many ids in one delete-batch request. */
+export const CLEAR_BATCH_SIZE = 500;
+
+/**
+ * Deletes every crossed-off item of the list, favourites included, and queues the deletion as batches of at
+ * most `CLEAR_BATCH_SIZE` ids (one delete-batch request each, sent in order). All batches of one clear share
+ * the same `changedAt`, which is how the sync engine finds the unsent ones when a batch is rejected.
+ * Does nothing, and queues no request, when there are none.
+ */
 export async function clearCrossedOff(listId: string): Promise<void> {
   const changedAt = now();
   await db.transaction('rw', writeTables(), async () => {
-    const crossed = (await db.items.where('listId').equals(listId).toArray())
+    const itemIds = (await db.items.where('listId').equals(listId).toArray())
       .filter((item) => item.crossedOffAt !== null && item.deletedAt === null)
-      .slice(0, 500);
-    if (crossed.length === 0) return;
-    const itemIds = crossed.map((item) => item.id);
+      .map((item) => item.id);
+    if (itemIds.length === 0) return;
     await db.items.where('id').anyOf(itemIds).modify({
       deletedAt: changedAt,
       updatedAt: changedAt,
     });
-    await enqueue({
-      id: uuidv7(),
-      kind: 'deleteItems',
-      listId,
-      body: { itemIds, changedAt },
-    });
+    for (let start = 0; start < itemIds.length; start += CLEAR_BATCH_SIZE) {
+      await enqueue({
+        id: uuidv7(),
+        kind: 'deleteItems',
+        listId,
+        body: {
+          itemIds: itemIds.slice(start, start + CLEAR_BATCH_SIZE),
+          changedAt,
+        },
+      });
+    }
   });
 }

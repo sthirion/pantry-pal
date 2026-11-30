@@ -22,6 +22,8 @@ export function toListItem(row: ItemRow): ListItem {
       row.crossedOffAt === null
         ? null
         : new Date(row.crossedOffAt).toISOString(),
+    // A tombstone never reports a favourite, whatever the stored value.
+    favorite: row.deletedAt === null && row.favorite,
     version: row.version,
     itemRevision: row.itemRevision,
     updatedAt: new Date(row.updatedAt).toISOString(),
