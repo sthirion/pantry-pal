@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import * as addIcon from '@fortawesome/free-solid-svg-icons/faPlus';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useListActions } from '../hooks/useListActions';
 import type { ListsState } from '../hooks/useLists';
 import { CreateListForm } from './CreateListForm';
@@ -102,6 +103,9 @@ export function ListsBrowser({
           </button>
         )}
       </div>
+      <p className="manage-link">
+        <Link to="/manage-items">{t('lists.manage')}</Link>
+      </p>
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}

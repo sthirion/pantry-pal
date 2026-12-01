@@ -18,6 +18,7 @@ export const en = {
     title: 'Lists',
     empty: 'No lists yet. Use Add new list to create your first list.',
     loadError: 'Could not load your lists. Please reload the page.',
+    manage: 'Manage items',
     count: '{{count, number}}',
     noItemsLeft: 'no items left',
     remaining_one: '{{count, number}} item left',
@@ -216,6 +217,41 @@ export const en = {
       confirm_one: 'Remove {{count}} crossed-off item?',
       confirm_other: 'Remove {{count}} crossed-off items?',
       confirmButton: 'Clear crossed off',
+    },
+  },
+  manage: {
+    title: 'Manage items',
+    localError:
+      'Could not read the item names saved on this device. Please reload the page.',
+    unauthorized: 'Your session has expired. Sign in to see item names.',
+    forbidden: 'Access denied. You do not have access to these item names.',
+    empty: 'No item names yet. Names appear here once you add items to a list.',
+    offline: 'You are offline. Showing the item names saved on this device.',
+    offlineNoCache:
+      'You are offline. Connect to the internet to load saved item names. Showing the names that exist only on this device.',
+    offlineUnproven:
+      'You are offline, so saved item names could not be loaded. Connect to the internet to load them.',
+    stale:
+      'Could not refresh saved item names. The names shown may be out of date.',
+    refreshFailedNoNames:
+      'Could not load saved item names. Check your connection and try again.',
+    capNotice:
+      'Shows up to {{count, number}} of the most recently used saved names. Older saved names may not appear.',
+    partialNotice:
+      'Use counts and last-used dates for names that exist only on this device may be incomplete.',
+    search: { label: 'Search item names', clear: 'Clear search' },
+    total_one: '{{count, number}} name',
+    total_other: '{{count, number}} names',
+    results_one: 'Showing {{shown, number}} of {{count, number}} name',
+    results_other: 'Showing {{shown, number}} of {{count, number}} names',
+    noMatch: 'No item names match "{{term}}".',
+    table: {
+      caption: 'Item names with how often and when each was last used',
+      name: 'Name',
+      countHeader: 'Times used',
+      count: '{{count, number}}',
+      lastUsed: 'Last used',
+      dateUnavailable: 'Not available',
     },
   },
   account: {
