@@ -491,7 +491,7 @@ describe('ManageItemsPage accessibility', () => {
       await screen.findByRole('heading', { level: 1, name: 'Manage items' }),
     ).toBeVisible();
     expect(
-      screen.getByRole('searchbox', { name: 'Search item names' }),
+      await screen.findByRole('searchbox', { name: 'Search item names' }),
     ).toBeVisible();
     const table = screen.getByRole('table', {
       name: 'Item names with how often and when each was last used',
