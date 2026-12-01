@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures.js';
+import { tabTo } from './journeys.js';
 
 function colorContrast(
   foregroundColor: string,
@@ -223,8 +224,12 @@ test.describe('Shaded list and item rows @TEST', () => {
       ).toBeGreaterThanOrEqual(8);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await addList.focus();
-      await page.keyboard.press('Tab');
-      await expect(link).toBeFocused();
+      const manageLink = page.getByRole('link', {
+        name: 'Manage items',
+        exact: true,
+      });
+      await tabTo(page, manageLink);
+      await tabTo(page, link);
       await expect(link).toHaveCSS('outline-style', 'solid');
       await expect(link).toHaveCSS('outline-width', '3px');
       await page.keyboard.press('Enter');

@@ -104,7 +104,9 @@ export function ListsBrowser({
         )}
       </div>
       <p className="manage-link">
-        <Link to="/manage-items">{t('lists.manage')}</Link>
+        <Link to="/manage-items" tabIndex={0}>
+          {t('lists.manage')}
+        </Link>
       </p>
       {!loaded && (
         <p role="status" aria-busy="true">
