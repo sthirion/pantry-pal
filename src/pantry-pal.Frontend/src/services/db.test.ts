@@ -69,6 +69,7 @@ async function seedVersion3({
 const legacyRow = (id: string, name: string) => ({
   id,
   name,
+  position: null,
   version: 3,
   updatedAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null,
@@ -81,6 +82,7 @@ const legacyItem = (id: string, over: object = {}) => ({
   crossedOffAt: null,
   version: 1,
   itemRevision: 1,
+  position: null,
   updatedAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null,
   ...over,
@@ -99,13 +101,13 @@ const legacyMeta = () => [
 ];
 
 describe('PantryDb schema versions', () => {
-  it('ends at version 5 so item favourites keep 4 and list favourites take 5', async () => {
+  it('ends at version 7 so item/list favourites keep 4/5 and reordering takes 7', async () => {
     const current = new PantryDb(NAME);
     await current.open();
     const verno = current.verno;
     current.close();
 
-    expect(verno).toBe(5);
+    expect(verno).toBe(7);
   });
 });
 

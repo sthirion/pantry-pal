@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { nameKey } from '@pantry-pal/shared';
 import type {
   ItemField,
+  ItemMoveBody,
   ItemMutationBody,
   ListItem,
   PutItemBody,
@@ -24,8 +25,11 @@ import {
 } from './item-access.js';
 import type { ItemRow, Outcome } from './item-access.js';
 import { recordItemChange } from './item-journal.js';
+import { applyItemMove } from './item-move.js';
+import type { ItemMoveResult } from './item-move.js';
 import { applyItemMutation } from './item-mutation.js';
 import type { ItemMutationResult } from './item-mutation.js';
+import { placeItem } from './item-position.js';
 import {
   changedFields,
   crossedOffAtFor,
@@ -107,8 +111,31 @@ export class ItemService {
           body.favorite === true ? intentAt : undefined,
         );
       }
-      return this.create(tx, itemId, body, key, changedAt, intentAt);
+      return this.create(
+        tx,
+        householdId,
+        listId,
+        itemId,
+        body,
+        key,
+        changedAt,
+        intentAt,
+      );
     });
+    this.publish(householdId, outcome);
+    return outcome.result;
+  }
+
+  /** Reorders an active item inside its favourite group; the later device `movedAt` wins a same-item race. */
+  move(
+    householdId: string,
+    listId: string,
+    itemId: string,
+    body: ItemMoveBody,
+  ): ItemMoveResult {
+    const outcome = this.db.transaction((tx) =>
+      applyItemMove(tx, this.now(), householdId, listId, itemId, body),
+    );
     this.publish(householdId, outcome);
     return outcome.result;
   }
@@ -263,6 +290,26 @@ export class ItemService {
       },
     );
     const version = nextVersion(tx);
+    // An active item that is restored goes to the top of its group; one that is new to its group (undeleted
+    // or regrouped by a favourite change) goes to the end. A crossed-off item is in no group.
+    const restored =
+      existing.deletedAt === null && existing.crossedOffAt !== null;
+    const position =
+      !body.crossedOff &&
+      (existing.deletedAt !== null ||
+        existing.crossedOffAt !== null ||
+        changed.includes('favorite'))
+        ? placeItem(
+            tx,
+            this.now(),
+            existing.householdId,
+            existing.listId,
+            existing.id,
+            target ?? register.favorite,
+            { kind: restored ? 'top' : 'end' },
+            version,
+          )
+        : undefined;
     const row = tx
       .update(listItem)
       .set({
@@ -275,6 +322,11 @@ export class ItemService {
         ),
         favorite: target ?? register.favorite,
         favoriteIntentAt: favorite?.recordAt ?? register.favoriteIntentAt,
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         updatedAt: changedAt,
         deletedAt: null,
         version,
@@ -324,11 +376,30 @@ export class ItemService {
       return { result: { ...base, item: toListItem(row), applied: false } };
     }
     const version = nextVersion(tx);
+    // The item changes favourite group, so an active one lands at the end of its new group.
+    const position =
+      existing.crossedOffAt === null
+        ? placeItem(
+            tx,
+            this.now(),
+            existing.householdId,
+            existing.listId,
+            existing.id,
+            !existing.favorite,
+            { kind: 'end' },
+            version,
+          )
+        : undefined;
     const row = tx
       .update(listItem)
       .set({
         favorite: !existing.favorite,
         favoriteIntentAt: resolution.recordAt,
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         updatedAt: Math.max(changedAt, existing.updatedAt),
         version,
         itemRevision: existing.itemRevision + 1,
@@ -369,6 +440,21 @@ export class ItemService {
       favorite: favorited || target.favorite,
     });
     const version = nextVersion(tx);
+    // A restore goes to the top of the item's group; a re-add that favourites it is new to its group.
+    const restored = target.crossedOffAt !== null && !crossedOff;
+    const position =
+      !crossedOff && (restored || favorited)
+        ? placeItem(
+            tx,
+            this.now(),
+            target.householdId,
+            target.listId,
+            target.id,
+            favorited || target.favorite,
+            { kind: restored ? 'top' : 'end' },
+            version,
+          )
+        : undefined;
     const row = tx
       .update(listItem)
       .set({
@@ -378,6 +464,11 @@ export class ItemService {
           changedAt,
         ),
         ...(favorited && { favorite: true, favoriteIntentAt: favoriteAt }),
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         updatedAt: changedAt,
         version,
         itemRevision: target.itemRevision + (changed.length > 0 ? 1 : 0),
@@ -433,6 +524,8 @@ export class ItemService {
   /** Finalizes the reserved candidate as a live item under exactly one new household version. */
   private create(
     tx: AppTransaction,
+    householdId: string,
+    listId: string,
     id: string,
     body: PutItemBody,
     key: string,
@@ -449,6 +542,16 @@ export class ItemService {
           favorite: true,
           favoriteIntentAt: intentAt,
         }),
+        position: placeItem(
+          tx,
+          this.now(),
+          householdId,
+          listId,
+          id,
+          body.favorite === true,
+          { kind: 'end' },
+          version,
+        ),
         version,
         createdAt: this.now(),
         updatedAt: changedAt,

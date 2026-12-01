@@ -1,4 +1,9 @@
-import { LIST_COLORS, displayName, nameKey } from '@pantry-pal/shared';
+import {
+  LIST_COLORS,
+  comparePositions,
+  displayName,
+  nameKey,
+} from '@pantry-pal/shared';
 import type { ListColor, ShoppingList } from '@pantry-pal/shared';
 
 export const LIST_NAME_MAX = 100;
@@ -18,9 +23,13 @@ export function compareListNames(a: string, b: string): number {
   return collator.compare(a, b);
 }
 
-/** Order inside the favourite and the other group; the one place a user-defined order can replace the name order. */
+/** Order inside the favourite and the other group: the member's order key, then the name for lists without one. */
 export function compareWithinGroup(a: ShoppingList, b: ShoppingList): number {
-  return compareListNames(a.name, b.name);
+  return (
+    comparePositions(a.position ?? null, b.position ?? null) ||
+    compareListNames(a.name, b.name) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
 }
 
 /** Favourites first, then the others, each group in `compareWithinGroup` order. */

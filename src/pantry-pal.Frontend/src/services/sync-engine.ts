@@ -161,6 +161,32 @@ function toRequest(m: QueuedMutation): {
         path: `/api/lists/${enc(m.listId)}/items/${enc(m.itemId)}?changedAt=${enc(m.changedAt)}`,
         init: { method: 'DELETE' },
       };
+    case 'moveList':
+      return {
+        path: `/api/lists/${enc(m.listId)}`,
+        init: {
+          method: 'PUT',
+          body: {
+            moveRevision: m.id,
+            baseListRevision: m.baseListRevision,
+            position: m.position,
+            movedAt: m.movedAt,
+          },
+        },
+      };
+    case 'moveItem':
+      return {
+        path: `/api/lists/${enc(m.listId)}/items/${enc(m.itemId)}`,
+        init: {
+          method: 'PUT',
+          body: {
+            moveRevision: m.id,
+            baseItemRevision: m.baseItemRevision,
+            position: m.position,
+            movedAt: m.movedAt,
+          },
+        },
+      };
     case 'deleteItems':
       return {
         path: `/api/lists/${enc(m.listId)}/items/delete-batch`,

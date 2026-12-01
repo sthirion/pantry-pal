@@ -6,6 +6,7 @@ import type {
   ListChanges,
   ListColor,
   ListField,
+  MoveRejectionCode,
   OutboxMutation,
 } from '@pantry-pal/shared';
 
@@ -34,10 +35,38 @@ export interface UpdateListMutation {
   changes: ListChanges;
 }
 
+/**
+ * A reorder of a list the server already knows. `id` is the move revision: the replay key and the tie-break
+ * when two moves carry the same `movedAt`. `movedAt` is the device time of the member's action, captured when
+ * the move was queued, never at replay.
+ */
+export interface MoveListMutation {
+  id: string;
+  kind: 'moveList';
+  listId: string;
+  baseListRevision: number;
+  position: string;
+  movedAt: string;
+}
+
+/** A reorder of an active item the server already knows; see `MoveListMutation`. */
+export interface MoveItemMutation {
+  id: string;
+  kind: 'moveItem';
+  listId: string;
+  itemId: string;
+  baseItemRevision: number;
+  position: string;
+  movedAt: string;
+}
+
+export type MoveMutation = MoveListMutation | MoveItemMutation;
+
 export type QueuedMutation =
   | OutboxMutation
   | UpdateItemMutation
-  | UpdateListMutation;
+  | UpdateListMutation
+  | MoveMutation;
 
 /** Why a queued edit stopped: a stable server code, `rejected` for any other non-accepted status, or `missingFavoriteTime` for a favourite change without its action time. */
 export type BlockReason =
@@ -70,6 +99,30 @@ export interface ConflictRecord {
   itemId: string;
   conflicts: ItemMutationConflict[];
   recordedAt: string;
+}
+
+/** Why a move was not applied: a stable server code, or `rejected` for any other non-accepted status. */
+export type MoveReviewReason = MoveRejectionCode | 'rejected';
+
+/**
+ * A move the server did not accept, kept for the member until dismissed. At most one per list or item
+ * (`key`); the row shows the server's order meanwhile, never a nearby position the member did not choose.
+ */
+export interface MoveReviewRecord {
+  /** `list:<id>` or `item:<id>`. */
+  key: string;
+  kind: 'list' | 'item';
+  targetId: string;
+  /** The list an item belongs to; the lists screen shows list reviews, a list page its items'. */
+  listId: string | null;
+  attemptedPosition: string;
+  reason: MoveReviewReason;
+  status: number;
+  recordedAt: string;
+}
+
+export function moveReviewKey(kind: 'list' | 'item', id: string): string {
+  return `${kind}:${id}`;
 }
 
 export type ListFieldValue = string | boolean | ListColor | null;

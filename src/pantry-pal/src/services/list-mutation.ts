@@ -16,6 +16,7 @@ import { listMutationReceipt, shoppingList } from '../db/schema.js';
 import { findList, findLiveByKey, toShoppingList } from './list-access.js';
 import type { ListRow, Outcome } from './list-access.js';
 import { listFieldsChangedAfter, recordListChange } from './list-journal.js';
+import { placeList } from './list-position.js';
 import { canonicalListChanges, mergeListChanges } from './list-rules.js';
 
 export type ListMutationResult =
@@ -156,6 +157,18 @@ export function applyListMutation(
       throw new HTTPException(409);
     }
     version = nextVersion(tx);
+    // A list that changes favourite group is new to that group, so it lands at its end.
+    const position = changed.includes('favorite')
+      ? placeList(
+          tx,
+          now,
+          householdId,
+          listId,
+          body.changes.favorite === true,
+          { kind: 'end' },
+          version,
+        )
+      : undefined;
     row = tx
       .update(shoppingList)
       .set({
@@ -168,6 +181,11 @@ export function applyListMutation(
           favorite: body.changes.favorite,
         }),
         ...(changed.includes('color') && { color: body.changes.color }),
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         version,
         listRevision: existing.listRevision + 1,
       })

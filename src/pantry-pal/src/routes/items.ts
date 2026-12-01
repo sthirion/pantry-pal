@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   changedAtSchema,
   deleteItemsBodySchema,
+  itemMoveBodySchema,
   itemMutationBodySchema,
   putItemBodySchema,
   uuidSchema,
@@ -20,6 +21,12 @@ const itemParamSchema = z.object({ listId: uuidSchema, itemId: uuidSchema });
 const deleteQuerySchema = z.object({ changedAt: changedAtSchema });
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 const MUTATION_KEYS = ['mutationId', 'baseItemRevision', 'changes'];
+const MOVE_KEYS = ['moveRevision', 'position', 'movedAt'];
+
+/** A body naming any move field is a reorder, checked before the mutation fields it may share. */
+function isItemMoveRequest(body: Record<string, unknown>): boolean {
+  return MOVE_KEYS.some((key) => key in body);
+}
 
 /** A body naming any mutation field is a changed-field mutation; anything else is the legacy upsert. */
 function isItemMutationRequest(body: Record<string, unknown>): boolean {
@@ -42,6 +49,22 @@ export function registerItemRoutes(
     const raw = await collect(details, () =>
       parseJsonBody(c, jsonObjectSchema),
     );
+
+    if (raw && isItemMoveRequest(raw)) {
+      const move = await collect(details, () =>
+        parseWith(itemMoveBodySchema, raw),
+      );
+      if (!params || !move) throw new ValidationError(details);
+      const outcome = deps.items.move(
+        c.get('householdId'),
+        params.listId,
+        params.itemId,
+        move,
+      );
+      return outcome.status === 'accepted'
+        ? c.json(outcome.response, 200)
+        : mutationRejectionResponse(c, outcome);
+    }
 
     if (raw && isItemMutationRequest(raw)) {
       const mutation = await collect(details, () =>

@@ -86,8 +86,13 @@ describe('database', () => {
     const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
       entries: { tag: string }[];
     };
+    const laterTags = [
+      '0005_favorite_items',
+      '0006_list_favorite_color',
+      '0007_reorder_positions',
+    ];
     journal.entries = journal.entries.filter(
-      (entry) => !entry.tag.includes('favorite'),
+      (entry) => !laterTags.includes(entry.tag),
     );
     fs.writeFileSync(journalPath, JSON.stringify(journal));
     const sqlite = openSqlite(path.join(dir, 'pantry.db'));
@@ -98,7 +103,7 @@ describe('database', () => {
     ).not.toContainEqual(expect.objectContaining({ name: 'favorite' }));
     sqlite
       .prepare(
-        "INSERT INTO shopping_list VALUES ('l1', 'h', 'A', 'a', 1, 1, 1, NULL)",
+        "INSERT INTO shopping_list (id, household_id, name, name_key, version, created_at, updated_at, deleted_at) VALUES ('l1', 'h', 'A', 'a', 1, 1, 1, NULL)",
       )
       .run();
     const insertItem = sqlite.prepare(

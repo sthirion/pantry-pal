@@ -6,10 +6,9 @@ import type {
   ApiErrorCode,
   ApiErrorDetail,
   ItemMutationRejection,
-  ItemMutationRejectionCode,
   ListItem,
   ListMutationRejection,
-  ListMutationRejectionCode,
+  MoveRejectionCode,
   ShoppingList,
 } from '@pantry-pal/shared';
 
@@ -91,18 +90,19 @@ export function forbiddenResponse(c: Context): Response {
   return errorResponse(c, ERROR_ROWS[403]!);
 }
 
-const MUTATION_REJECTION_MESSAGES: Record<ItemMutationRejectionCode, string> = {
+const MUTATION_REJECTION_MESSAGES: Record<MoveRejectionCode, string> = {
   BASE_VERSION_EXPIRED:
     'The base item revision is older than retained history.',
   BASE_VERSION_AHEAD: 'The base item revision is newer than the item.',
   MUTATION_ID_REUSED: 'The mutation id was already used for other content.',
+  position_conflict: 'The move no longer fits the item.',
 };
 
 /** `409` for a rejected item mutation: the stable code plus the authorized current item state. */
 export function mutationRejectionResponse(
   c: Context,
   rejection: {
-    code: ItemMutationRejectionCode;
+    code: MoveRejectionCode;
     item: ListItem;
     itemRevision: number;
     version: number;
@@ -120,21 +120,19 @@ export function mutationRejectionResponse(
   return c.json(body, 409);
 }
 
-const LIST_MUTATION_REJECTION_MESSAGES: Record<
-  ListMutationRejectionCode,
-  string
-> = {
+const LIST_MUTATION_REJECTION_MESSAGES: Record<MoveRejectionCode, string> = {
   BASE_VERSION_EXPIRED:
     'The base list revision is older than retained history.',
   BASE_VERSION_AHEAD: 'The base list revision is newer than the list.',
   MUTATION_ID_REUSED: 'The mutation id was already used for other content.',
+  position_conflict: 'The move no longer fits the list.',
 };
 
 /** `409` for a rejected list mutation: the stable code plus the authorized current list state. */
 export function listMutationRejectionResponse(
   c: Context,
   rejection: {
-    code: ListMutationRejectionCode;
+    code: MoveRejectionCode;
     list: ShoppingList;
     listRevision: number;
     version: number;
