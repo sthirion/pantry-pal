@@ -37,7 +37,8 @@ function preMigrationFolder(): string {
     ),
   ) as { entries: Array<{ tag: string }> };
   const entries = journal.entries.filter(
-    (e) => e.tag !== '0007_reorder_positions',
+    (e) =>
+      e.tag !== '0007_reorder_positions' && e.tag !== '0008_push_notifications',
   );
   fs.writeFileSync(
     path.join(folder, 'meta', '_journal.json'),
@@ -132,13 +133,13 @@ afterEach(() => {
 });
 
 describe('migration 0007 reorder positions', () => {
-  it('registers 0007 last in the journal with an increasing timestamp', () => {
+  it('registers 0007 before 0008 in the journal with increasing timestamps', () => {
     const entries = journalEntries();
 
-    expect(entries.at(-1)?.tag).toBe('0007_reorder_positions');
-    expect(entries.map((e) => e.tag).slice(-2)).toEqual([
+    expect(entries.map((e) => e.tag).slice(-3)).toEqual([
       '0006_list_favorite_color',
       '0007_reorder_positions',
+      '0008_push_notifications',
     ]);
     const whens = entries.map((e) => e.when);
     expect(whens).toEqual([...whens].sort((a, b) => a - b));

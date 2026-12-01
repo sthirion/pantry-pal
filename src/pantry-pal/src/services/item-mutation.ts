@@ -28,6 +28,7 @@ import {
   crossedOffAtFor,
   mergeChanges,
 } from './item-rules.js';
+import { changeBetween } from './notification-events.js';
 
 export type ItemMutationResult =
   | { status: 'accepted'; response: ItemMutationResponse }
@@ -280,5 +281,6 @@ export function applyItemMutation(
       response: accept(tx, body.mutationId, row, changed, conflicts, false),
     },
     version,
+    changes: changeBetween(existing, row),
   };
 }

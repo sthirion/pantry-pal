@@ -347,9 +347,10 @@ test.describe('Wide layout @TEST', () => {
 
     test('deleting the open list returns focus to the Lists heading and clears the announcement', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const kept = await startWithList(page, sam, 'Kept');
+      const { sam: member } = syncPair(testInfo);
+      const kept = await startWithList(page, member, 'Kept');
       const removed = uniqueName('Removed');
       await createList(page, removed);
       await openList(page, removed);

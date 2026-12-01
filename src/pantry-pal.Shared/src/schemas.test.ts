@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changedAtSchema,
   deleteItemsBodySchema,
+  isSafePushEndpoint,
   itemChangesSchema,
   itemMoveBodySchema,
   itemMutationBodySchema,
@@ -10,12 +11,16 @@ import {
   listColorSchema,
   listMoveBodySchema,
   listMutationBodySchema,
+  notificationSettingsQuerySchema,
   movedAtSchema,
   positionSchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
+  removeSubscriptionBodySchema,
+  saveSubscriptionBodySchema,
   sinceQuerySchema,
+  updateNotificationSettingsBodySchema,
   uuidSchema,
 } from './schemas.js';
 
@@ -1005,5 +1010,219 @@ describe('uuidSchema', () => {
 
   it.each(['abc', ''])('rejects %j', (value) => {
     expect(uuidSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+const PUSH_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/abc123';
+const subscriptionBody = (overrides: Record<string, unknown> = {}) => ({
+  subscription: {
+    endpoint: PUSH_ENDPOINT,
+    keys: { p256dh: 'BNc_-p256dh', auth: 'auth_-secret' },
+  },
+  applicationServerKeyId: 'key-1',
+  ...overrides,
+});
+
+describe('isSafePushEndpoint', () => {
+  it.each([
+    PUSH_ENDPOINT,
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://web.push.apple.com/QGx',
+    'https://example.com.:443/path?x=1',
+  ])('accepts %s', (endpoint) => {
+    expect(isSafePushEndpoint(endpoint)).toBe(true);
+  });
+
+  it.each([
+    ['plain http', 'http://fcm.googleapis.com/send/a'],
+    ['an IPv4 literal', 'https://127.0.0.1/send'],
+    ['a numeric-form IPv4 literal', 'https://2130706433/send'],
+    ['an IPv6 literal', 'https://[::1]/send'],
+    ['a single-label host', 'https://intranet/send'],
+    ['localhost', 'https://localhost/send'],
+    ['a localhost subdomain', 'https://app.localhost/send'],
+    ['an .internal host', 'https://metadata.internal/send'],
+    ['a non-default port', 'https://fcm.googleapis.com:8443/send'],
+    ['embedded credentials', 'https://user:pw@fcm.googleapis.com/send'],
+    ['a fragment', 'https://fcm.googleapis.com/send#frag'],
+    ['a non-URL string', 'not a url'],
+    ['an empty string', ''],
+  ])('rejects %s', (_label, endpoint) => {
+    expect(isSafePushEndpoint(endpoint)).toBe(false);
+  });
+});
+
+describe('saveSubscriptionBodySchema', () => {
+  it('accepts a browser subscription with its key id', () => {
+    expect(saveSubscriptionBodySchema.parse(subscriptionBody())).toEqual(
+      subscriptionBody(),
+    );
+  });
+
+  it.each([
+    ['userId', { userId: 'u1' }],
+    ['householdId', { householdId: 'h1' }],
+    ['recipientId', { recipientId: 'u2' }],
+  ])('rejects an unknown top-level field %s', (_field, extra) => {
+    const result = saveSubscriptionBodySchema.safeParse(
+      subscriptionBody(extra),
+    );
+    expect(failingPath(result)).toEqual(['']);
+  });
+
+  it('rejects an unknown field inside subscription and keys', () => {
+    const body = subscriptionBody();
+    const withExtraKey = {
+      ...body,
+      subscription: {
+        ...body.subscription,
+        expirationTime: null,
+        keys: { ...body.subscription.keys, extra: 'x' },
+      },
+    };
+    expect(
+      failingPath(saveSubscriptionBodySchema.safeParse(withExtraKey)).sort(),
+    ).toEqual(['subscription', 'subscription.keys']);
+  });
+
+  it('rejects an endpoint over 2,048 characters and accepts exactly 2,048', () => {
+    const base = 'https://fcm.googleapis.com/';
+    const at = (n: number) =>
+      subscriptionBody({
+        subscription: {
+          endpoint: base + 'a'.repeat(n - base.length),
+          keys: { p256dh: 'p', auth: 'a' },
+        },
+      });
+    expect(saveSubscriptionBodySchema.safeParse(at(2048)).success).toBe(true);
+    expect(failingPath(saveSubscriptionBodySchema.safeParse(at(2049)))).toEqual(
+      ['subscription.endpoint'],
+    );
+  });
+
+  it('rejects p256dh over 128 and auth over 64 characters', () => {
+    const body = subscriptionBody({
+      subscription: {
+        endpoint: PUSH_ENDPOINT,
+        keys: { p256dh: 'a'.repeat(129), auth: 'b'.repeat(65) },
+      },
+    });
+    expect(failingPath(saveSubscriptionBodySchema.safeParse(body))).toEqual([
+      'subscription.keys.p256dh',
+      'subscription.keys.auth',
+    ]);
+  });
+
+  it('accepts p256dh of 128 and auth of 64 characters', () => {
+    const body = subscriptionBody({
+      subscription: {
+        endpoint: PUSH_ENDPOINT,
+        keys: { p256dh: 'a'.repeat(128), auth: 'b'.repeat(64) },
+      },
+    });
+    expect(saveSubscriptionBodySchema.safeParse(body).success).toBe(true);
+  });
+
+  it.each(['not base64url!', 'has space', 'pad=='])(
+    'rejects a key that is not base64url: %j',
+    (auth) => {
+      const body = subscriptionBody({
+        subscription: {
+          endpoint: PUSH_ENDPOINT,
+          keys: { p256dh: 'abc', auth },
+        },
+      });
+      expect(failingPath(saveSubscriptionBodySchema.safeParse(body))).toEqual([
+        'subscription.keys.auth',
+      ]);
+    },
+  );
+
+  it('rejects an unsafe endpoint and a missing key id', () => {
+    const body = subscriptionBody({
+      subscription: {
+        endpoint: 'https://127.0.0.1/x',
+        keys: { p256dh: 'abc', auth: 'abc' },
+      },
+      applicationServerKeyId: undefined,
+    });
+    expect(failingPath(saveSubscriptionBodySchema.safeParse(body))).toEqual([
+      'subscription.endpoint',
+      'applicationServerKeyId',
+    ]);
+  });
+});
+
+describe('removeSubscriptionBodySchema', () => {
+  it('accepts only an endpoint', () => {
+    expect(
+      removeSubscriptionBodySchema.parse({ endpoint: PUSH_ENDPOINT }),
+    ).toEqual({ endpoint: PUSH_ENDPOINT });
+    expect(
+      removeSubscriptionBodySchema.safeParse({
+        endpoint: PUSH_ENDPOINT,
+        userId: 'u1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a missing and an unsafe endpoint', () => {
+    expect(removeSubscriptionBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      removeSubscriptionBodySchema.safeParse({ endpoint: 'http://x.com/a' })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe('updateNotificationSettingsBodySchema', () => {
+  it('accepts a boolean enabled with an endpoint', () => {
+    expect(
+      updateNotificationSettingsBodySchema.parse({
+        enabled: false,
+        endpoint: PUSH_ENDPOINT,
+      }),
+    ).toEqual({ enabled: false, endpoint: PUSH_ENDPOINT });
+  });
+
+  it.each([
+    ['"true"', 'true'],
+    ['1', 1],
+    ['null', null],
+  ])('rejects enabled as %s', (_label, enabled) => {
+    const result = updateNotificationSettingsBodySchema.safeParse({
+      enabled,
+      endpoint: PUSH_ENDPOINT,
+    });
+    expect(failingPath(result)).toEqual(['enabled']);
+  });
+
+  it('rejects unknown fields', () => {
+    expect(
+      updateNotificationSettingsBodySchema.safeParse({
+        enabled: true,
+        endpoint: PUSH_ENDPOINT,
+        subscriptionId: 's1',
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('notificationSettingsQuerySchema', () => {
+  it('accepts no endpoint and a safe endpoint', () => {
+    expect(notificationSettingsQuerySchema.parse({})).toEqual({});
+    expect(
+      notificationSettingsQuerySchema.parse({ endpoint: PUSH_ENDPOINT }),
+    ).toEqual({ endpoint: PUSH_ENDPOINT });
+  });
+
+  it('rejects an unsafe endpoint and unknown parameters', () => {
+    expect(
+      notificationSettingsQuerySchema.safeParse({ endpoint: 'http://a.b/c' })
+        .success,
+    ).toBe(false);
+    expect(
+      notificationSettingsQuerySchema.safeParse({ householdId: 'h1' }).success,
+    ).toBe(false);
   });
 });

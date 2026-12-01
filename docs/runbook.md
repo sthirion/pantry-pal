@@ -450,3 +450,33 @@ Applies to any failed check, failed command, closed session, or interruption aft
 5. After recovery, check health and record the outcome as failed with the cause. Rerun the test in a new window only after the cause is fixed.
 
 If the session closed, set `S` and `W` again (the `$W` folder name is in your terminal history and in the `ls /root` listing), redefine `sums` and `put`, and check `systemctl is-active pantry-pal` before anything else.
+
+## VAPID key setup and rotation
+
+Push notifications use Web Push VAPID keys. Store private key material in `/opt/pantry-pal/shared/.env` only; never commit it or print it in logs.
+
+Required variables:
+
+```text
+VAPID_PRIVATE_KEY=<private key>
+VAPID_PUBLIC_KEY=<matching public key>
+VAPID_SUBJECT=mailto:<operator-address>
+VAPID_ACTIVE_KEY_ID=<stable key identifier>
+```
+
+Before enabling notifications, generate a pairing with `npx web-push generate-vapid-keys` on an operator workstation, store the private key in the service env file, and store the public key and key ID in the matching server variables. Restart the service and verify `GET /api/notifications/vapid-public-key` returns only the public key and key ID.
+
+For rotation, set the new pair as active and retain the old pair for the overlap window:
+
+```text
+VAPID_ACTIVE_KEY_ID=<new key id>
+VAPID_PRIVATE_KEY=<new private key>
+VAPID_PUBLIC_KEY=<new public key>
+VAPID_PREVIOUS_KEY_ID=<old key id>
+VAPID_PREVIOUS_PRIVATE_KEY=<old private key>
+VAPID_PREVIOUS_PUBLIC_KEY=<old public key>
+```
+
+Keep the previous pair configured for seven days. During overlap, the browser subscription is compared with the stored `applicationServerKeyId` and is replaced with a subscription for the active key when the IDs differ. The browser still has permission; re-subscription does not ask for permission again unless the browser reports a denied or unsupported state.
+
+After seven days with no active subscriptions tied to the previous key ID, remove the previous variables and restart. If a subscriber remains tied to the old key after the overlap expires, it is expected to fail delivery and must be re-subscribed from the settings page. Never use a private key in a URL, API response, notification payload, browser local storage, or support ticket.

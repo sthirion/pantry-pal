@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { apiRoot, loadConfig } from './config.js';
+import { newVapidKeys, VAPID_SUBJECT, vapidEnv } from './vapid-keys.harness.js';
 
 const SECRET = 'x'.repeat(32);
 
@@ -142,5 +143,107 @@ describe('loadConfig auth settings', () => {
     expect(() => loadConfig({ BETTER_AUTH_URL: 'nope' })).toThrow(
       /BETTER_AUTH_URL/,
     );
+  });
+});
+
+describe('loadConfig VAPID settings', () => {
+  it('leaves push off when no VAPID value is set', () => {
+    expect(loadConfig({}).vapid).toBeUndefined();
+  });
+
+  it('reads the active pair with a stable key id derived from the public key', () => {
+    const keys = newVapidKeys();
+
+    const first = loadConfig(vapidEnv(keys)).vapid;
+    const second = loadConfig(vapidEnv(keys)).vapid;
+
+    expect(first).toEqual({
+      subject: VAPID_SUBJECT,
+      active: { ...keys, id: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/) },
+    });
+    expect(second?.active.id).toBe(first?.active.id);
+  });
+
+  it('keeps the retired pair during a rotation overlap with its own id', () => {
+    const active = newVapidKeys();
+    const previous = newVapidKeys();
+
+    const vapid = loadConfig(vapidEnv(active, previous)).vapid;
+
+    expect(vapid?.previous).toMatchObject(previous);
+    expect(vapid?.previous?.id).not.toBe(vapid?.active.id);
+  });
+
+  it('accepts an https subject', () => {
+    const env = { ...vapidEnv(), VAPID_SUBJECT: 'https://pantry.example/c' };
+
+    expect(loadConfig(env).vapid?.subject).toBe('https://pantry.example/c');
+  });
+
+  it.each(['VAPID_SUBJECT', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY'])(
+    'rejects a setup that is missing %s',
+    (name) => {
+      const env: Record<string, string> = vapidEnv();
+      delete env[name];
+
+      expect(() => loadConfig(env)).toThrow(/must be set together/);
+    },
+  );
+
+  it.each([
+    ['plain text', 'ops@pantry.example'],
+    ['an http URL', 'http://pantry.example'],
+    ['an empty mailto', 'mailto:'],
+  ])('rejects a subject that is %s', (_label, subject) => {
+    expect(() => loadConfig({ ...vapidEnv(), VAPID_SUBJECT: subject })).toThrow(
+      /VAPID_SUBJECT/,
+    );
+  });
+
+  it('rejects a public key of the wrong length', () => {
+    expect(() =>
+      loadConfig({ ...vapidEnv(), VAPID_PUBLIC_KEY: 'AAAA' }),
+    ).toThrow(/VAPID_PUBLIC_KEY.*65-byte/);
+  });
+
+  it('rejects a private key of the wrong length without echoing it', () => {
+    const bad = 'short-private-key-value';
+
+    const attempt = () => loadConfig({ ...vapidEnv(), VAPID_PRIVATE_KEY: bad });
+
+    expect(attempt).toThrow(/VAPID_PRIVATE_KEY.*32-byte/);
+    expect(attempt).not.toThrow(new RegExp(bad));
+  });
+
+  it('rejects a private key that does not belong to the public key', () => {
+    const env = {
+      ...vapidEnv(),
+      VAPID_PRIVATE_KEY: newVapidKeys().privateKey,
+    };
+
+    expect(() => loadConfig(env)).toThrow(/does not match/);
+  });
+
+  it('rejects a half-set previous pair', () => {
+    const env = { ...vapidEnv(), VAPID_PREVIOUS_PUBLIC_KEY: 'x' };
+
+    expect(() => loadConfig(env)).toThrow(/VAPID_PREVIOUS.*together/);
+  });
+
+  it('rejects a previous pair without an active pair', () => {
+    const previous = newVapidKeys();
+
+    expect(() =>
+      loadConfig({
+        VAPID_PREVIOUS_PUBLIC_KEY: previous.publicKey,
+        VAPID_PREVIOUS_PRIVATE_KEY: previous.privateKey,
+      }),
+    ).toThrow(/VAPID_PREVIOUS_\* requires/);
+  });
+
+  it('rejects a previous pair equal to the active pair', () => {
+    const keys = newVapidKeys();
+
+    expect(() => loadConfig(vapidEnv(keys, keys))).toThrow(/must differ/);
   });
 });

@@ -90,6 +90,7 @@ describe('database', () => {
       '0005_favorite_items',
       '0006_list_favorite_color',
       '0007_reorder_positions',
+      '0008_push_notifications',
     ];
     journal.entries = journal.entries.filter(
       (entry) => !laterTags.includes(entry.tag),

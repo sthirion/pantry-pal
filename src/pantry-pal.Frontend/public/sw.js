@@ -1,7 +1,118 @@
-// Pantry Pal service worker: caches the app shell so the installed app opens offline.
+// Pantry Pal service worker: caches the app shell so the installed app opens offline and shows push notifications.
 // API requests are never cached here; offline data is handled by the app's own sync layer.
 const SHELL_CACHE = 'pantry-pal-shell-v1';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
+
+const LISTS_PATH = '/lists';
+const LIST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_TEXT_LENGTH = 3000;
+// Shown when a push arrives without usable content; it names no household, list or item.
+const GENERIC_MESSAGE = {
+  title: 'Pantry Pal',
+  body: 'Your shared lists have changed.',
+};
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// One live list opens that list; several lists, a deleted list or a malformed list reference open the lists screen.
+function pathForLists(lists) {
+  if (!Array.isArray(lists)) return LISTS_PATH;
+  const ids = new Set();
+  for (const entry of lists) {
+    if (!isPlainObject(entry) || typeof entry.id !== 'string') {
+      return LISTS_PATH;
+    }
+    if (entry.deleted === true || !LIST_ID_PATTERN.test(entry.id)) {
+      return LISTS_PATH;
+    }
+    ids.add(entry.id);
+  }
+  return ids.size === 1 ? `${LISTS_PATH}/${[...ids][0]}` : LISTS_PATH;
+}
+
+// Expected payload: { title, body, lists?: [{ id, deleted? }], badge?: number }.
+function readPushMessage(event) {
+  let payload;
+  try {
+    payload = event.data ? event.data.json() : undefined;
+  } catch {
+    payload = undefined;
+  }
+  if (
+    !isPlainObject(payload) ||
+    typeof payload.title !== 'string' ||
+    typeof payload.body !== 'string'
+  ) {
+    return { ...GENERIC_MESSAGE, path: LISTS_PATH };
+  }
+  return {
+    title: payload.title.slice(0, MAX_TEXT_LENGTH),
+    body: payload.body.slice(0, MAX_TEXT_LENGTH),
+    path: pathForLists(payload.lists),
+    badge: payload.badge,
+  };
+}
+
+// The Badging API is missing in some browsers and can be refused; neither may break the notification.
+async function applyBadge(count) {
+  if (!Number.isInteger(count) || count < 0) return;
+  try {
+    if (count > 0) await self.navigator.setAppBadge?.(count);
+    else await self.navigator.clearAppBadge?.();
+  } catch {
+    // Ignored: the badge is an extra.
+  }
+}
+
+// Only the lists screen and a single list can be opened from a notification, whatever its data says.
+function safePath(data) {
+  const path = isPlainObject(data) ? data.path : undefined;
+  if (typeof path === 'string' && path.startsWith(`${LISTS_PATH}/`)) {
+    return LIST_ID_PATTERN.test(path.slice(LISTS_PATH.length + 1))
+      ? path
+      : LISTS_PATH;
+  }
+  return LISTS_PATH;
+}
+
+async function openApp(path) {
+  const target = new URL(path, self.location.origin).href;
+  const windows = await self.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true,
+  });
+  for (const client of windows) {
+    if (new URL(client.url).origin !== self.location.origin) continue;
+    try {
+      await client.focus();
+      return await client.navigate(target);
+    } catch {
+      // This window cannot be steered; try the next one, then open a new window.
+    }
+  }
+  return self.clients.openWindow(target);
+}
+
+self.addEventListener('push', (event) => {
+  const message = readPushMessage(event);
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(message.title, {
+        body: message.body,
+        icon: '/icons/icon-192.png',
+        data: { path: message.path },
+      }),
+      applyBadge(message.badge),
+    ]),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openApp(safePath(event.notification.data)));
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

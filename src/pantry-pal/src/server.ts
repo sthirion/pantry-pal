@@ -7,6 +7,8 @@ import {
   startJournalPruneScheduler,
   startMaintenanceScheduler,
 } from './services/maintenance-service.js';
+import { startNotificationCleanup } from './services/notification-cleanup.js';
+import { PushSubscriptionStore } from './services/push-subscription-store.js';
 
 /** Loads config, opens and migrates the database, then listens. Throws before listening on any failure. */
 export function startServer(env: NodeJS.ProcessEnv = process.env) {
@@ -17,6 +19,16 @@ export function startServer(env: NodeJS.ProcessEnv = process.env) {
   const maintenance = new MaintenanceService(db);
   const stopMaintenance = startMaintenanceScheduler(maintenance);
   const stopJournalPruning = startJournalPruneScheduler(maintenance);
+  const stopNotificationCleanup = startNotificationCleanup(
+    new PushSubscriptionStore(db),
+    {
+      keyIds: config.vapid
+        ? [config.vapid.active.id, config.vapid.previous?.id].filter(
+            (id) => id !== undefined,
+          )
+        : undefined,
+    },
+  );
   const server = serve({
     fetch: app.fetch,
     port: config.port,
@@ -25,6 +37,7 @@ export function startServer(env: NodeJS.ProcessEnv = process.env) {
   server.on('close', () => {
     stopMaintenance();
     stopJournalPruning();
+    stopNotificationCleanup();
   });
   return server;
 }

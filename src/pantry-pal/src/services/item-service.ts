@@ -42,6 +42,8 @@ import {
   resolveFavorite,
 } from './item-rules.js';
 import type { FavoriteResolution } from './item-rules.js';
+import { changeBetween, emitChanges } from './notification-events.js';
+import type { ItemChangeSink } from './notification-events.js';
 
 export interface PutItemResult {
   created: boolean;
@@ -62,14 +64,19 @@ export class ItemService {
     private readonly db: AppDatabase,
     private readonly hub: HouseholdEventHub,
     private readonly now: () => number = Date.now,
+    private readonly sink?: ItemChangeSink,
   ) {}
 
-  /** Upsert by client id with last-write-wins, same-name merge, undelete and rename conflict detection. */
+  /**
+   * Upsert by client id with last-write-wins, same-name merge, undelete and rename conflict detection.
+   * `actorId` is the writing user; without it the write notifies nobody.
+   */
   put(
     householdId: string,
     listId: string,
     itemId: string,
     body: PutItemBody,
+    actorId?: string,
   ): PutItemResult {
     const changedAt = this.clamp(body.changedAt);
     // A favourite intent counts at the device's own action time, so it is never clamped to the server clock.
@@ -122,7 +129,7 @@ export class ItemService {
         intentAt,
       );
     });
-    this.publish(householdId, outcome);
+    this.publish(householdId, outcome, actorId);
     return outcome.result;
   }
 
@@ -146,11 +153,12 @@ export class ItemService {
     listId: string,
     itemId: string,
     body: ItemMutationBody,
+    actorId?: string,
   ): ItemMutationResult {
     const outcome = this.db.transaction((tx) =>
       applyItemMutation(tx, this.now(), householdId, listId, itemId, body),
     );
-    this.publish(householdId, outcome);
+    this.publish(householdId, outcome, actorId);
     return outcome.result;
   }
 
@@ -160,6 +168,7 @@ export class ItemService {
     listId: string,
     itemId: string,
     changedAtIso: string,
+    actorId?: string,
   ): DeleteItemResult {
     const changedAt = this.clamp(changedAtIso);
     const outcome = this.db.transaction((tx): Outcome<DeleteItemResult> => {
@@ -182,9 +191,13 @@ export class ItemService {
         })
         .where(eq(listItem.id, itemId))
         .run();
-      return { result: { status: 'deleted' }, version };
+      return {
+        result: { status: 'deleted' },
+        version,
+        changes: changeBetween(existing, { ...existing, deletedAt: changedAt }),
+      };
     });
-    this.publish(householdId, outcome);
+    this.publish(householdId, outcome, actorId);
     return outcome.result;
   }
 
@@ -194,6 +207,7 @@ export class ItemService {
     listId: string,
     itemIds: string[],
     changedAtIso: string,
+    actorId?: string,
   ): void {
     const changedAt = this.clamp(changedAtIso);
     const ids = [...new Set(itemIds)];
@@ -208,10 +222,10 @@ export class ItemService {
         throw new HTTPException(403);
       }
       if (rows.some((row) => row.listId !== listId)) throw onOtherList();
-      const eligible = rows
-        .filter((row) => isBatchEligible(row, changedAt))
-        .map((row) => row.id);
-      if (eligible.length === 0) return { result: undefined };
+      const eligibleRows = rows.filter((row) =>
+        isBatchEligible(row, changedAt),
+      );
+      if (eligibleRows.length === 0) return { result: undefined };
       const version = nextVersion(tx);
       tx.update(listItem)
         .set({
@@ -220,21 +234,37 @@ export class ItemService {
           updatedAt: changedAt,
           version,
         })
-        .where(inArray(listItem.id, eligible))
+        .where(
+          inArray(
+            listItem.id,
+            eligibleRows.map((row) => row.id),
+          ),
+        )
         .run();
-      return { result: undefined, version };
+      return {
+        result: undefined,
+        version,
+        changes: eligibleRows.flatMap((row) =>
+          changeBetween(row, { ...row, deletedAt: changedAt }),
+        ),
+      };
     });
-    this.publish(householdId, outcome);
+    this.publish(householdId, outcome, actorId);
   }
 
   private clamp(changedAtIso: string): number {
     return Math.min(Date.parse(changedAtIso), this.now());
   }
 
-  private publish(householdId: string, outcome: Outcome<unknown>): void {
+  private publish(
+    householdId: string,
+    outcome: Outcome<unknown>,
+    actorId?: string,
+  ): void {
     if (outcome.version !== undefined) {
       this.hub.publish(householdId, outcome.version);
     }
+    emitChanges(this.sink, actorId, householdId, outcome.changes);
   }
 
   /** Journals a legacy write's changed fields under a server-generated mutation id. */
@@ -342,6 +372,7 @@ export class ItemService {
     return {
       result: { created: false, item: toListItem(row), applied: true },
       version,
+      changes: changeBetween(existing, row),
     };
   }
 
@@ -485,6 +516,7 @@ export class ItemService {
         mergedFromId: requestedId,
       },
       version,
+      changes: changeBetween(target, row),
     };
   }
   /**
@@ -564,6 +596,7 @@ export class ItemService {
     return {
       result: { created: true, item: toListItem(row), applied: true },
       version,
+      changes: changeBetween(undefined, row),
     };
   }
 }

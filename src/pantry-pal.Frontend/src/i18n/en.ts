@@ -270,6 +270,34 @@ export const en = {
   account: {
     identity: '{{name}} ({{household}})',
   },
+  settings: {
+    link: 'Settings',
+    title: 'Settings',
+    notifications: {
+      heading: 'Notifications',
+      label: 'Notify me about list changes',
+      description:
+        'This device gets a notification when another member of your household adds, crosses off, restores, or deletes items. Changes made close together are combined into one notification.',
+      status: {
+        working: 'Working…',
+        on: 'Notifications are on for this device.',
+        off: 'Notifications are off for this device.',
+        pendingRemoval:
+          'Notifications are off for this device. The server will be told when you are back online.',
+        denied:
+          'Notifications are blocked in your browser settings. Allow them for Pantry Pal there to turn them on.',
+        unsupported:
+          'This browser cannot show notifications. On iPhone or iPad, add Pantry Pal to your home screen (iOS 16.4 or later) and open it from there.',
+      },
+      problem: {
+        notGranted:
+          'Permission was not granted, so notifications stay off. You can try again.',
+        enableFailed: 'Could not turn on notifications. Please try again.',
+        disableFailed:
+          'Notifications are off on this device, but the server could not be updated. Please try again.',
+      },
+    },
+  },
   signOut: {
     button: 'Sign out',
     pending: 'Signing out…',
