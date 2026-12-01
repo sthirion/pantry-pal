@@ -187,21 +187,23 @@ export function ItemRow({
         })}
         onClick={() => void onToggle(item)}
       >
-        <span className="item-row__name">{item.name}</span>
+        <span className="item-row__main">
+          {item.favorite && (
+            <span aria-hidden="true" className="item-row__star">
+              {'\u2605'}
+            </span>
+          )}
+          <span className="item-row__name">{item.name}</span>
+        </span>
         {crossedOff && (
           <span id={stateId} className="visually-hidden">
             {t('items.crossedOffState')}
           </span>
         )}
         {item.favorite && (
-          <>
-            <span aria-hidden="true" className="item-row__star">
-              {'\u2605'}
-            </span>
-            <span id={favoriteId} className="visually-hidden">
-              {t('items.favoriteState')}
-            </span>
-          </>
+          <span id={favoriteId} className="visually-hidden">
+            {t('items.favoriteState')}
+          </span>
         )}
         {highlighted && (
           <span role="status" className="muted">
