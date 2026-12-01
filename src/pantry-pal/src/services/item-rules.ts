@@ -1,6 +1,7 @@
 import type {
   ItemChanges,
   ItemField,
+  ItemMoveField,
   ItemMutationConflict,
 } from '@pantry-pal/shared';
 
@@ -85,7 +86,7 @@ export interface MergeDecision {
 export function mergeChanges(
   current: ItemValues & { favoriteIntentAt: number | null },
   changes: ItemChanges,
-  intervening: ReadonlySet<ItemField>,
+  intervening: ReadonlySet<ItemMoveField>,
   favoriteAt?: number,
 ): MergeDecision {
   const changed: ItemField[] = [];

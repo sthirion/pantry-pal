@@ -622,9 +622,10 @@ body::before {
 
 .list-row .list-row__link {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 0.5rem;
-  width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 0.5rem 0.75rem;
   border-radius: inherit;
@@ -655,7 +656,31 @@ body::before {
 
 .list-row__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.list-row--list .list-row__actions {
+  flex: 1 1 100%;
+  padding: 0 0.75rem 0.5rem;
+}
+
+/* The name or link of a row is the touch drag handle: a long press must not select text or open a menu. */
+.item-row__toggle,
+.list-row__link {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.list-row--dragging {
+  opacity: 0.6;
+}
+
+/* A dashed outline, not only colour, marks the row a dragged row would take the place of. */
+.list-row[data-drop-target] {
+  outline: 3px dashed var(--color-text);
+  outline-offset: 2px;
 }
 
 .recovery {

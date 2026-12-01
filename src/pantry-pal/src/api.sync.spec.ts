@@ -444,6 +444,7 @@ describe('Sync, suggestions and purge API', () => {
         name: 'Legacy',
         favorite: false,
         color: null,
+        position: null,
         listRevision: 1,
         version: 1,
         updatedAt: new Date(1).toISOString(),

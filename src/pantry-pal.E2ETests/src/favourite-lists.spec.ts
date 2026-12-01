@@ -401,7 +401,7 @@ async function rewriteStoredList(
 }
 
 test.describe('Favourite lists on the lists screen @TEST', () => {
-  test('sam adds favourites and they move to the top in name order', async ({
+  test('sam adds favourites and they move to the end of the favourite group', async ({
     page,
   }, testInfo) => {
     // Given
@@ -425,7 +425,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
     // Then
     await expect
       .poll(() => listOrder(page, token))
-      .toEqual(['Bread', 'Citrus', 'Apples']);
+      .toEqual(['Citrus', 'Bread', 'Apples']);
     await expect(
       listRow(page, name('Bread')).getByText('Favourite', { exact: true }),
     ).toHaveCount(1);
@@ -438,7 +438,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
     await page.reload();
     await expect
       .poll(() => listOrder(page, token))
-      .toEqual(['Bread', 'Citrus', 'Apples']);
+      .toEqual(['Citrus', 'Bread', 'Apples']);
   });
 
   test('sam removes a favourite and the list returns to its place in name order', async ({
@@ -475,7 +475,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
       .toBe(false);
   });
 
-  test('sam sees every list starred and in name order when all are favourites', async ({
+  test('sam sees every list starred in the order they were favourited', async ({
     page,
   }, testInfo) => {
     // Given
@@ -495,7 +495,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
     // Then
     await expect
       .poll(() => listOrder(page, token))
-      .toEqual(['Apples', 'Bread', 'Citrus']);
+      .toEqual(['Citrus', 'Apples', 'Bread']);
     for (const word of ['Apples', 'Bread', 'Citrus']) {
       await expect(
         listRow(page, name(word)).getByText('Favourite', { exact: true }),
@@ -503,7 +503,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
     }
   });
 
-  test('sam sees no star and name order when no list is a favourite', async ({
+  test('sam sees no star and creation order when no list is a favourite', async ({
     page,
   }, testInfo) => {
     // Given / When
@@ -516,7 +516,7 @@ test.describe('Favourite lists on the lists screen @TEST', () => {
     // Then
     await expect
       .poll(() => listOrder(page, token))
-      .toEqual(['Apples', 'Bread', 'Citrus']);
+      .toEqual(['Citrus', 'Apples', 'Bread']);
     for (const word of ['Apples', 'Bread', 'Citrus']) {
       await expect(
         listRow(page, name(word)).getByText('Favourite', { exact: true }),
@@ -595,7 +595,7 @@ for (const scheme of ['light', 'dark'] as const) {
           .toBe(colour);
       }
       expect(await listOrder(page, token)).toEqual(
-        Object.values(COLOUR_LABEL).sort(),
+        COLOURS.map((colour) => COLOUR_LABEL[colour]),
       );
 
       const cleared = name(COLOUR_LABEL.teal);
@@ -827,7 +827,7 @@ test.describe('List actions from the keyboard at 360px @TEST', () => {
       .toMatchObject({ favorite: true, color: 'teal' });
   });
 
-  test('the lists screen keeps one tab stop per list with favourites and colours', async ({
+  test('keyboard users can reach list links and their reorder controls', async ({
     page,
   }, testInfo) => {
     // Given
@@ -854,12 +854,18 @@ test.describe('List actions from the keyboard at 360px @TEST', () => {
       texts.findIndex((text) => text.startsWith(name('Bread'))) + 1,
     );
     const nextHref = await next.getAttribute('href');
+    const reorder = page.getByRole('button', {
+      name: `Reorder ${name('Bread')}`,
+      exact: true,
+    });
 
     // When
     await tabTo(page, bread);
     await page.keyboard.press('Tab');
 
     // Then
+    await expectVisibleFocus(reorder);
+    await page.keyboard.press('Tab');
     await expectVisibleFocus(next);
     await expectNoHorizontalOverflow(page);
     await page.keyboard.press('Enter');

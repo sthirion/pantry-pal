@@ -4,6 +4,7 @@ import type {
   ApiErrorDetail,
   ListChanges,
   ListField,
+  ListMoveField,
   ListMutationConflict,
   ListMutationRejectionCode,
   ListMutationResponse,
@@ -16,6 +17,7 @@ import {
   pendingListFields,
   pendingTargets,
   rebaseNextUnsentListEdit,
+  rebaseNextUnsentListMove,
 } from './outbox';
 import {
   listFieldKey,
@@ -44,7 +46,7 @@ function isSafeInt(value: unknown, min: number): value is number {
 }
 
 /** True for a complete list row as the API sends it, including the favourite, colour, and revision. */
-function isShoppingList(value: unknown): value is ShoppingList {
+export function isShoppingList(value: unknown): value is ShoppingList {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
@@ -53,6 +55,9 @@ function isShoppingList(value: unknown): value is ShoppingList {
     (value.color === null || isListColor(value.color)) &&
     isSafeInt(value.version, 0) &&
     isSafeInt(value.listRevision, 1) &&
+    (value.position === undefined ||
+      value.position === null ||
+      typeof value.position === 'string') &&
     typeof value.updatedAt === 'string' &&
     (value.deletedAt === null || typeof value.deletedAt === 'string')
   );
@@ -204,11 +209,11 @@ export function parseListRejection(
   };
 }
 
-/** The server row with the fields that still have a queued local edit kept as the member set them. */
+/** The server row with the fields that still have a queued local edit (or move) kept as the member set them. */
 export function mergePendingFields(
   server: ShoppingList,
   local: ShoppingList | undefined,
-  pending: ReadonlySet<ListField> | undefined,
+  pending: ReadonlySet<ListMoveField> | undefined,
 ): ShoppingList {
   const row = withListDefaults(server);
   if (!local || !pending || pending.size === 0) return row;
@@ -218,6 +223,7 @@ export function mergePendingFields(
     ...(pending.has('name') && { name: mine.name }),
     ...(pending.has('favorite') && { favorite: mine.favorite }),
     ...(pending.has('color') && { color: mine.color }),
+    ...(pending.has('position') && { position: mine.position ?? null }),
   };
 }
 
@@ -257,6 +263,9 @@ export async function settleListUpdate(
           response.listRevision,
         );
         await db.listConflicts.delete(listFieldKey(mutation.listId, field));
+      }
+      if (response.appliedFields.length > 0) {
+        await rebaseNextUnsentListMove(mutation.listId, response.listRevision);
       }
       for (const conflict of response.conflicts) {
         await db.listConflicts.put({

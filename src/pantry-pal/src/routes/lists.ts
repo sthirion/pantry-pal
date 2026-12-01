@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import {
   changedAtSchema,
+  listMoveBodySchema,
   listMutationBodySchema,
   putListBodySchema,
   uuidSchema,
@@ -17,16 +18,22 @@ import { collect, parseJsonBody, parseWith } from '../validation.js';
 const listIdParamSchema = z.object({ listId: uuidSchema });
 const deleteQuerySchema = z.object({ changedAt: changedAtSchema });
 const MUTATION_KEYS = ['mutationId', 'baseListRevision', 'changes'];
+const MOVE_KEYS = ['moveRevision', 'position', 'movedAt'];
 
-/** A body naming any mutation field is a changed-field mutation; anything else is the legacy upsert. */
-function isListMutationRequest(raw: unknown): boolean {
+function hasAnyKey(raw: unknown, keys: readonly string[]): boolean {
   return (
     typeof raw === 'object' &&
     raw !== null &&
     !Array.isArray(raw) &&
-    MUTATION_KEYS.some((key) => key in raw)
+    keys.some((key) => key in raw)
   );
 }
+
+/** A body naming any move field is a reorder, checked before the mutation fields it may share. */
+const isListMoveRequest = (raw: unknown) => hasAnyKey(raw, MOVE_KEYS);
+
+/** A body naming any mutation field is a changed-field mutation; anything else is the legacy upsert. */
+const isListMutationRequest = (raw: unknown) => hasAnyKey(raw, MUTATION_KEYS);
 
 /** Mounts `PUT` and `DELETE /api/lists/:listId`, scoped to the session user's household. */
 export function registerListRoutes(
@@ -45,6 +52,21 @@ export function registerListRoutes(
     const json = await collect(details, async () => ({
       raw: await parseJsonBody(c, z.unknown()),
     }));
+
+    if (json && isListMoveRequest(json.raw)) {
+      const move = await collect(details, () =>
+        parseWith(listMoveBodySchema, json.raw),
+      );
+      if (!params || !move) throw new ValidationError(details);
+      const outcome = deps.lists.move(
+        c.get('householdId'),
+        params.listId,
+        move,
+      );
+      return outcome.status === 'accepted'
+        ? c.json(outcome.response, 200)
+        : listMutationRejectionResponse(c, outcome);
+    }
 
     if (json && isListMutationRequest(json.raw)) {
       const mutation = await collect(details, () =>

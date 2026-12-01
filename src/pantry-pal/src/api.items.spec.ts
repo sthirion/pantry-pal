@@ -97,6 +97,7 @@ function itemJson(o: {
   name: string;
   crossedOffAt?: number | null;
   favorite?: boolean;
+  position?: string | null;
   version: number;
   itemRevision?: number;
   updatedAt: number;
@@ -108,6 +109,7 @@ function itemJson(o: {
     name: o.name,
     crossedOffAt: o.crossedOffAt == null ? null : iso(o.crossedOffAt),
     favorite: o.favorite ?? false,
+    position: o.position ?? null,
     version: o.version,
     itemRevision: o.itemRevision ?? 1,
     updatedAt: iso(o.updatedAt),
@@ -124,6 +126,7 @@ function projection(r: ItemRow) {
     name: r.name,
     crossedOffAt: r.crossedOffAt,
     favorite: r.deletedAt === null && r.favorite,
+    position: r.position,
     version: r.version,
     itemRevision: r.itemRevision,
     updatedAt: r.updatedAt,
@@ -504,6 +507,7 @@ describe('Items API', () => {
           name: 'Ice cream',
           version: v + 1,
           updatedAt: STORED,
+          position: 'V',
         }),
         applied: true,
       });
@@ -623,6 +627,7 @@ describe('Items API', () => {
           version: v + 1,
           itemRevision: 2,
           updatedAt: NEWER_MS,
+          position: 'V',
         }),
         applied: true,
       });
@@ -1055,6 +1060,7 @@ describe('Items API', () => {
           version: v + 1,
           itemRevision: 2,
           updatedAt: NEWER_MS,
+          position: 'V',
         }),
         applied: true,
         mergedFromId: NEW_ID,
@@ -1425,6 +1431,7 @@ describe('Items API', () => {
           name: 'milk',
           version: v + 1,
           updatedAt: NEWER_MS,
+          position: 'V',
         }),
         applied: true,
       });

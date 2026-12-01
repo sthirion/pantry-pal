@@ -3,11 +3,15 @@ import {
   changedAtSchema,
   deleteItemsBodySchema,
   itemChangesSchema,
+  itemMoveBodySchema,
   itemMutationBodySchema,
   LIST_COLORS,
   listChangesSchema,
   listColorSchema,
+  listMoveBodySchema,
   listMutationBodySchema,
+  movedAtSchema,
+  positionSchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
@@ -799,6 +803,168 @@ describe('changedAtSchema', () => {
   it('reports the path when missing from a body', () => {
     const result = putListBodySchema.safeParse({ name: 'x' });
     expect(failingPath(result)).toEqual(['changedAt']);
+  });
+});
+
+describe('movedAtSchema', () => {
+  it.each([
+    '2026-11-30T10:00:00Z',
+    '2026-11-30T10:00:00.000Z',
+    '2026-11-30T10:00:00.123456Z',
+    '2026-02-28T23:59:59.999Z',
+  ])('accepts the UTC instant %s', (value) => {
+    expect(movedAtSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    '2026-11-30T10:00:00+00:00',
+    '2026-11-30T10:00:00-00:00',
+    '2026-11-30T10:00:00+01:00',
+    '2026-11-30T10:00:00-05:30',
+    '2026-11-30T10:00:00.000+00:00',
+    '2026-11-30T10:00:00',
+    '2026-11-30T10:00:00z',
+    '2026-11-30T10:00Z',
+    '2026-11-30',
+    '2026-02-30T10:00:00Z',
+    '2026-11-30T24:00:00Z',
+    ' 2026-11-30T10:00:00Z',
+    'yesterday',
+    1796032800000,
+    null,
+    undefined,
+  ])('rejects %j', (value) => {
+    expect(movedAtSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('stays stricter than changedAtSchema, which still accepts an offset', () => {
+    const offset = '2026-11-30T10:00:00+02:00';
+    expect(changedAtSchema.safeParse(offset).success).toBe(true);
+    expect(movedAtSchema.safeParse(offset).success).toBe(false);
+  });
+});
+
+describe('positionSchema', () => {
+  it.each(['V', '1', 'a', '000001V', 'V'.repeat(128), 'A0z'])(
+    'accepts %s',
+    (value) => {
+      expect(positionSchema.safeParse(value).success).toBe(true);
+    },
+  );
+
+  it.each(['', '0', 'V0', 'a-b', 'a b', 'V'.repeat(129), 5, null])(
+    'rejects %j',
+    (value) => {
+      expect(positionSchema.safeParse(value).success).toBe(false);
+    },
+  );
+
+  it('reports the length message for a key over 128 characters', () => {
+    const result = positionSchema.safeParse('V'.repeat(129));
+    expect(result.error?.issues[0]?.message).toBe(
+      'Must be at most 128 characters.',
+    );
+  });
+});
+
+describe('listMoveBodySchema', () => {
+  const move = (o: Record<string, unknown> = {}) => ({
+    moveRevision: uuid,
+    baseListRevision: 1,
+    position: 'V',
+    movedAt: changedAt,
+    ...o,
+  });
+
+  it('accepts a bare move and a move with independent name and colour changes', () => {
+    expect(listMoveBodySchema.safeParse(move()).success).toBe(true);
+    expect(
+      listMoveBodySchema.parse(
+        move({ changes: { name: '  Rural   King ', color: null } }),
+      ).changes,
+    ).toEqual({ name: 'Rural King', color: null });
+  });
+
+  it.each([
+    ['an offset movedAt', { movedAt: '2026-11-09T18:00:00+00:00' }, 'movedAt'],
+    ['a local movedAt', { movedAt: '2026-11-09T18:00:00' }, 'movedAt'],
+    ['a missing movedAt', { movedAt: undefined }, 'movedAt'],
+    ['a non-UUID moveRevision', { moveRevision: 'abc' }, 'moveRevision'],
+    ['a zero base revision', { baseListRevision: 0 }, 'baseListRevision'],
+    [
+      'a fractional base revision',
+      { baseListRevision: 1.5 },
+      'baseListRevision',
+    ],
+    ['an empty position', { position: '' }, 'position'],
+    ['a position ending in 0', { position: 'V0' }, 'position'],
+    ['a missing position', { position: undefined }, 'position'],
+  ])('rejects %s', (_label, override, path) => {
+    const result = listMoveBodySchema.safeParse(move(override));
+    expect(result.success).toBe(false);
+    expect(failingPath(result)).toEqual([path]);
+  });
+
+  it.each([
+    ['favorite', { favorite: true }],
+    ['an unknown field', { other: 1 }],
+  ])('rejects %s inside changes', (_label, changes) => {
+    expect(listMoveBodySchema.safeParse(move({ changes })).success).toBe(false);
+  });
+
+  it('rejects an unknown top-level property', () => {
+    expect(listMoveBodySchema.safeParse(move({ extra: 1 })).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('itemMoveBodySchema', () => {
+  const move = (o: Record<string, unknown> = {}) => ({
+    moveRevision: uuid,
+    baseItemRevision: 1,
+    position: 'V',
+    movedAt: changedAt,
+    ...o,
+  });
+
+  it('accepts a bare move and a move that renames the item', () => {
+    expect(itemMoveBodySchema.safeParse(move()).success).toBe(true);
+    expect(
+      itemMoveBodySchema.parse(move({ changes: { name: ' Whole   milk ' } }))
+        .changes,
+    ).toEqual({ name: 'Whole milk' });
+  });
+
+  it.each([
+    ['an offset movedAt', { movedAt: '2026-11-09T18:00:00-04:00' }, 'movedAt'],
+    ['a +00:00 movedAt', { movedAt: '2026-11-09T18:00:00+00:00' }, 'movedAt'],
+    ['a missing movedAt', { movedAt: undefined }, 'movedAt'],
+    ['a non-UUID moveRevision', { moveRevision: 'abc' }, 'moveRevision'],
+    ['a zero base revision', { baseItemRevision: 0 }, 'baseItemRevision'],
+    [
+      'a position over 128 characters',
+      { position: 'V'.repeat(129) },
+      'position',
+    ],
+  ])('rejects %s', (_label, override, path) => {
+    const result = itemMoveBodySchema.safeParse(move(override));
+    expect(result.success).toBe(false);
+    expect(failingPath(result)).toEqual([path]);
+  });
+
+  it.each([
+    ['crossedOff', { crossedOff: true }],
+    ['favorite', { favorite: true }],
+  ])('rejects %s inside changes', (_label, changes) => {
+    expect(itemMoveBodySchema.safeParse(move({ changes })).success).toBe(false);
+  });
+
+  it('rejects a name over 200 characters', () => {
+    const result = itemMoveBodySchema.safeParse(
+      move({ changes: { name: 'a'.repeat(201) } }),
+    );
+    expect(failingPath(result)).toEqual(['changes.name']);
   });
 });
 

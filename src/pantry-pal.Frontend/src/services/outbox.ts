@@ -1,4 +1,4 @@
-import type { ListField } from '@pantry-pal/shared';
+import type { ListField, ListMoveField } from '@pantry-pal/shared';
 import { db, type OutboxEntry } from './db';
 import { listFieldKey, type QueuedMutation } from './outbox.types';
 
@@ -38,10 +38,12 @@ function itemIdsOf(mutation: QueuedMutation): readonly string[] {
     case 'putList':
     case 'deleteList':
     case 'updateList':
+    case 'moveList':
       return [];
     case 'putItem':
     case 'deleteItem':
     case 'updateItem':
+    case 'moveItem':
       return [mutation.itemId];
     case 'deleteItems':
       return mutation.body.itemIds;
@@ -122,18 +124,24 @@ export async function pendingTargets(): Promise<Set<string>> {
   return ids;
 }
 
-/** Per list, the fields that still have a sendable queued edit; a pulled row must not overwrite them. */
+/** Per list, the fields (and `position` for a queued move) that still have a sendable queued edit; a pulled row must not overwrite them. */
 export async function pendingListFields(): Promise<
-  Map<string, Set<ListField>>
+  Map<string, Set<ListMoveField>>
 > {
   const entries = await db.outbox.toArray();
   const stops = await stopsOf(entries);
-  const pending = new Map<string, Set<ListField>>();
+  const pending = new Map<string, Set<ListMoveField>>();
   for (const entry of entries) {
     const { mutation } = entry;
-    if (mutation.kind !== 'updateList' || isStopped(entry, stops)) continue;
-    const fields = pending.get(mutation.listId) ?? new Set<ListField>();
-    listFieldsOf(mutation).forEach((field) => fields.add(field));
+    if (
+      (mutation.kind !== 'updateList' && mutation.kind !== 'moveList') ||
+      isStopped(entry, stops)
+    ) {
+      continue;
+    }
+    const fields = pending.get(mutation.listId) ?? new Set<ListMoveField>();
+    if (mutation.kind === 'moveList') fields.add('position');
+    else listFieldsOf(mutation).forEach((field) => fields.add(field));
     pending.set(mutation.listId, fields);
   }
   return pending;
@@ -152,7 +160,7 @@ export async function hasQueuedCreate(itemId: string): Promise<boolean> {
 }
 
 /**
- * Sets the base of the item's next unsent edit to the revision its predecessor ended on.
+ * Sets the base of the item's next unsent edit or move to the revision its predecessor ended on.
  * Call inside a transaction on the outbox.
  */
 export async function rebaseNextUnsentEdit(
@@ -161,9 +169,14 @@ export async function rebaseNextUnsentEdit(
 ): Promise<void> {
   const next = (await db.outbox.orderBy('seq').toArray()).find(
     ({ mutation, blocked }) =>
-      !blocked && mutation.kind === 'updateItem' && mutation.itemId === itemId,
+      !blocked &&
+      (mutation.kind === 'updateItem' || mutation.kind === 'moveItem') &&
+      mutation.itemId === itemId,
   );
-  if (next && next.mutation.kind === 'updateItem') {
+  if (
+    next &&
+    (next.mutation.kind === 'updateItem' || next.mutation.kind === 'moveItem')
+  ) {
     await db.outbox.update(next.seq, {
       mutation: { ...next.mutation, baseItemRevision },
     });
@@ -199,6 +212,26 @@ export async function rebaseNextUnsentListEdit(
       mutation.changes[field] !== undefined,
   );
   if (next && next.mutation.kind === 'updateList') {
+    await db.outbox.update(next.seq, {
+      mutation: { ...next.mutation, baseListRevision },
+    });
+  }
+}
+
+/**
+ * Sets the base of the list's next unsent move to the revision its predecessor ended on, so a favourite
+ * change this device made before the move is not mistaken for one made after it.
+ * Call inside a transaction on the outbox.
+ */
+export async function rebaseNextUnsentListMove(
+  listId: string,
+  baseListRevision: number,
+): Promise<void> {
+  const next = (await db.outbox.orderBy('seq').toArray()).find(
+    ({ mutation }) =>
+      mutation.kind === 'moveList' && mutation.listId === listId,
+  );
+  if (next && next.mutation.kind === 'moveList') {
     await db.outbox.update(next.seq, {
       mutation: { ...next.mutation, baseListRevision },
     });
@@ -243,10 +276,12 @@ function remapMutation(
     case 'putList':
     case 'deleteList':
     case 'updateList':
+    case 'moveList':
       return { ...mutation, listId: swap(mutation.listId) };
     case 'putItem':
     case 'deleteItem':
     case 'updateItem':
+    case 'moveItem':
       return {
         ...mutation,
         listId: swap(mutation.listId),

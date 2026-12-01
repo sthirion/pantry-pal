@@ -19,6 +19,8 @@ export function toShoppingList(row: ListRow): ShoppingList {
     color: row.color,
     version: row.version,
     listRevision: row.listRevision,
+    // A tombstone is in no group, so it reports no position.
+    position: row.deletedAt === null ? row.position : null,
     updatedAt: new Date(row.updatedAt).toISOString(),
     deletedAt:
       row.deletedAt === null ? null : new Date(row.deletedAt).toISOString(),

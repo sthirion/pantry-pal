@@ -3,7 +3,12 @@ import {
   dismissListReview,
   resubmitListAttempt,
 } from '../services/listRecovery';
-import { removeList, saveList, saveListFields } from '../services/mutations';
+import {
+  removeList,
+  saveList,
+  saveListFields,
+  saveListPosition,
+} from '../services/mutations';
 import { syncEngine } from '../services/sync-engine';
 
 /** Local-first list writes; each asks the sync engine to send the change (it stays queued when offline). */
@@ -17,6 +22,11 @@ export function useListActions() {
     },
     rename: async (id: string, name: string) => {
       await saveList(name, id);
+      flush();
+    },
+    /** Moves a list to a position key within its favourite group. */
+    move: async (id: string, position: string) => {
+      await saveListPosition(id, position);
       flush();
     },
     remove: async (id: string) => {

@@ -190,16 +190,22 @@ test.describe('Shaded list and item rows @TEST', () => {
       const linkBox = await link.boundingBox();
       expect(linkBox!.width).toBeGreaterThanOrEqual(44);
       expect(linkBox!.height).toBeGreaterThanOrEqual(44);
+      const reorder = page.getByRole('button', {
+        name: 'Reorder Market',
+        exact: true,
+      });
+      const reorderBox = await reorder.boundingBox();
       const rowBox = await listRow.boundingBox();
       const pillBox = await pill.boundingBox();
+      expect(reorderBox).not.toBeNull();
       expect(rowBox).not.toBeNull();
       expect(pillBox).not.toBeNull();
       expect(linkBox!.x).toBe(rowBox!.x);
-      expect(linkBox!.width).toBe(rowBox!.width);
+      expect(linkBox!.width + reorderBox!.width + 8).toBe(rowBox!.width);
+      expect(reorderBox!.width).toBeGreaterThanOrEqual(44);
       expect(linkBox!.height).toBe(rowBox!.height);
-      expect(
-        rowBox!.x + rowBox!.width - (pillBox!.x + pillBox!.width),
-      ).toBeLessThanOrEqual(16);
+      expect(reorderBox!.x + reorderBox!.width).toBe(rowBox!.x + rowBox!.width);
+      expect(reorderBox!.x - (pillBox!.x + pillBox!.width)).toBe(20);
       await link.click({
         position: { x: linkBox!.width - 2, y: linkBox!.height / 2 },
       });
@@ -217,11 +223,20 @@ test.describe('Shaded list and item rows @TEST', () => {
         name: 'Pantry no items left',
       });
       await expect(otherList).toBeVisible();
-      const firstListBox = await listRow.boundingBox();
-      const secondListBox = await otherList.locator('..').boundingBox();
-      expect(
-        secondListBox!.y - firstListBox!.y - firstListBox!.height,
-      ).toBeGreaterThanOrEqual(8);
+      const listRows = page
+        .getByRole('list', { name: 'Lists' })
+        .getByRole('listitem');
+      const firstListBox = await listRows.nth(0).boundingBox();
+      const secondListBox = await listRows.nth(1).boundingBox();
+      expect(firstListBox).not.toBeNull();
+      expect(secondListBox).not.toBeNull();
+      const [upperRow, lowerRow] =
+        firstListBox!.y <= secondListBox!.y
+          ? [firstListBox!, secondListBox!]
+          : [secondListBox!, firstListBox!];
+      expect(lowerRow.y - upperRow.y - upperRow.height).toBeGreaterThanOrEqual(
+        8,
+      );
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await addList.focus();
       const manageLink = page.getByRole('link', {

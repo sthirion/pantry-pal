@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LIST_COLORS } from '@pantry-pal/shared';
 import type { ShoppingList } from '@pantry-pal/shared';
+import type { RowControls } from '../services/ordering';
+import { dragData } from '../test/dragData';
 import { ListRow } from './ListRow';
 
 const list: ShoppingList = {
@@ -163,6 +165,193 @@ describe('ListRow colour', () => {
     const { violations } = await axe.run(container, {
       rules: { 'color-contrast': { enabled: false } },
     });
+    expect(violations).toEqual([]);
+  });
+});
+
+describe('ListRow reordering', () => {
+  const setupMove = (
+    controls: Partial<RowControls<ShoppingList>> = {},
+    row: ShoppingList = list,
+    withMove = true,
+  ) => {
+    const onStep = vi.fn().mockResolvedValue(true);
+    const onDrop = vi.fn();
+    const move: RowControls<ShoppingList> = {
+      canMoveUp: true,
+      canMoveDown: true,
+      onStep,
+      onDrop,
+      ...controls,
+    };
+    const view = (current: ShoppingList) => (
+      <MemoryRouter>
+        <ul>
+          <ListRow
+            list={current}
+            remaining={0}
+            move={withMove ? move : undefined}
+          />
+        </ul>
+      </MemoryRouter>
+    );
+    return {
+      ...render(view(row)),
+      view,
+      onStep,
+      onDrop,
+      user: userEvent.setup(),
+    };
+  };
+  const openMenu = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Reorder Market' }));
+
+  it('shows a Reorder menu button that starts collapsed', () => {
+    setupMove();
+
+    const trigger = screen.getByRole('button', { name: 'Reorder Market' });
+    expect(trigger).toBeVisible();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Move up' })).toBeNull();
+  });
+
+  it('offers Move up and Move down once the menu is open', async () => {
+    const { user } = setupMove();
+
+    await openMenu(user);
+
+    expect(
+      screen.getByRole('button', { name: 'Reorder Market' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Move up' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Move down' })).toBeEnabled();
+  });
+
+  it('shows no menu and is not draggable without move controls', () => {
+    setupMove({}, list, false);
+
+    expect(screen.queryByRole('button', { name: 'Reorder Market' })).toBeNull();
+    expect(screen.getByRole('listitem')).not.toHaveAttribute('draggable');
+  });
+
+  it.each([
+    ['Move up', { canMoveUp: false }, 'Move down'],
+    ['Move down', { canMoveDown: false }, 'Move up'],
+  ])('disables %s at the edge of the group', async (edge, controls, other) => {
+    const { user } = setupMove(controls);
+
+    await openMenu(user);
+
+    expect(screen.getByRole('button', { name: edge })).toBeDisabled();
+    expect(screen.getByRole('button', { name: other })).toBeEnabled();
+  });
+
+  it.each([
+    ['Move up', 'up'],
+    ['Move down', 'down'],
+  ])(
+    'asks for the move, closes the menu and keeps focus on its button for %s',
+    async (label, direction) => {
+      const { user, onStep } = setupMove();
+      await openMenu(user);
+
+      await user.click(screen.getByRole('button', { name: label }));
+
+      expect(onStep).toHaveBeenCalledExactlyOnceWith(list, direction);
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Reorder Market' }),
+      ).toHaveFocus();
+    },
+  );
+
+  it('takes focus back to the menu button when the row renders at its new place', async () => {
+    const { user, view, rerender } = setupMove();
+    await openMenu(user);
+    await user.click(screen.getByRole('button', { name: 'Move down' }));
+    screen.getByRole('link').focus();
+
+    rerender(view({ ...list, position: 'B1' }));
+
+    expect(
+      screen.getByRole('button', { name: 'Reorder Market' }),
+    ).toHaveFocus();
+  });
+
+  it('is draggable and reports a list dropped on it', () => {
+    const { onDrop, container } = setupMove();
+    const row = container.querySelector('li');
+    expect(row).not.toBeNull();
+
+    fireEvent.drop(row!, {
+      dataTransfer: dragData({
+        'application/x-pantry-pal-row-list-other': 'list-2',
+      }),
+    });
+
+    expect(row!).toHaveAttribute('draggable', 'true');
+    expect(onDrop).toHaveBeenCalledExactlyOnceWith('list-2', 'list-1');
+  });
+
+  it('ignores a list dropped from the other favourite group', () => {
+    const { onDrop } = setupMove();
+
+    fireEvent.drop(screen.getByRole('listitem'), {
+      dataTransfer: dragData({
+        'application/x-pantry-pal-row-list-favorite': 'list-2',
+      }),
+    });
+
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it('starts a touch drag after holding the list name for 500 ms and drops on the row under the finger', () => {
+    vi.useFakeTimers();
+    try {
+      const { onDrop, container } = setupMove();
+      const link = screen.getByRole('link');
+      const listRow = link.closest('li') as HTMLLIElement;
+      const other = document.createElement('li');
+      other.dataset.rowId = 'list-2';
+      other.dataset.rowKind = 'list';
+      other.dataset.rowGroup = 'other';
+      container.append(other);
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => other,
+      });
+      const send = (type: string, ending = false) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        const points = [{ clientX: 5, clientY: 5 }];
+        Object.assign(event, {
+          touches: ending ? [] : points,
+          changedTouches: points,
+        });
+        act(() => {
+          link.dispatchEvent(event);
+        });
+      };
+
+      send('touchstart');
+      act(() => vi.advanceTimersByTime(500));
+      send('touchend', true);
+
+      expect(listRow).not.toHaveClass('list-row--dragging');
+      expect(onDrop).toHaveBeenCalledExactlyOnceWith('list-1', 'list-2');
+    } finally {
+      Reflect.deleteProperty(document, 'elementFromPoint');
+      vi.useRealTimers();
+    }
+  });
+
+  it('has no axe violations with the menu open', async () => {
+    const { user, container } = setupMove();
+    await openMenu(user);
+
+    const { violations } = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+
     expect(violations).toEqual([]);
   });
 });

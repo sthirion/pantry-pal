@@ -24,7 +24,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isListItem(
+export function isListItem(
   value: unknown,
 ): value is Omit<ListItem, 'favorite'> & { favorite?: boolean } {
   return (
@@ -34,6 +34,9 @@ function isListItem(
     typeof value.name === 'string' &&
     (value.crossedOffAt === null || typeof value.crossedOffAt === 'string') &&
     (value.favorite === undefined || typeof value.favorite === 'boolean') &&
+    (value.position === undefined ||
+      value.position === null ||
+      typeof value.position === 'string') &&
     typeof value.version === 'number' &&
     typeof value.itemRevision === 'number' &&
     typeof value.updatedAt === 'string' &&

@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { displayName } from './names.js';
+import { MAX_POSITION_INPUT_LENGTH } from './positions.js';
 
 export const uuidSchema = z.uuid();
 
 export const changedAtSchema = z.iso.datetime({ offset: true });
+
+/** ISO 8601 UTC instant with a literal `Z` and seconds; offsets such as `+00:00` are rejected. */
+export const movedAtSchema = z.iso.datetime();
 
 const boundedName = (max: number) =>
   z
@@ -132,6 +136,43 @@ export const itemMutationBodySchema = z
       });
     }
   });
+
+/** A fractional position key: letters and digits, not ending in 0 (see `positionBetween`). */
+export const positionSchema = z
+  .string()
+  .max(MAX_POSITION_INPUT_LENGTH, 'Must be at most 128 characters.')
+  .regex(
+    /^[0-9A-Za-z]*[1-9A-Za-z]$/,
+    'Must be a position key of letters and digits that does not end in 0.',
+  );
+
+/**
+ * Reorder of a list. `moveRevision` is the device's unique id of the move: it is the replay key and, when two
+ * moves carry the same `movedAt`, the higher value wins. `movedAt` is the device action time and is never
+ * clamped. `changes` may carry independent fields; the favourite state is not one of them, because a move
+ * stays inside its group.
+ */
+export const listMoveBodySchema = z.strictObject({
+  moveRevision: uuidSchema,
+  baseListRevision: z.int().positive(),
+  position: positionSchema,
+  movedAt: movedAtSchema,
+  changes: z
+    .strictObject({
+      name: boundedName(100).optional(),
+      color: listColorSchema.nullable().optional(),
+    })
+    .optional(),
+});
+
+/** Reorder of an active item; `changes` may rename it but never crosses it off or favourites it. */
+export const itemMoveBodySchema = z.strictObject({
+  moveRevision: uuidSchema,
+  baseItemRevision: z.int().positive(),
+  position: positionSchema,
+  movedAt: movedAtSchema,
+  changes: z.strictObject({ name: boundedName(200).optional() }).optional(),
+});
 
 export const deleteItemsBodySchema = z.object({
   itemIds: z.array(uuidSchema).min(1).max(500),

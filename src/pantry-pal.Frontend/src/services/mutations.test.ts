@@ -284,6 +284,7 @@ describe('list edits of a server-known list', () => {
     color: null,
     version: 7,
     listRevision: 4,
+    position: null,
     updatedAt: '2026-01-01T00:00:00.000Z',
     deletedAt: null,
     ...over,
@@ -294,7 +295,11 @@ describe('list edits of a server-known list', () => {
 
     await saveListFields('l1', { favorite: true });
 
-    expect(await db.lists.get('l1')).toEqual(known({ favorite: true }));
+    expect(await db.lists.get('l1')).toMatchObject({
+      ...known({ favorite: true }),
+      position: expect.any(String),
+    });
+    expect((await db.lists.get('l1'))?.position).toBeTypeOf('string');
     expect(await queue()).toEqual([
       {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),

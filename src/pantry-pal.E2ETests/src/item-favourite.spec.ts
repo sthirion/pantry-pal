@@ -280,7 +280,7 @@ test.describe('Favourite items: menu @TEST', () => {
 });
 
 test.describe('Favourite items: ordering @TEST', () => {
-  test('favourites are listed first among the active items and removing a favourite puts it back in the usual order', async ({
+  test('favourites are listed first in position order and removing one puts it at the end of its group', async ({
     page,
   }) => {
     // Given
@@ -307,7 +307,7 @@ test.describe('Favourite items: ordering @TEST', () => {
     // Then each group keeps the usual order
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['bread', 'cheese', 'apples']);
+      .toEqual(['cheese', 'bread', 'apples']);
 
     // When
     await setFavourite(page, 'cheese', false);

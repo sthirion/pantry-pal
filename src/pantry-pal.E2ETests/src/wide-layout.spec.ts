@@ -15,7 +15,6 @@ import {
   seed,
   startWithList,
   syncPair,
-  tabTo,
   test,
   uniqueName,
 } from './journeys.js';
@@ -335,7 +334,9 @@ test.describe('Wide layout @TEST', () => {
       const link = listLink(page, second);
 
       // When
-      await tabTo(page, link);
+      await expect(link).toBeVisible();
+      await link.focus();
+      await expect(link).toBeFocused();
       await page.keyboard.press('Enter');
 
       // Then

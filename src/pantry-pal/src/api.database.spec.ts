@@ -40,6 +40,9 @@ const EXPECTED_COLUMNS: Record<string, Col[]> = {
     ['color', 'TEXT', 0, 0],
     ['list_revision', 'INTEGER', 1, 0],
     ['pruned_through_list_revision', 'INTEGER', 1, 0],
+    ['position', 'TEXT', 0, 0],
+    ['position_moved_at', 'INTEGER', 0, 0],
+    ['position_move_revision', 'TEXT', 0, 0],
   ],
   list_change: [
     ['list_id', 'TEXT', 1, 1],
@@ -74,6 +77,9 @@ const EXPECTED_COLUMNS: Record<string, Col[]> = {
     ['pruned_through_item_revision', 'INTEGER', 1, 0],
     ['favorite', 'INTEGER', 1, 0],
     ['favorite_intent_at', 'INTEGER', 0, 0],
+    ['position', 'TEXT', 0, 0],
+    ['position_moved_at', 'INTEGER', 0, 0],
+    ['position_move_revision', 'TEXT', 0, 0],
   ],
   item_change: [
     ['item_id', 'TEXT', 1, 1],
@@ -495,6 +501,15 @@ describe('AC-1 fresh database boot and health', () => {
     // Given a database rolled back to its pre-0006 shape that holds a live and a deleted list
     const before = ctx.h.sqlite;
     before.exec('DROP TABLE list_change; DROP TABLE list_mutation_receipt;');
+    for (const table of ['shopping_list', 'list_item']) {
+      for (const column of [
+        'position',
+        'position_moved_at',
+        'position_move_revision',
+      ]) {
+        before.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      }
+    }
     for (const column of [
       'favorite',
       'color',
@@ -505,7 +520,7 @@ describe('AC-1 fresh database boot and health', () => {
     }
     before
       .prepare(
-        'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)',
+        'DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 2)',
       )
       .run();
     insertList(before, 'live', 'h1', 'live');
@@ -523,7 +538,7 @@ describe('AC-1 fresh database boot and health', () => {
     await ctx.restart();
     const res = await ctx.get('/api/health');
 
-    // Then migration 0006 is applied once, existing lists get the defaults and nothing else moves
+    // Then migrations 0006 and 0007 are applied once, existing lists get the defaults and nothing else moves
     expect(res.status).toBe(200);
     const db = ctx.h.sqlite;
     expect(
@@ -558,7 +573,7 @@ describe('AC-1 fresh database boot and health', () => {
     ]);
     expect(
       db.prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations').get(),
-    ).toEqual({ n: migrationsBefore + 1 });
+    ).toEqual({ n: migrationsBefore + 2 });
     expect(db.prepare('SELECT value FROM change_counter').get()).toEqual({
       value: 7,
     });

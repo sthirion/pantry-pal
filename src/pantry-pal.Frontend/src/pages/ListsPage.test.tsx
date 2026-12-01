@@ -79,13 +79,13 @@ describe('ListsPage', () => {
 
     expect(rows).toHaveLength(3);
     expect(within(rows[0]!).getByRole('link')).toHaveAccessibleName(
-      'Garden Center no items left',
+      'pharmacy no items left',
     );
     expect(within(rows[1]!).getByRole('link')).toHaveAccessibleName(
-      'Market 2 items left',
+      'Garden Center no items left',
     );
     expect(within(rows[2]!).getByRole('link')).toHaveAccessibleName(
-      'pharmacy no items left',
+      'Market 2 items left',
     );
   });
 

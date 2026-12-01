@@ -44,6 +44,13 @@ export const en = {
       selected: 'Showing list {{name}}',
     },
     menu: { button: 'Actions for {{name}}' },
+    move: {
+      button: 'Reorder {{name}}',
+      up: 'Move up',
+      down: 'Move down',
+      moved: '{{name}} moved to position {{position}} of {{count}}',
+      failed: 'Could not move {{name}}. Please try again.',
+    },
     rename: {
       button: 'Rename {{name}}',
       short: 'Rename',
@@ -161,6 +168,12 @@ export const en = {
       save: 'Save',
     },
     delete: { short: 'Delete' },
+    move: {
+      up: 'Move up',
+      down: 'Move down',
+      moved: '{{name}} moved to position {{position}} of {{count}}',
+      failed: 'Could not move {{name}}. Please try again.',
+    },
     favorite: {
       add: 'Mark as favourite',
       remove: 'Remove favourite',

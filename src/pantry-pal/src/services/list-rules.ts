@@ -2,6 +2,7 @@ import type {
   ListChanges,
   ListColor,
   ListField,
+  ListMoveField,
   ListMutationConflict,
 } from '@pantry-pal/shared';
 
@@ -27,7 +28,7 @@ export interface ListMergeDecision {
 export function mergeListChanges(
   current: ListValues,
   changes: ListChanges,
-  intervening: ReadonlySet<ListField>,
+  intervening: ReadonlySet<ListMoveField>,
 ): ListMergeDecision {
   const changed: ListField[] = [];
   const conflicts: ListMutationConflict[] = [];
