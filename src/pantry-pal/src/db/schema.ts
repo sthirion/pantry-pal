@@ -132,6 +132,12 @@ export const shoppingList = sqliteTable(
     prunedThroughListRevision: integer('pruned_through_list_revision')
       .notNull()
       .default(0),
+    /** Fractional order key within the household's favourite group; null on a tombstone. */
+    position: text('position'),
+    /** Device action time (epoch ms) of the winning move; null until a move or after a re-placement. */
+    positionMovedAt: integer('position_moved_at'),
+    /** `moveRevision` of the winning move: the tie-breaker when two moves share one action time. */
+    positionMoveRevision: text('position_move_revision'),
   },
   (t) => [
     uniqueIndex('shopping_list_household_name_key_live_unique')
@@ -210,6 +216,12 @@ export const listItem = sqliteTable(
      * Null until an explicit intent is recorded; favorite always equals the winning intent's value.
      */
     favoriteIntentAt: integer('favorite_intent_at'),
+    /** Fractional order key within the list's favourite group; null on a tombstone. */
+    position: text('position'),
+    /** Device action time (epoch ms) of the winning move; null until a move or after a re-placement. */
+    positionMovedAt: integer('position_moved_at'),
+    /** `moveRevision` of the winning move: the tie-breaker when two moves share one action time. */
+    positionMoveRevision: text('position_move_revision'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),

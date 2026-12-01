@@ -1,5 +1,5 @@
 import { and, eq, gt } from 'drizzle-orm';
-import type { ItemField } from '@pantry-pal/shared';
+import type { ItemMoveField } from '@pantry-pal/shared';
 import type { AppTransaction } from '../db/database.js';
 import { itemChange } from '../db/schema.js';
 
@@ -8,7 +8,7 @@ export interface ItemChangeEntry {
   itemId: string;
   itemRevision: number;
   mutationId: string;
-  fields: ItemField[];
+  fields: ItemMoveField[];
   createdAt: number;
 }
 
@@ -28,7 +28,7 @@ export function fieldsChangedAfter(
   householdId: string,
   itemId: string,
   baseItemRevision: number,
-): Set<ItemField> {
+): Set<ItemMoveField> {
   const entries = tx
     .select({ fields: itemChange.fields })
     .from(itemChange)
@@ -41,6 +41,6 @@ export function fieldsChangedAfter(
     )
     .all();
   return new Set(
-    entries.flatMap((entry) => JSON.parse(entry.fields) as ItemField[]),
+    entries.flatMap((entry) => JSON.parse(entry.fields) as ItemMoveField[]),
   );
 }

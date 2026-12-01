@@ -4,6 +4,7 @@ import { withListDefaults } from './listsView';
 import type {
   ConflictRecord,
   ListReviewRecord,
+  MoveReviewRecord,
   OutboxEntry,
   QueuedMutation,
 } from './outbox.types';
@@ -43,6 +44,7 @@ export class PantryDb extends Dexie {
   itemConflicts!: EntityTable<ConflictRecord, 'mutationId'>;
   preservedNames!: EntityTable<PreservedName, 'id'>;
   listConflicts!: EntityTable<ListReviewRecord, 'key'>;
+  moveReviews!: EntityTable<MoveReviewRecord, 'key'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -85,6 +87,21 @@ export class PantryDb extends Dexie {
           });
         await tx.table('meta').delete('cursor');
       });
+    this.version(7)
+      .stores({ moveReviews: 'key, listId' })
+      .upgrade(async (tx) => {
+        // Rows stored before 7 lack `position`: they sort after placed rows until the next pull, which starts
+        // from scratch so every row is refilled with the server's order key.
+        for (const table of ['lists', 'items']) {
+          await tx
+            .table(table)
+            .toCollection()
+            .modify((row: { position?: string | null }) => {
+              row.position ??= null;
+            });
+        }
+        await tx.table('meta').delete('cursor');
+      });
   }
 }
 
@@ -115,6 +132,7 @@ export async function clearUserStores(): Promise<void> {
       db.meta,
       db.itemConflicts,
       db.listConflicts,
+      db.moveReviews,
       db.preservedNames,
     ],
     async () => {
@@ -161,6 +179,7 @@ export async function clearUserStores(): Promise<void> {
         db.meta.clear(),
         db.itemConflicts.clear(),
         db.listConflicts.clear(),
+        db.moveReviews.clear(),
       ]);
     },
   );
@@ -178,11 +197,13 @@ export async function clearAllStores(): Promise<void> {
       db.meta,
       db.itemConflicts,
       db.listConflicts,
+      db.moveReviews,
       db.preservedNames,
     ],
     async () => {
       await Promise.all([
         db.listConflicts.clear(),
+        db.moveReviews.clear(),
         db.lists.clear(),
         db.items.clear(),
         db.suggestions.clear(),

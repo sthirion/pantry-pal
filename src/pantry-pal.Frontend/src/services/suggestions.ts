@@ -9,6 +9,9 @@ import { db } from './db';
 
 export const MAX_SUGGESTIONS_SHOWN = 8;
 
+/** The most recently used names `GET /api/suggestions` returns; mirrors the server's `MAX_SUGGESTIONS`. */
+export const SUGGESTIONS_SERVER_LIMIT = 2000;
+
 /** Replaces the local suggestion cache with the server's list; rejects (cache untouched) when the request fails. */
 export async function refreshSuggestions(): Promise<void> {
   const { suggestions } =
@@ -19,6 +22,41 @@ export async function refreshSuggestions(): Promise<void> {
       suggestions.map((s) => ({ ...s, nameKey: nameKey(s.name) })),
     );
   });
+}
+
+export interface KnownNames {
+  /** One entry per distinct name: cached server names first, then names only this device knows. */
+  names: Suggestion[];
+  /** How many of `names` came from the cached server response. */
+  cachedCount: number;
+}
+
+/** Reads every name the device knows for the current household from the local store. */
+export async function readKnownNames(): Promise<KnownNames> {
+  const [stored, items, household] = await Promise.all([
+    db.suggestions.toArray(),
+    db.items.toArray(),
+    db.meta.get('householdId'),
+  ]);
+  const retained =
+    typeof household?.value === 'string'
+      ? await db.preservedNames
+          .where('householdId')
+          .equals(household.value)
+          .toArray()
+      : [];
+  const existing = new Set(stored.map((entry) => nameKey(entry.name)));
+  const localNames = retained
+    .filter((entry) => !existing.has(nameKey(entry.name)))
+    .map((entry) => ({
+      name: entry.name,
+      useCount: 1,
+      lastUsedAt: entry.createdAt,
+    }));
+  return {
+    names: buildPool([...stored, ...localNames], items),
+    cachedCount: stored.length,
+  };
 }
 
 /**

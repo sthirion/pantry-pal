@@ -79,13 +79,13 @@ describe('ListsPage', () => {
 
     expect(rows).toHaveLength(3);
     expect(within(rows[0]!).getByRole('link')).toHaveAccessibleName(
-      'Garden Center no items left',
+      'pharmacy no items left',
     );
     expect(within(rows[1]!).getByRole('link')).toHaveAccessibleName(
-      'Market 2 items left',
+      'Garden Center no items left',
     );
     expect(within(rows[2]!).getByRole('link')).toHaveAccessibleName(
-      'pharmacy no items left',
+      'Market 2 items left',
     );
   });
 
@@ -116,6 +116,14 @@ describe('ListsPage', () => {
       'href',
       '/lists/id-Market',
     );
+  });
+
+  it('links to the Manage items page', async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole('link', { name: 'Manage items' }),
+    ).toHaveAttribute('href', '/manage-items');
   });
 
   it('creates a list at once, queues it, and clears the field', async () => {

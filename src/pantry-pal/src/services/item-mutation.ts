@@ -22,6 +22,7 @@ import {
 } from './item-access.js';
 import type { ItemRow, Outcome } from './item-access.js';
 import { fieldsChangedAfter, recordItemChange } from './item-journal.js';
+import { placeItem } from './item-position.js';
 import {
   canonicalChanges,
   crossedOffAtFor,
@@ -182,6 +183,27 @@ export function applyItemMutation(
     }
     const updatedAt = Math.max(now, existing.updatedAt);
     version = nextVersion(tx);
+    // A restored item goes to the top of its group; an active item regrouped by a favourite change goes to
+    // the end of its new group. A crossed-off item is in no group.
+    const crossedOff = changed.includes('crossedOff')
+      ? body.changes.crossedOff === true
+      : existing.crossedOffAt !== null;
+    const restored = changed.includes('crossedOff') && !crossedOff;
+    const position =
+      !crossedOff && (restored || changed.includes('favorite'))
+        ? placeItem(
+            tx,
+            now,
+            householdId,
+            listId,
+            itemId,
+            changed.includes('favorite')
+              ? body.changes.favorite === true
+              : existing.favorite,
+            { kind: restored ? 'top' : 'end' },
+            version,
+          )
+        : undefined;
     row = tx
       .update(listItem)
       .set({
@@ -197,6 +219,11 @@ export function applyItemMutation(
           favorite: body.changes.favorite === true,
         }),
         ...(favoriteIntentAt !== undefined && { favoriteIntentAt }),
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         updatedAt,
         version,
         itemRevision: existing.itemRevision + 1,

@@ -67,13 +67,18 @@ function shoppingListJson(
   updatedAt: string,
   deletedAt: string | null = null,
   listRevision = 1,
-  fields: { favorite?: boolean; color?: string | null } = {},
+  fields: {
+    favorite?: boolean;
+    color?: string | null;
+    position?: string | null;
+  } = {},
 ) {
   return {
     id,
     name,
     favorite: fields.favorite ?? false,
     color: fields.color ?? null,
+    position: fields.position ?? null,
     version,
     listRevision,
     updatedAt,
@@ -118,7 +123,7 @@ function projection(r: typeof shoppingList.$inferSelect) {
     iso(r.updatedAt),
     r.deletedAt === null ? null : iso(r.deletedAt),
     r.listRevision,
-    { favorite: r.favorite, color: r.color },
+    { favorite: r.favorite, color: r.color, position: r.position },
   );
 }
 
@@ -343,6 +348,9 @@ describe('Lists API', () => {
           'Weekly Shop',
           1,
           '2026-11-13T11:00:00.000Z',
+          null,
+          1,
+          { position: 'V' },
         ),
         applied: true,
       });
@@ -371,7 +379,17 @@ describe('Lists API', () => {
       // Then the stored projection is returned and nothing changes
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Weekly Shop', 1, iso(STORED)),
+        list: shoppingListJson(
+          LIST_ID,
+          'Weekly Shop',
+          1,
+          iso(STORED),
+          null,
+          1,
+          {
+            position: 'V',
+          },
+        ),
         applied: false,
       });
       expect(snapshot()).toEqual(before);
@@ -796,7 +814,9 @@ describe('Lists API', () => {
       // Then it is restored with a new version
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
-        list: shoppingListJson(LIST_ID, 'Groceries', 2, NEWER),
+        list: shoppingListJson(LIST_ID, 'Groceries', 2, NEWER, null, 1, {
+          position: 'V',
+        }),
         applied: true,
       });
       expect(row(LIST_ID)?.deletedAt).toBeNull();
@@ -1768,7 +1788,7 @@ describe('Lists API', () => {
             iso(STORED),
             null,
             1,
-            { favorite: true, color: 'teal' },
+            { favorite: true, color: 'teal', position: 'V' },
           ),
           applied: true,
         });
@@ -1873,6 +1893,7 @@ describe('Lists API', () => {
             iso(STORED),
             null,
             2,
+            { position: 'V' },
           ),
           applied: true,
         });
@@ -1926,7 +1947,7 @@ describe('Lists API', () => {
             iso(STORED),
             null,
             2,
-            { favorite: true },
+            { favorite: true, position: 'V' },
           ),
           applied: true,
         });
@@ -1981,6 +2002,7 @@ describe('Lists API', () => {
           list: shoppingListJson(LIST_ID, 'Groceries', v + 1, NEWER, null, 2, {
             favorite: true,
             color: 'green',
+            position: 'V',
           }),
           applied: true,
         });
@@ -2328,7 +2350,11 @@ describe('Lists API', () => {
                 iso(merged.name === 'Groceries' ? STORED : NOW),
                 null,
                 3,
-                { favorite: merged.favorite, color: merged.color },
+                {
+                  favorite: merged.favorite,
+                  color: merged.color,
+                  position: merged.favorite ? 'V' : null,
+                },
               ),
               version: v + 2,
               appliedFields: Object.keys(late),
@@ -2378,7 +2404,7 @@ describe('Lists API', () => {
               iso(NOW),
               null,
               2,
-              { favorite: true, color: 'purple' },
+              { favorite: true, color: 'purple', position: 'V' },
             ),
             version: v + 1,
             appliedFields: ['name', 'favorite', 'color'],

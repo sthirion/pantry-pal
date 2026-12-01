@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem, Suggestion } from '@pantry-pal/shared';
 import { apiRequest } from './apiClient';
-import { clearAllStores, db } from './db';
+import { clearAllStores, db, setMeta } from './db';
 import {
   buildPool,
   matchSuggestions,
   MAX_SUGGESTIONS_SHOWN,
+  readKnownNames,
   refreshSuggestions,
+  SUGGESTIONS_SERVER_LIMIT,
 } from './suggestions';
 
 vi.mock('./apiClient', () => ({ apiRequest: vi.fn() }));
@@ -169,6 +171,61 @@ describe('buildPool', () => {
 
   it('returns an empty pool when there is nothing', () => {
     expect(buildPool([], [])).toEqual([]);
+  });
+});
+
+describe('readKnownNames', () => {
+  const preserve = (name: string, householdId: string) =>
+    db.preservedNames.add({
+      id: `${householdId}-${name}`,
+      householdId,
+      name,
+      source: 'deleted-list',
+      state: 'local-only',
+      createdAt: '2026-10-01T00:00:00.000Z',
+    });
+
+  it('keeps the server limit the Manage items page discloses', () => {
+    expect(SUGGESTIONS_SERVER_LIMIT).toBe(2000);
+  });
+
+  it('combines cached, preserved and local-item names once each and counts the cached ones', async () => {
+    await setMeta('householdId', 'h1');
+    await db.suggestions.bulkPut([
+      { ...suggestion('Milk', 5), nameKey: 'milk' },
+      { ...suggestion('Crème', 2), nameKey: 'crème' },
+    ]);
+    await preserve('milk', 'h1');
+    await preserve('Apple', 'h1');
+    await db.items.add(item('Bread'));
+    await db.items.add(item('creme'));
+
+    const known = await readKnownNames();
+
+    expect(known.cachedCount).toBe(2);
+    expect(names(known.names).sort()).toEqual([
+      'Apple',
+      'Bread',
+      'Crème',
+      'Milk',
+      'creme',
+    ]);
+    expect(known.names.find((s) => s.name === 'Milk')?.useCount).toBe(5);
+  });
+
+  it('leaves out names preserved for another household', async () => {
+    await setMeta('householdId', 'h1');
+    await preserve('Tea', 'h2');
+
+    const known = await readKnownNames();
+
+    expect(known).toEqual({ names: [], cachedCount: 0 });
+  });
+
+  it('ignores preserved names when no household is known', async () => {
+    await preserve('Tea', 'h1');
+
+    expect((await readKnownNames()).names).toEqual([]);
   });
 });
 

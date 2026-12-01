@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import * as addIcon from '@fortawesome/free-solid-svg-icons/faPlus';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useListActions } from '../hooks/useListActions';
 import type { ListsState } from '../hooks/useLists';
+import { useRowReorder } from '../hooks/useRowReorder';
 import { CreateListForm } from './CreateListForm';
 import { ListRow } from './ListRow';
 
@@ -34,6 +36,11 @@ export function ListsBrowser({
   const addRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const lists = summaries.map((s) => s.list);
+  const reorder = useRowReorder(lists, actions.move, {
+    moved: (list, place, count) =>
+      t('lists.move.moved', { name: list.name, position: place, count }),
+    failed: (list) => t('lists.move.failed', { name: list.name }),
+  });
 
   useEffect(() => {
     const query = window.matchMedia?.('(max-width: 600px)');
@@ -102,6 +109,11 @@ export function ListsBrowser({
           </button>
         )}
       </div>
+      <p className="manage-link">
+        <Link to="/manage-items" tabIndex={0}>
+          {t('lists.manage')}
+        </Link>
+      </p>
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}
@@ -143,9 +155,24 @@ export function ListsBrowser({
                   list={list}
                   remaining={remaining}
                   selected={list.id === selectedId}
+                  move={{
+                    canMoveUp: reorder.canStep(list, 'up'),
+                    canMoveDown: reorder.canStep(list, 'down'),
+                    onStep: reorder.step,
+                    onDrop: (sourceId, targetId) =>
+                      void reorder.drop(sourceId, targetId),
+                  }}
                 />
               ))}
             </ul>
+          )}
+          <p role="status" aria-live="polite" className="visually-hidden">
+            {reorder.status}
+          </p>
+          {reorder.failure && (
+            <p role="alert" className="error-text">
+              {reorder.failure}
+            </p>
           )}
         </>
       )}

@@ -1,4 +1,4 @@
-import { displayName, nameKey } from '@pantry-pal/shared';
+import { comparePositions, displayName, nameKey } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
 
 export const ITEM_NAME_MAX = 200;
@@ -6,7 +6,7 @@ export const ITEM_NAME_MAX = 200;
 export type ItemNameError = 'empty' | 'tooLong' | 'duplicate';
 
 export interface ItemSections {
-  /** Not crossed off: favourites first, then the others, each group in the order they were added. */
+  /** Not crossed off: favourites first, then the others, each group by order key (items without one: as added). */
   active: ListItem[];
   /** Crossed off, most recently crossed off first; a favourite stays here and keeps its place. */
   crossedOff: ListItem[];
@@ -55,6 +55,7 @@ export function splitItems(items: readonly ListItem[]): ItemSections {
     .sort(
       (a, b) =>
         Number(b.favorite) - Number(a.favorite) ||
+        comparePositions(a.position ?? null, b.position ?? null) ||
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
   const crossedOff = live

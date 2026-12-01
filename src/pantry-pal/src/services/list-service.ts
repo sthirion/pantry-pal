@@ -3,6 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { nameKey } from '@pantry-pal/shared';
 import type {
+  ListMoveBody,
   ListMutationBody,
   PutListBody,
   ShoppingList,
@@ -14,8 +15,11 @@ import type { HouseholdEventHub } from '../realtime/household-event-hub.js';
 import { findList, findLiveByKey, toShoppingList } from './list-access.js';
 import type { ListRow, Outcome } from './list-access.js';
 import { recordListChange } from './list-journal.js';
+import { applyListMove } from './list-move.js';
+import type { ListMoveResult } from './list-move.js';
 import { applyListMutation } from './list-mutation.js';
 import type { ListMutationResult } from './list-mutation.js';
+import { placeList } from './list-position.js';
 import { changedListFields } from './list-rules.js';
 import { changeBetween, emitChanges } from './notification-events.js';
 import type { ItemChangeSink } from './notification-events.js';
@@ -70,6 +74,19 @@ export class ListService {
   ): ListMutationResult {
     const outcome = this.db.transaction((tx) =>
       applyListMutation(tx, this.now(), householdId, listId, body),
+    );
+    this.publish(householdId, outcome);
+    return outcome.result;
+  }
+
+  /** Reorders a list inside its favourite group; the later device `movedAt` wins a same-list race. */
+  move(
+    householdId: string,
+    listId: string,
+    body: ListMoveBody,
+  ): ListMoveResult {
+    const outcome = this.db.transaction((tx) =>
+      applyListMove(tx, this.now(), householdId, listId, body),
     );
     this.publish(householdId, outcome);
     return outcome.result;
@@ -177,6 +194,21 @@ export class ListService {
       throw new HTTPException(409);
     }
     const version = nextVersion(tx);
+    // A restored or newly favourited list is new to its group, so it lands at the group's end.
+    const position =
+      restoring || changed.includes('favorite')
+        ? placeList(
+            tx,
+            this.now(),
+            existing.householdId,
+            existing.id,
+            changed.includes('favorite')
+              ? body.favorite === true
+              : existing.favorite,
+            { kind: 'end' },
+            version,
+          )
+        : undefined;
     const row = tx
       .update(shoppingList)
       .set({
@@ -187,6 +219,11 @@ export class ListService {
         deletedAt: null,
         ...(changed.includes('favorite') && { favorite: body.favorite }),
         ...(changed.includes('color') && { color: body.color }),
+        ...(position !== undefined && {
+          position,
+          positionMovedAt: null,
+          positionMoveRevision: null,
+        }),
         version,
         listRevision: existing.listRevision + (changed.length > 0 ? 1 : 0),
       })
@@ -253,6 +290,7 @@ export class ListService {
     changedAt: number,
   ): Outcome<PutListResult> {
     const version = nextVersion(tx);
+    const favorite = body.favorite ?? false;
     const row = tx
       .insert(shoppingList)
       .values({
@@ -260,8 +298,17 @@ export class ListService {
         householdId,
         name: body.name,
         nameKey: key,
-        favorite: body.favorite ?? false,
+        favorite,
         color: body.color ?? null,
+        position: placeList(
+          tx,
+          this.now(),
+          householdId,
+          id,
+          favorite,
+          { kind: 'end' },
+          version,
+        ),
         version,
         createdAt: this.now(),
         updatedAt: changedAt,

@@ -17,6 +17,7 @@ import { useListItems } from '../hooks/useListItems';
 import { useListActions } from '../hooks/useListActions';
 import { useListRecovery } from '../hooks/useListRecovery';
 import { useLists } from '../hooks/useLists';
+import { useRowReorder } from '../hooks/useRowReorder';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
 
@@ -59,6 +60,11 @@ export function OpenList({
   const [announcement, setAnnouncement] = useState('');
   const [favoriteError, setFavoriteError] = useState('');
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
+  const reorder = useRowReorder(active, actions.move, {
+    moved: (item, place, count) =>
+      t('items.move.moved', { name: item.name, position: place, count }),
+    failed: (item) => t('items.move.failed', { name: item.name }),
+  });
   const orderedIds = useMemo(
     () => [...active, ...crossedOff].map((item) => item.id),
     [active, crossedOff],
@@ -101,7 +107,7 @@ export function OpenList({
     );
   };
 
-  const renderRow = (item: ListItem) => (
+  const renderRow = (item: ListItem, reorderable: boolean) => (
     <ItemRow
       key={item.id}
       item={item}
@@ -112,6 +118,17 @@ export function OpenList({
       onFavorite={favorite}
       onDelete={(target) => actions.remove(target.id)}
       onEditingChange={editing.onEditingChange}
+      move={
+        reorderable
+          ? {
+              canMoveUp: reorder.canStep(item, 'up'),
+              canMoveDown: reorder.canStep(item, 'down'),
+              onStep: reorder.step,
+              onDrop: (sourceId, targetId) =>
+                void reorder.drop(sourceId, targetId),
+            }
+          : undefined
+      }
     />
   );
 
@@ -185,6 +202,14 @@ export function OpenList({
               {favoriteError}
             </p>
           )}
+          <p role="status" aria-live="polite" className="visually-hidden">
+            {reorder.status}
+          </p>
+          {reorder.failure && (
+            <p role="alert" className="error-text">
+              {reorder.failure}
+            </p>
+          )}
           <AddItemForm
             items={items}
             onAdd={actions.add}
@@ -196,7 +221,7 @@ export function OpenList({
           )}
           {active.length > 0 && (
             <ul className="list-rows" aria-label={t('items.activeSection')}>
-              {active.map(renderRow)}
+              {active.map((item) => renderRow(item, true))}
             </ul>
           )}
           {crossedOff.length > 0 && (
@@ -206,7 +231,7 @@ export function OpenList({
                 className="list-rows"
                 aria-label={t('items.crossedOffSection')}
               >
-                {crossedOff.map(renderRow)}
+                {crossedOff.map((item) => renderRow(item, false))}
               </ul>
               <ClearCrossedOff
                 count={crossedOff.length}

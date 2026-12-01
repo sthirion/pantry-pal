@@ -1,5 +1,5 @@
 import { and, eq, gt } from 'drizzle-orm';
-import type { ListField } from '@pantry-pal/shared';
+import type { ListMoveField } from '@pantry-pal/shared';
 import type { AppTransaction } from '../db/database.js';
 import { listChange } from '../db/schema.js';
 
@@ -8,7 +8,7 @@ export interface ListChangeEntry {
   listId: string;
   listRevision: number;
   mutationId: string;
-  fields: ListField[];
+  fields: ListMoveField[];
   createdAt: number;
 }
 
@@ -28,7 +28,7 @@ export function listFieldsChangedAfter(
   householdId: string,
   listId: string,
   baseListRevision: number,
-): Set<ListField> {
+): Set<ListMoveField> {
   const entries = tx
     .select({ fields: listChange.fields })
     .from(listChange)
@@ -41,6 +41,6 @@ export function listFieldsChangedAfter(
     )
     .all();
   return new Set(
-    entries.flatMap((entry) => JSON.parse(entry.fields) as ListField[]),
+    entries.flatMap((entry) => JSON.parse(entry.fields) as ListMoveField[]),
   );
 }

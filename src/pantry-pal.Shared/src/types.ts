@@ -3,9 +3,11 @@ import type { ApiError } from './errors.js';
 import type {
   deleteItemsBodySchema,
   itemChangesSchema,
+  itemMoveBodySchema,
   itemMutationBodySchema,
   listChangesSchema,
   listColorSchema,
+  listMoveBodySchema,
   listMutationBodySchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
@@ -65,6 +67,12 @@ export interface PushNotificationPayload {
   /** Active, non-crossed-off items across live lists; 0 clears the app badge. */
   badge: number;
 }
+export type ListMoveBody = z.infer<typeof listMoveBodySchema>;
+export type ItemMoveBody = z.infer<typeof itemMoveBodySchema>;
+/** A field a list change journal can record: the patch fields plus a position change. */
+export type ListMoveField = ListField | 'position';
+/** A field an item change journal can record: the patch fields plus a position change. */
+export type ItemMoveField = ItemField | 'position';
 
 export interface PreserveSuggestionsResponse {
   results: { id: string; status: 'added' | 'existing' }[];
@@ -84,6 +92,8 @@ export interface ShoppingList {
   version: number;
   /** Per-list merge revision; the base of a list mutation, never a `since` cursor. */
   listRevision: number;
+  /** Fractional order key within the list's favourite group; `null` until placed and on a tombstone. */
+  position?: string | null;
   updatedAt: string;
   deletedAt: string | null;
 }
@@ -99,6 +109,8 @@ export interface ListItem {
   version: number;
   /** Per-item merge revision; the base of an item mutation, never a `since` cursor. */
   itemRevision: number;
+  /** Fractional order key within the item's favourite group; `null` until placed and on a tombstone. */
+  position?: string | null;
   updatedAt: string;
   deletedAt: string | null;
 }
@@ -136,6 +148,37 @@ export interface ListMutationResponse {
   version: number;
   appliedFields: ListField[];
   conflicts: ListMutationConflict[];
+  replayed: boolean;
+}
+
+/** A move that lost to a later one: the stored position stays and the attempted one is reported. */
+export interface PositionConflict {
+  field: 'position';
+  attemptedValue: string;
+  serverValue: string | null;
+}
+
+/** `200` body of an accepted list move; `applied` tells whether its position won the same-entry race. */
+export interface ListMoveResponse {
+  moveRevision: string;
+  list: ShoppingList;
+  listRevision: number;
+  version: number;
+  applied: boolean;
+  appliedFields: ListMoveField[];
+  conflicts: (ListMutationConflict | PositionConflict)[];
+  replayed: boolean;
+}
+
+/** `200` body of an accepted item move; `applied` tells whether its position won the same-entry race. */
+export interface ItemMoveResponse {
+  moveRevision: string;
+  item: ListItem;
+  itemRevision: number;
+  version: number;
+  applied: boolean;
+  appliedFields: ItemMoveField[];
+  conflicts: (ItemMutationConflict | PositionConflict)[];
   replayed: boolean;
 }
 

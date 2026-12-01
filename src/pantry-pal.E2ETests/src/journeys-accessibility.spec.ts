@@ -11,6 +11,7 @@ import {
   openList,
   sam,
   signIn,
+  syncPair,
   startWithList,
   test,
   uniqueName,
@@ -138,10 +139,12 @@ test.describe('Accessibility of the real screens @TEST', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('delete-list prompt has no axe violations', async ({ page }) => {
+  test('delete-list prompt has no axe violations', async ({
+    page,
+  }, testInfo) => {
     // Given
     const name = uniqueName('Axe');
-    await signIn(page, sam);
+    await signIn(page, syncPair(testInfo).sam);
     await createList(page, name);
     await openList(page, name);
 

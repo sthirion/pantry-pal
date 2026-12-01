@@ -29,6 +29,8 @@ export function toListItem(row: ItemRow): ListItem {
     favorite: row.deletedAt === null && row.favorite,
     version: row.version,
     itemRevision: row.itemRevision,
+    // A tombstone is in no group, so it reports no position.
+    position: row.deletedAt === null ? row.position : null,
     updatedAt: new Date(row.updatedAt).toISOString(),
     deletedAt:
       row.deletedAt === null ? null : new Date(row.deletedAt).toISOString(),

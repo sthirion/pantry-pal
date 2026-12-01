@@ -18,12 +18,12 @@ export function useSession(): SessionState {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  if (query.data) return { status: 'signedIn', me: query.data };
   if (query.isError) {
     if (query.error instanceof ApiError && query.error.status === 401) {
       return { status: 'signedOut' };
     }
     return { status: 'error', retry: () => void query.refetch() };
   }
+  if (query.data) return { status: 'signedIn', me: query.data };
   return { status: 'loading' };
 }
