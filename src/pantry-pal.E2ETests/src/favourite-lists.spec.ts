@@ -827,7 +827,7 @@ test.describe('List actions from the keyboard at 360px @TEST', () => {
       .toMatchObject({ favorite: true, color: 'teal' });
   });
 
-  test('the lists screen keeps one tab stop per list with favourites and colours', async ({
+  test('keyboard users can reach list links and their reorder controls', async ({
     page,
   }, testInfo) => {
     // Given
@@ -854,12 +854,18 @@ test.describe('List actions from the keyboard at 360px @TEST', () => {
       texts.findIndex((text) => text.startsWith(name('Bread'))) + 1,
     );
     const nextHref = await next.getAttribute('href');
+    const reorder = page.getByRole('button', {
+      name: `Reorder ${name('Bread')}`,
+      exact: true,
+    });
 
     // When
     await tabTo(page, bread);
     await page.keyboard.press('Tab');
 
     // Then
+    await expectVisibleFocus(reorder);
+    await page.keyboard.press('Tab');
     await expectVisibleFocus(next);
     await expectNoHorizontalOverflow(page);
     await page.keyboard.press('Enter');
