@@ -93,6 +93,7 @@ export function registerListRoutes(
       c.get('householdId'),
       params.listId,
       query.changedAt,
+      c.get('user').id,
     );
     if (result.status === 'stale') {
       return c.json({ list: result.list, applied: false }, 200);

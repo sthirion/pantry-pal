@@ -299,3 +299,47 @@ export const changeCounter = sqliteTable('change_counter', {
   id: integer('id').primaryKey(),
   value: integer('value').notNull(),
 });
+
+/** One Web Push subscription per browser device (`endpoint`); it survives sign-out and session invalidation. */
+export const pushSubscription = sqliteTable(
+  'push_subscription',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => household.id),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    /** Identifies the VAPID key pair the browser subscribed with. */
+    applicationServerKeyId: text('application_server_key_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('push_subscription_endpoint_unique').on(t.endpoint),
+    index('push_subscription_user_id_idx').on(t.userId),
+    index('push_subscription_household_id_idx').on(t.householdId),
+  ],
+);
+
+/** One row per push attempt (successful or not): the ledger of the rolling per-device handoff limit. */
+export const pushHandoff = sqliteTable(
+  'push_handoff',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    subscriptionId: text('subscription_id')
+      .notNull()
+      .references(() => pushSubscription.id, { onDelete: 'cascade' }),
+    attemptedAt: integer('attempted_at').notNull(),
+  },
+  (t) => [
+    index('push_handoff_subscription_attempted_idx').on(
+      t.subscriptionId,
+      t.attemptedAt,
+    ),
+  ],
+);

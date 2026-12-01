@@ -53,6 +53,7 @@ export function registerItemRoutes(
         params.listId,
         params.itemId,
         mutation,
+        c.get('user').id,
       );
       return outcome.status === 'accepted'
         ? c.json(outcome.response, 200)
@@ -68,6 +69,7 @@ export function registerItemRoutes(
       params.listId,
       params.itemId,
       body,
+      c.get('user').id,
     );
     return c.json(
       {
@@ -100,6 +102,7 @@ export function registerItemRoutes(
         params.listId,
         params.itemId,
         query.changedAt,
+        c.get('user').id,
       );
       if (result.status === 'stale') {
         return c.json({ item: result.item, applied: false }, 200);
@@ -127,6 +130,7 @@ export function registerItemRoutes(
         params.listId,
         body.itemIds,
         body.changedAt,
+        c.get('user').id,
       );
       return c.body(null, 204);
     },

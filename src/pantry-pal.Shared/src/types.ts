@@ -10,6 +10,9 @@ import type {
   preserveSuggestionsBodySchema,
   putItemBodySchema,
   putListBodySchema,
+  removeSubscriptionBodySchema,
+  saveSubscriptionBodySchema,
+  updateNotificationSettingsBodySchema,
 } from './schemas.js';
 
 export type ListColor = z.infer<typeof listColorSchema>;
@@ -25,6 +28,43 @@ export type PreserveSuggestionsBody = z.infer<
   typeof preserveSuggestionsBodySchema
 >;
 export type ItemField = keyof ItemChanges;
+export type SaveSubscriptionBody = z.infer<typeof saveSubscriptionBodySchema>;
+export type RemoveSubscriptionBody = z.infer<
+  typeof removeSubscriptionBodySchema
+>;
+export type UpdateNotificationSettingsBody = z.infer<
+  typeof updateNotificationSettingsBodySchema
+>;
+
+/** Current-device notification state; `pendingRemoteRemoval` is only ever set by the offline client queue. */
+export interface NotificationSettings {
+  enabled: boolean;
+  subscriptionId: string | null;
+  applicationServerKeyId: string | null;
+  pendingRemoteRemoval: boolean;
+}
+
+/** Body of `POST /api/notifications/subscriptions` success (`201` first save, `200` update). */
+export interface SaveSubscriptionResponse {
+  subscriptionId: string;
+  enabled: true;
+}
+
+/** The active VAPID public key the browser subscribes with. */
+export interface PushPublicKeyResponse {
+  applicationServerKeyId: string;
+  publicKey: string;
+}
+
+/** Content of a Web Push message; the service worker falls back to generic text and `/lists` when it is malformed. */
+export interface PushNotificationPayload {
+  title: string;
+  body: string;
+  /** The lists the message names; one live list opens that list, anything else opens `/lists`. */
+  lists: { id: string; deleted?: true }[];
+  /** Active, non-crossed-off items across live lists; 0 clears the app badge. */
+  badge: number;
+}
 
 export interface PreserveSuggestionsResponse {
   results: { id: string; status: 'added' | 'existing' }[];

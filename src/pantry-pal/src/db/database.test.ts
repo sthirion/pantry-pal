@@ -87,7 +87,10 @@ describe('database', () => {
       entries: { tag: string }[];
     };
     journal.entries = journal.entries.filter(
-      (entry) => !entry.tag.includes('favorite'),
+      (entry) =>
+        entry.tag !== '0005_favorite_items' &&
+        entry.tag !== '0006_list_favorite_color' &&
+        entry.tag !== '0007_push_notifications',
     );
     fs.writeFileSync(journalPath, JSON.stringify(journal));
     const sqlite = openSqlite(path.join(dir, 'pantry.db'));

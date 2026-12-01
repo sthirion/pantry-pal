@@ -4,6 +4,7 @@ import type { ListItem } from '@pantry-pal/shared';
 import type { AppTransaction } from '../db/database.js';
 import { itemSuggestion, listItem, shoppingList } from '../db/schema.js';
 import { CodedHttpException } from '../errors.js';
+import type { ItemStateChange } from './notification-events.js';
 
 export type ItemRow = typeof listItem.$inferSelect;
 
@@ -11,6 +12,8 @@ export type ItemRow = typeof listItem.$inferSelect;
 export interface Outcome<T> {
   result: T;
   version?: number;
+  /** Item states the write changed, handed to the notification sink after commit. */
+  changes?: ItemStateChange[];
 }
 
 export function toListItem(row: ItemRow): ListItem {

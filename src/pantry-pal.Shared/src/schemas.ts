@@ -147,3 +147,78 @@ export const sinceQuerySchema = z
     z.number().refine(Number.isSafeInteger, 'Must be a non-negative integer.'),
   )
   .default(0);
+
+const PUSH_ENDPOINT_MAX = 2048;
+const PUSH_P256DH_MAX = 128;
+const PUSH_AUTH_MAX = 64;
+const KEY_ID_MAX = 64;
+const BLOCKED_HOST_SUFFIXES = ['localhost', 'local', 'internal', 'localdomain'];
+
+/**
+ * SSRF guard for a push endpoint the server will POST to: https on the default port, no credentials or
+ * fragment, and a public-looking DNS name (no IP literal, single-label or local-network host).
+ */
+export function isSafePushEndpoint(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port !== '' ||
+    url.hash !== ''
+  ) {
+    return false;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (host.startsWith('[') || /^[\d.]+$/.test(host) || !host.includes('.')) {
+    return false;
+  }
+  return !BLOCKED_HOST_SUFFIXES.some(
+    (suffix) => host === suffix || host.endsWith(`.${suffix}`),
+  );
+}
+
+const pushEndpointSchema = z
+  .string({ error: 'Must be a string.' })
+  .max(PUSH_ENDPOINT_MAX, `Must be at most ${PUSH_ENDPOINT_MAX} characters.`)
+  .refine(isSafePushEndpoint, 'Must be a public https push service URL.');
+
+const base64UrlSchema = (max: number) =>
+  z
+    .string({ error: 'Must be a string.' })
+    .min(1, 'Must not be empty.')
+    .max(max, `Must be at most ${max} characters.`)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Must be base64url.');
+
+/** Body of `POST /api/notifications/subscriptions`: one browser PushSubscription plus its key id. */
+export const saveSubscriptionBodySchema = z.strictObject({
+  subscription: z.strictObject({
+    endpoint: pushEndpointSchema,
+    keys: z.strictObject({
+      p256dh: base64UrlSchema(PUSH_P256DH_MAX),
+      auth: base64UrlSchema(PUSH_AUTH_MAX),
+    }),
+  }),
+  applicationServerKeyId: base64UrlSchema(KEY_ID_MAX),
+});
+
+/** Body of `DELETE /api/notifications/subscriptions`. */
+export const removeSubscriptionBodySchema = z.strictObject({
+  endpoint: pushEndpointSchema,
+});
+
+/** Body of `PUT /api/notifications/settings`; `endpoint` names the current device's subscription. */
+export const updateNotificationSettingsBodySchema = z.strictObject({
+  enabled: z.boolean({ error: 'Must be a boolean.' }),
+  endpoint: pushEndpointSchema,
+});
+
+/** Query of `GET /api/notifications/settings`; omitted means this device has no subscription. */
+export const notificationSettingsQuerySchema = z.strictObject({
+  endpoint: pushEndpointSchema.optional(),
+});

@@ -2,6 +2,7 @@ import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { ShoppingList } from '@pantry-pal/shared';
 import type { AppTransaction } from '../db/database.js';
 import { shoppingList } from '../db/schema.js';
+import type { ItemStateChange } from './notification-events.js';
 
 export type ListRow = typeof shoppingList.$inferSelect;
 
@@ -9,6 +10,8 @@ export type ListRow = typeof shoppingList.$inferSelect;
 export interface Outcome<T> {
   result: T;
   version?: number;
+  /** Item states the write changed, handed to the notification sink after commit. */
+  changes?: ItemStateChange[];
 }
 
 export function toShoppingList(row: ListRow): ShoppingList {

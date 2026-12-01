@@ -17,6 +17,8 @@ import { recordListChange } from './list-journal.js';
 import { applyListMutation } from './list-mutation.js';
 import type { ListMutationResult } from './list-mutation.js';
 import { changedListFields } from './list-rules.js';
+import { changeBetween, emitChanges } from './notification-events.js';
+import type { ItemChangeSink } from './notification-events.js';
 
 export interface PutListResult {
   created: boolean;
@@ -34,6 +36,7 @@ export class ListService {
     private readonly db: AppDatabase,
     private readonly hub: HouseholdEventHub,
     private readonly now: () => number = Date.now,
+    private readonly sink?: ItemChangeSink,
   ) {}
 
   /**
@@ -72,11 +75,15 @@ export class ListService {
     return outcome.result;
   }
 
-  /** Soft-deletes a list and its live items; repeats and unknown ids are no-ops. */
+  /**
+   * Soft-deletes a list and its live items; repeats and unknown ids are no-ops. `actorId` is the writing user;
+   * without it the removed items notify nobody.
+   */
   delete(
     householdId: string,
     listId: string,
     changedAtIso: string,
+    actorId?: string,
   ): DeleteListResult {
     const changedAt = this.clamp(changedAtIso);
     const outcome = this.db.transaction((tx): Outcome<DeleteListResult> => {
@@ -90,6 +97,11 @@ export class ListService {
         };
       }
       const version = nextVersion(tx);
+      const liveItems = tx
+        .select()
+        .from(listItem)
+        .where(and(eq(listItem.listId, listId), isNull(listItem.deletedAt)))
+        .all();
       tx.update(shoppingList)
         .set({ deletedAt: changedAt, updatedAt: changedAt, version })
         .where(eq(shoppingList.id, listId))
@@ -104,9 +116,15 @@ export class ListService {
         })
         .where(and(eq(listItem.listId, listId), isNull(listItem.deletedAt)))
         .run();
-      return { result: { status: 'deleted' }, version };
+      return {
+        result: { status: 'deleted' },
+        version,
+        changes: liveItems.flatMap((row) =>
+          changeBetween(row, { ...row, deletedAt: changedAt }),
+        ),
+      };
     });
-    this.publish(householdId, outcome);
+    this.publish(householdId, outcome, actorId);
     return outcome.result;
   }
 
@@ -114,10 +132,15 @@ export class ListService {
     return Math.min(Date.parse(changedAtIso), this.now());
   }
 
-  private publish(householdId: string, outcome: Outcome<unknown>): void {
+  private publish(
+    householdId: string,
+    outcome: Outcome<unknown>,
+    actorId?: string,
+  ): void {
     if (outcome.version !== undefined) {
       this.hub.publish(householdId, outcome.version);
     }
+    emitChanges(this.sink, actorId, householdId, outcome.changes);
   }
 
   private putExisting(

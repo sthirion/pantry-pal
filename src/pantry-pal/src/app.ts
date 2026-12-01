@@ -11,12 +11,30 @@ import { HouseholdEventHub } from './realtime/household-event-hub.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerItemRoutes } from './routes/items.js';
 import { registerListRoutes } from './routes/lists.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerSyncRoutes } from './routes/sync.js';
 import { ItemService } from './services/item-service.js';
 import { ListService } from './services/list-service.js';
+import { NotificationService } from './services/notification-service.js';
+import type {
+  NotificationServiceOptions,
+  Schedule,
+} from './services/notification-service.js';
+import type { ItemChangeSink } from './services/notification-events.js';
+import { createWebPushTransport, PushSender } from './services/push-sender.js';
+import type { NotificationLog, PushTransport } from './services/push-sender.js';
+import { PushSubscriptionStore } from './services/push-subscription-store.js';
 import { SuggestionService } from './services/suggestion-service.js';
 import { SyncService } from './services/sync-service.js';
 import { isApiPath, serveStatic } from './static.js';
+
+/** Seams for tests: the push service, the grouping timers, the retry wait and the log. */
+export interface NotificationOptions {
+  transport?: PushTransport;
+  schedule?: Schedule;
+  sleep?: (ms: number) => Promise<void>;
+  log?: NotificationLog;
+}
 
 export interface AppOptions {
   config: Config;
@@ -26,8 +44,36 @@ export interface AppOptions {
   eventHub?: HouseholdEventHub;
   /** Server clock in epoch milliseconds, for tests. */
   now?: () => number;
+  /** Replaces the real push transport, timers and log, for tests. */
+  notifications?: NotificationOptions;
   /** Lets tests (and later stories) mount routes before the 404/static fallback. */
   registerRoutes?: (app: Hono, deps: { auth?: Auth; db?: AppDatabase }) => void;
+}
+
+/** The sink that groups accepted changes into push notifications; none when push is not configured. */
+function createNotificationSink(
+  config: Config,
+  db: AppDatabase,
+  store: PushSubscriptionStore,
+  now: (() => number) | undefined,
+  options: NotificationOptions,
+): ItemChangeSink | undefined {
+  if (!config.vapid) return undefined;
+  const sender = new PushSender({
+    vapid: config.vapid,
+    transport: options.transport ?? createWebPushTransport(),
+    ledger: store,
+    now,
+    sleep: options.sleep,
+    log: options.log,
+  });
+  const serviceOptions: NotificationServiceOptions = {
+    now,
+    schedule: options.schedule,
+    log: options.log,
+  };
+  const service = new NotificationService(db, store, sender, serviceOptions);
+  return (batch) => service.accept(batch);
 }
 
 export function createApp({
@@ -35,6 +81,7 @@ export function createApp({
   db,
   eventHub = new HouseholdEventHub(),
   now,
+  notifications = {},
   registerRoutes,
 }: AppOptions): Hono {
   const app = new Hono();
@@ -59,17 +106,20 @@ export function createApp({
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
   const auth = db && createAuth(config, db);
   if (auth && db) {
+    const store = new PushSubscriptionStore(db, now);
+    const sink = createNotificationSink(config, db, store, now, notifications);
     registerAuthRoutes(app, auth, db);
     registerListRoutes(app, {
       auth,
       db,
-      lists: new ListService(db, eventHub, now),
+      lists: new ListService(db, eventHub, now, sink),
     });
     registerItemRoutes(app, {
       auth,
       db,
-      items: new ItemService(db, eventHub, now),
+      items: new ItemService(db, eventHub, now, sink),
     });
+    registerNotificationRoutes(app, { auth, db, store, vapid: config.vapid });
     registerEventRoutes(app, { auth, db, hub: eventHub });
     registerSyncRoutes(app, {
       auth,
