@@ -72,3 +72,65 @@ export function planStep(
   if (from === -1) return null;
   return planMove(group, id, from + (direction === 'up' ? -1 : 1));
 }
+
+/** An entry of a screen's rows: lists, or the active items of a list. */
+export interface Movable extends Ordered {
+  readonly name: string;
+  readonly favorite: boolean;
+}
+
+export interface RowMove {
+  position: string;
+  /** 1-based place among all the rows once the move is applied. */
+  place: number;
+}
+
+/** What a row needs to offer reordering: Move up / Move down, and drag and drop. */
+export interface RowControls<Row> {
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
+  /** Resolves to whether the row moved. */
+  readonly onStep: (row: Row, direction: MoveDirection) => Promise<boolean>;
+  /** `sourceId` was dropped on this row (`targetId`). */
+  readonly onDrop: (sourceId: string, targetId: string) => void;
+}
+
+/** The entry's favourite group and how many rows (the favourites) come before it. */
+function groupOf(
+  rows: readonly Movable[],
+  id: string,
+): { group: Movable[]; offset: number } | null {
+  const row = rows.find((entry) => entry.id === id);
+  if (!row) return null;
+  const group = rows.filter((entry) => entry.favorite === row.favorite);
+  return {
+    group,
+    offset: row.favorite ? 0 : rows.length - group.length,
+  };
+}
+
+function toRowMove(plan: PlannedMove | null, offset: number): RowMove | null {
+  return plan && { position: plan.position, place: offset + plan.toIndex + 1 };
+}
+
+/** One step up or down within the row's favourite group, or `null` at the edge of the group. */
+export function planRowStep(
+  rows: readonly Movable[],
+  id: string,
+  direction: MoveDirection,
+): RowMove | null {
+  const at = groupOf(rows, id);
+  return at && toRowMove(planStep(at.group, id, direction), at.offset);
+}
+
+/** Dropping `sourceId` on `targetId`: the source takes the target's place, or `null` across a favourite boundary. */
+export function planRowDrop(
+  rows: readonly Movable[],
+  sourceId: string,
+  targetId: string,
+): RowMove | null {
+  const at = groupOf(rows, sourceId);
+  const toIndex = at?.group.findIndex((entry) => entry.id === targetId) ?? -1;
+  if (!at || toIndex === -1) return null;
+  return toRowMove(planMove(at.group, sourceId, toIndex), at.offset);
+}

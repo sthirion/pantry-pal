@@ -3,7 +3,9 @@ import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
+import { useRowDrag } from '../hooks/useRowDrag';
 import { ITEM_NAME_MAX, validateItemRename } from '../services/itemsView';
+import type { MoveDirection, RowControls } from '../services/ordering';
 
 interface Props {
   item: ListItem;
@@ -16,6 +18,8 @@ interface Props {
   onDelete: (item: ListItem) => Promise<unknown>;
   /** Called when the inline editor opens or closes; not called when the row unmounts. */
   onEditingChange?: (itemId: string, editing: boolean) => void;
+  /** Omitted for a row that cannot be reordered, such as a crossed-off one. */
+  move?: RowControls<ListItem>;
 }
 
 type Mode = 'view' | 'rename';
@@ -29,6 +33,7 @@ export function ItemRow({
   onFavorite,
   onDelete,
   onEditingChange,
+  move,
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>('view');
@@ -41,12 +46,24 @@ export function ItemRow({
   const stateId = useId();
   const favoriteId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   // The favourite value the member asked for while the menu trigger still has to get its focus back.
   const focusAfterFavorite = useRef<boolean | null>(null);
+  // Set while a Move up / Move down waits for the row to render at its new place.
+  const focusAfterMove = useRef(false);
   const crossedOff = item.crossedOffAt !== null;
+  const {
+    rowProps,
+    handleRef: toggleRef,
+    dragging,
+  } = useRowDrag<HTMLButtonElement>({
+    id: item.id,
+    kind: 'item',
+    favorite: item.favorite,
+    enabled: move !== undefined && mode === 'view',
+    onDrop: (sourceId, targetId) => move?.onDrop(sourceId, targetId),
+  });
 
   useEffect(() => {
     onEditingChange?.(item.id, mode === 'rename');
@@ -71,6 +88,22 @@ export function ItemRow({
       menuTriggerRef.current?.focus();
     }
   }, [item.favorite]);
+
+  // Re-sorting moves the row's DOM node, which drops focus, so the menu trigger takes it back.
+  useEffect(() => {
+    if (focusAfterMove.current) {
+      focusAfterMove.current = false;
+      menuTriggerRef.current?.focus();
+    }
+  }, [item.position]);
+
+  const step = async (direction: MoveDirection) => {
+    if (!move) return;
+    focusAfterMove.current = true;
+    setMenuOpen(false);
+    menuTriggerRef.current?.focus();
+    if (!(await move.onStep(item, direction))) focusAfterMove.current = false;
+  };
 
   const toggleFavorite = async () => {
     const favorite = !item.favorite;
@@ -165,12 +198,13 @@ export function ItemRow({
     'item-row',
     crossedOff ? 'item-row--crossed' : '',
     highlighted ? 'item-row--highlight' : '',
+    dragging ? 'list-row--dragging' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   return (
-    <li className={className}>
+    <li className={className} {...(move ? rowProps : undefined)}>
       <button
         type="button"
         ref={toggleRef}
@@ -237,6 +271,26 @@ export function ItemRow({
           >
             {t(item.favorite ? 'items.favorite.remove' : 'items.favorite.add')}
           </button>
+          {move && (
+            <>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={!move.canMoveUp}
+                onClick={() => void step('up')}
+              >
+                {t('items.move.up')}
+              </button>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={!move.canMoveDown}
+                onClick={() => void step('down')}
+              >
+                {t('items.move.down')}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="button button--secondary"
