@@ -310,6 +310,7 @@ describe('ListRow reordering', () => {
     try {
       const { onDrop, container } = setupMove();
       const link = screen.getByRole('link');
+      const listRow = link.closest('li') as HTMLLIElement;
       const other = document.createElement('li');
       other.dataset.rowId = 'list-2';
       other.dataset.rowKind = 'list';
@@ -335,9 +336,7 @@ describe('ListRow reordering', () => {
       act(() => vi.advanceTimersByTime(500));
       send('touchend', true);
 
-      expect(screen.getByRole('listitem')).not.toHaveClass(
-        'list-row--dragging',
-      );
+      expect(listRow).not.toHaveClass('list-row--dragging');
       expect(onDrop).toHaveBeenCalledExactlyOnceWith('list-1', 'list-2');
     } finally {
       Reflect.deleteProperty(document, 'elementFromPoint');

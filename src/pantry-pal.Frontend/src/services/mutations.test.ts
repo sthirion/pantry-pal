@@ -295,7 +295,10 @@ describe('list edits of a server-known list', () => {
 
     await saveListFields('l1', { favorite: true });
 
-    expect(await db.lists.get('l1')).toMatchObject(known({ favorite: true }));
+    expect(await db.lists.get('l1')).toMatchObject({
+      ...known({ favorite: true }),
+      position: expect.any(String),
+    });
     expect((await db.lists.get('l1'))?.position).toBeTypeOf('string');
     expect(await queue()).toEqual([
       {
