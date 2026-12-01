@@ -787,6 +787,86 @@ body::before {
   background: var(--tint);
 }
 
+.manage-link {
+  margin: 0 0 0.5rem;
+}
+
+.manage-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary);
+}
+
+.manage-title-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+}
+
+.manage-title-bar > a {
+  flex: none;
+}
+
+.manage-title-bar h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.manage-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.manage-notice p {
+  margin: 0;
+}
+
+.manage-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.manage-search .field {
+  flex: 1 1 14rem;
+}
+
+.manage-search .button {
+  margin-bottom: 1rem;
+}
+
+.names-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.names-table th,
+.names-table td {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.names-table tbody th {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.names-table .names-table__count {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Extends the tint to the scroll area's edges without moving the controls. */
 .items-title-bar.tint {
   margin-inline: -8px;
