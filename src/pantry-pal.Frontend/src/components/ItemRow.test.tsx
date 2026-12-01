@@ -381,10 +381,14 @@ describe('ItemRow favourite', () => {
     expect(document.querySelector('.item-row__star')).toBeNull();
   });
 
-  it('shows a decorative star and describes a favourite item as Favourite', () => {
+  it('shows a decorative star before the name and describes a favourite item as Favourite', () => {
     setup(favourite);
     const star = document.querySelector('.item-row__star');
     expect(star).toHaveAttribute('aria-hidden', 'true');
+    const name = document.querySelector('.item-row__name');
+    expect(star?.compareDocumentPosition(name!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
     expect(toggle).toHaveAccessibleDescription('Favourite');
     expect(screen.getByText('Favourite')).toHaveClass('visually-hidden');

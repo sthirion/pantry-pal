@@ -228,11 +228,22 @@ test.describe('Shaded list and item rows @TEST', () => {
         .getByRole('listitem');
       const firstListBox = await listRows.nth(0).boundingBox();
       const secondListBox = await listRows.nth(1).boundingBox();
-      expect(
-        secondListBox!.y - firstListBox!.y - firstListBox!.height,
-      ).toBeGreaterThanOrEqual(8);
+      expect(firstListBox).not.toBeNull();
+      expect(secondListBox).not.toBeNull();
+      const [upperRow, lowerRow] =
+        firstListBox!.y <= secondListBox!.y
+          ? [firstListBox!, secondListBox!]
+          : [secondListBox!, firstListBox!];
+      expect(lowerRow.y - upperRow.y - upperRow.height).toBeGreaterThanOrEqual(
+        8,
+      );
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await addList.focus();
+      const manageLink = page.getByRole('link', {
+        name: 'Manage items',
+        exact: true,
+      });
+      await tabTo(page, manageLink);
       await tabTo(page, link);
       await expect(link).toHaveCSS('outline-style', 'solid');
       await expect(link).toHaveCSS('outline-width', '3px');

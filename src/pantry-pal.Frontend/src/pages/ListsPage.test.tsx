@@ -118,6 +118,14 @@ describe('ListsPage', () => {
     );
   });
 
+  it('links to the Manage items page', async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole('link', { name: 'Manage items' }),
+    ).toHaveAttribute('href', '/manage-items');
+  });
+
   it('creates a list at once, queues it, and clears the field', async () => {
     const user = userEvent.setup();
     renderPage();

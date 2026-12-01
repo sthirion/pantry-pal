@@ -15,6 +15,7 @@ const ME = {
 interface Server {
   signedIn: boolean;
   meStatus?: number;
+  suggestionsStatus?: number;
   signInStatus: number;
   signOutStatus: number;
 }
@@ -31,6 +32,11 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (path === '/api/me') {
     if (server.meStatus) return json(server.meStatus);
     return server.signedIn ? json(200, ME) : json(401);
+  }
+  if (path === '/api/suggestions' && server.suggestionsStatus) {
+    // An expired session answers 401 and then also fails the session check.
+    if (server.suggestionsStatus === 401) server.signedIn = false;
+    return json(server.suggestionsStatus, { suggestions: [] });
   }
   if (path === '/api/auth/sign-in/email' && method === 'POST') {
     if (server.signInStatus === 200) server.signedIn = true;
@@ -112,6 +118,40 @@ describe('routing and session guard', () => {
     expect(
       screen.getByRole('button', { name: 'Sam (The Smiths)' }),
     ).toBeVisible();
+  });
+
+  it('opens Manage items from the Lists screen link for a signed-in user', async () => {
+    server.signedIn = true;
+    server.suggestionsStatus = 200;
+    const user = renderApp('/lists');
+
+    await user.click(await screen.findByRole('link', { name: 'Manage items' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Manage items' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/No item names yet/)).toBeVisible();
+  });
+
+  it('sends a signed-out visitor from Manage items to the sign-in screen without showing it', async () => {
+    renderApp('/manage-items');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Manage items' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('follows the sign-in flow when Manage items gets a 401', async () => {
+    server.signedIn = true;
+    server.suggestionsStatus = 401;
+    renderApp('/manage-items');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in' }),
+    ).toBeInTheDocument();
   });
 
   it('shows a not-found page inside the shell for unknown paths when signed in', async () => {
