@@ -20,6 +20,8 @@ export type ApiErrorCode =
   | 'not_found'
   | 'name_taken'
   | 'item_on_other_list'
+  | 'transfer_id_reused'
+  | 'transfer_conflict'
   | MoveRejectionCode
   | 'rate_limited'
   | 'internal_error';

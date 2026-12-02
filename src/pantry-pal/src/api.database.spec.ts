@@ -106,6 +106,19 @@ const EXPECTED_COLUMNS: Record<string, Col[]> = {
     ['use_count', 'INTEGER', 1, 0],
     ['last_used_at', 'INTEGER', 1, 0],
   ],
+  item_transfer_receipt: [
+    ['household_id', 'TEXT', 1, 1],
+    ['transfer_id', 'TEXT', 1, 2],
+    ['action', 'TEXT', 1, 0],
+    ['source_list_id', 'TEXT', 1, 0],
+    ['source_item_id', 'TEXT', 1, 0],
+    ['destination_list_id', 'TEXT', 1, 0],
+    ['destination_item_id', 'TEXT', 1, 0],
+    ['destination_outcome', 'TEXT', 1, 0],
+    ['source_snapshot', 'TEXT', 1, 0],
+    ['destination_snapshot', 'TEXT', 1, 0],
+    ['created_at', 'INTEGER', 1, 0],
+  ],
   sync_state: [
     ['household_id', 'TEXT', 1, 1],
     ['purged_through_version', 'INTEGER', 1, 0],
@@ -267,6 +280,13 @@ const EXPECTED_INDEXES: Record<string, Record<string, IndexShape>> = {
       columns: ['household_id', 'last_used_at DESC'],
     },
   },
+  item_transfer_receipt: {
+    item_transfer_receipt_destination_item_id_idx: {
+      unique: false,
+      partial: false,
+      columns: ['destination_item_id'],
+    },
+  },
   push_subscription: {
     push_subscription_endpoint_unique: {
       unique: true,
@@ -338,7 +358,7 @@ function insertItem(
 }
 
 describe('AC-1 fresh database boot and health', () => {
-  it('Boot_WithFreshDbPath_CreatesExactlyTheEighteenTables', () => {
+  it('Boot_WithFreshDbPath_CreatesExactlyTheNineteenTables', () => {
     // Given a freshly booted app on an empty DB_PATH
     const db = openReadonly(ctx.h.dbPath);
 
@@ -346,7 +366,7 @@ describe('AC-1 fresh database boot and health', () => {
     const tables = appTables(db);
     db.close();
 
-    // Then exactly the 18 application tables exist
+    // Then exactly the 19 application tables exist
     expect(tables).toEqual(Object.keys(EXPECTED_COLUMNS).sort());
   });
 
@@ -497,7 +517,7 @@ describe('AC-1 fresh database boot and health', () => {
     // Then change_counter has exactly {1, 0} and every other table is empty
     expect(counter).toEqual([{ id: 1, value: 0 }]);
     expect(counts.every(([, n]) => n === 0)).toBe(true);
-    expect(counts).toHaveLength(17);
+    expect(counts).toHaveLength(18);
   });
 
   it('GetHealth_WithoutAuthentication_Returns200Ok', async () => {
@@ -544,7 +564,7 @@ describe('AC-1 fresh database boot and health', () => {
     // Given a database rolled back to its pre-0006 shape that holds a live and a deleted list
     const before = ctx.h.sqlite;
     before.exec(
-      'DROP TABLE push_handoff; DROP TABLE push_subscription; DROP TABLE list_change; DROP TABLE list_mutation_receipt;',
+      'DROP TABLE item_transfer_receipt; DROP TABLE push_handoff; DROP TABLE push_subscription; DROP TABLE list_change; DROP TABLE list_mutation_receipt;',
     );
     for (const table of ['shopping_list', 'list_item']) {
       for (const column of [
@@ -565,7 +585,7 @@ describe('AC-1 fresh database boot and health', () => {
     }
     before
       .prepare(
-        'DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 3)',
+        'DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 4)',
       )
       .run();
     insertList(before, 'live', 'h1', 'live');
@@ -583,7 +603,7 @@ describe('AC-1 fresh database boot and health', () => {
     await ctx.restart();
     const res = await ctx.get('/api/health');
 
-    // Then migrations 0006 through 0008 are applied once, existing lists get defaults and nothing else moves
+    // Then migrations 0006 through 0009 are applied once, existing lists get defaults and nothing else moves
     expect(res.status).toBe(200);
     const db = ctx.h.sqlite;
     expect(
@@ -618,7 +638,7 @@ describe('AC-1 fresh database boot and health', () => {
     ]);
     expect(
       db.prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations').get(),
-    ).toEqual({ n: migrationsBefore + 3 });
+    ).toEqual({ n: migrationsBefore + 4 });
     expect(db.prepare('SELECT value FROM change_counter').get()).toEqual({
       value: 7,
     });

@@ -47,6 +47,8 @@ function itemIdsOf(mutation: QueuedMutation): readonly string[] {
       return [mutation.itemId];
     case 'deleteItems':
       return mutation.body.itemIds;
+    case 'transferItem':
+      return [mutation.itemId, mutation.localEffect.destinationAfter.id];
   }
 }
 
@@ -160,7 +162,8 @@ export async function hasQueuedCreate(itemId: string): Promise<boolean> {
 }
 
 /**
- * Sets the base of the item's next unsent edit or move to the revision its predecessor ended on.
+ * Sets the base of the item's next unsent edit or move, or of the next transfer that names it as source or
+ * destination match, to the revision its predecessor ended on.
  * Call inside a transaction on the outbox.
  */
 export async function rebaseNextUnsentEdit(
@@ -170,15 +173,34 @@ export async function rebaseNextUnsentEdit(
   const next = (await db.outbox.orderBy('seq').toArray()).find(
     ({ mutation, blocked }) =>
       !blocked &&
-      (mutation.kind === 'updateItem' || mutation.kind === 'moveItem') &&
-      mutation.itemId === itemId,
+      (((mutation.kind === 'updateItem' || mutation.kind === 'moveItem') &&
+        mutation.itemId === itemId) ||
+        (mutation.kind === 'transferItem' &&
+          (mutation.itemId === itemId ||
+            mutation.body.destinationMatch?.itemId === itemId))),
   );
-  if (
-    next &&
-    (next.mutation.kind === 'updateItem' || next.mutation.kind === 'moveItem')
-  ) {
+  if (!next) return;
+  const { mutation } = next;
+  if (mutation.kind === 'updateItem' || mutation.kind === 'moveItem') {
     await db.outbox.update(next.seq, {
-      mutation: { ...next.mutation, baseItemRevision },
+      mutation: { ...mutation, baseItemRevision },
+    });
+  } else if (mutation.kind === 'transferItem') {
+    const { body } = mutation;
+    await db.outbox.update(next.seq, {
+      mutation: {
+        ...mutation,
+        body:
+          mutation.itemId === itemId
+            ? { ...body, sourceItemRevision: baseItemRevision }
+            : {
+                ...body,
+                destinationMatch: body.destinationMatch && {
+                  ...body.destinationMatch,
+                  itemRevision: baseItemRevision,
+                },
+              },
+      },
     });
   }
 }
@@ -293,6 +315,22 @@ function remapMutation(
         listId: swap(mutation.listId),
         body: { ...mutation.body, itemIds: mutation.body.itemIds.map(swap) },
       };
+    case 'transferItem': {
+      const { destinationMatch } = mutation.body;
+      return {
+        ...mutation,
+        listId: swap(mutation.listId),
+        itemId: swap(mutation.itemId),
+        body: {
+          ...mutation.body,
+          destinationListId: swap(mutation.body.destinationListId),
+          destinationMatch: destinationMatch && {
+            ...destinationMatch,
+            itemId: swap(destinationMatch.itemId),
+          },
+        },
+      };
+    }
   }
 }
 

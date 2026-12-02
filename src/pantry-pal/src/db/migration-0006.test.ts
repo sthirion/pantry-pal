@@ -72,7 +72,7 @@ describe('migration 0006 list favourite, colour and revision journal', () => {
     ) as { entries: Array<{ tag: string; when: number }> };
     const tags = journal.entries.map((e) => e.tag);
 
-    expect(tags.slice(-5)).toEqual([
+    expect(tags.slice(4, 9)).toEqual([
       '0004_item_revision_journal',
       '0005_favorite_items',
       '0006_list_favorite_color',

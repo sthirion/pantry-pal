@@ -41,6 +41,16 @@ const ITEM_ON_OTHER_LIST: ErrorRow = {
 /** Rows for statuses that carry more than one code; selected by `CodedHttpException.code`. */
 const CODED_ROWS: Partial<Record<ApiErrorCode, ErrorRow>> = {
   item_on_other_list: ITEM_ON_OTHER_LIST,
+  transfer_id_reused: {
+    status: 409,
+    code: 'transfer_id_reused',
+    message: 'The transfer id was already used for another transfer.',
+  },
+  transfer_conflict: {
+    status: 409,
+    code: 'transfer_conflict',
+    message: 'The source or destination changed since the transfer was shown.',
+  },
 };
 
 /** An `HTTPException` whose body is chosen by code, for statuses shared by several codes. */

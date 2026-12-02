@@ -8,6 +8,9 @@ import type { ItemStateChange } from './notification-events.js';
 
 export type ItemRow = typeof listItem.$inferSelect;
 
+/** A deleted item keeps no favourite state: its tombstone reports favorite:false and has no ordering history. */
+export const TOMBSTONE = { favorite: false, favoriteIntentAt: null } as const;
+
 /** What a write transaction returns; `version` is set only when a new shared version was assigned. */
 export interface Outcome<T> {
   result: T;

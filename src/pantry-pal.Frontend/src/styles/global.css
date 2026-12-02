@@ -819,6 +819,35 @@ body::before {
   gap: 0.5rem;
 }
 
+.item-row__lock {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.item-row__toggle[aria-disabled='true'],
+.item-row--locked .button[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.transfer-chooser__fieldset {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 2px solid var(--color-border);
+  border-radius: 0.75rem;
+}
+
+.transfer-chooser__fieldset p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-row__edit select,
 .list-row__edit input {
   min-height: 44px;
   padding: 0 0.75rem;

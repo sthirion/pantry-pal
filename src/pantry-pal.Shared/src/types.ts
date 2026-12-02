@@ -5,6 +5,7 @@ import type {
   itemChangesSchema,
   itemMoveBodySchema,
   itemMutationBodySchema,
+  itemTransferBodySchema,
   listChangesSchema,
   listColorSchema,
   listMoveBodySchema,
@@ -69,6 +70,25 @@ export interface PushNotificationPayload {
 }
 export type ListMoveBody = z.infer<typeof listMoveBodySchema>;
 export type ItemMoveBody = z.infer<typeof itemMoveBodySchema>;
+export type ItemTransferBody = z.infer<typeof itemTransferBodySchema>;
+export type ItemTransferAction = ItemTransferBody['action'];
+
+/** What a transfer did to the destination: added a new item, made a crossed-off match active, or found it active. */
+export type ItemTransferDestinationOutcome =
+  | 'created'
+  | 'restored'
+  | 'unchanged';
+
+/** `200` body of an accepted transfer; a Move's `source` is the removed (soft-deleted) row. */
+export interface ItemTransferResponse {
+  transferId: string;
+  action: ItemTransferAction;
+  source: ListItem;
+  destination: ListItem;
+  destinationOutcome: ItemTransferDestinationOutcome;
+  version: number;
+  replayed: boolean;
+}
 /** A field a list change journal can record: the patch fields plus a position change. */
 export type ListMoveField = ListField | 'position';
 /** A field an item change journal can record: the patch fields plus a position change. */

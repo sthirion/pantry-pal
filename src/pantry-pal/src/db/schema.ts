@@ -278,6 +278,33 @@ export const itemMutationReceipt = sqliteTable(
   ],
 );
 
+/** Idempotency receipt and accepted response snapshots; retained even if transferred rows are purged. */
+export const itemTransferReceipt = sqliteTable(
+  'item_transfer_receipt',
+  {
+    householdId: text('household_id').notNull(),
+    transferId: text('transfer_id').notNull(),
+    action: text('action', { enum: ['copy', 'move'] }).notNull(),
+    sourceListId: text('source_list_id').notNull(),
+    sourceItemId: text('source_item_id').notNull(),
+    destinationListId: text('destination_list_id').notNull(),
+    /** The destination item the transfer created or matched, which may differ from the id the client proposed. */
+    destinationItemId: text('destination_item_id').notNull(),
+    destinationOutcome: text('destination_outcome', {
+      enum: ['created', 'restored', 'unchanged'],
+    }).notNull(),
+    sourceSnapshot: text('source_snapshot').notNull(),
+    destinationSnapshot: text('destination_snapshot').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.householdId, t.transferId] }),
+    index('item_transfer_receipt_destination_item_id_idx').on(
+      t.destinationItemId,
+    ),
+  ],
+);
+
 export const itemSuggestion = sqliteTable(
   'item_suggestion',
   {

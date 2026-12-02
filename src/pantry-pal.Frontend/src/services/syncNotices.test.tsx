@@ -4,6 +4,7 @@ import {
   clearAuthRequired,
   dismissDropped,
   reportDropped,
+  reportTransferSuccess,
   requireAuth,
   resetNotices,
   useSyncNotices,
@@ -19,6 +20,7 @@ describe('syncNotices', () => {
       droppedStatus: null,
       authRequired: false,
       syncError: false,
+      transferSuccess: null,
     });
   });
 
@@ -43,6 +45,7 @@ describe('syncNotices', () => {
       droppedStatus: 400,
       authRequired: true,
       syncError: false,
+      transferSuccess: null,
     });
 
     act(() => clearAuthRequired());
@@ -50,6 +53,18 @@ describe('syncNotices', () => {
       droppedStatus: 400,
       authRequired: false,
       syncError: false,
+      transferSuccess: null,
+    });
+  });
+
+  it('announces the last confirmed transfer', () => {
+    const { result } = renderHook(() => useSyncNotices());
+
+    act(() => reportTransferSuccess('move', 'Milk'));
+
+    expect(result.current.transferSuccess).toEqual({
+      action: 'move',
+      name: 'Milk',
     });
   });
 });

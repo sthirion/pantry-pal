@@ -174,6 +174,26 @@ export const itemMoveBodySchema = z.strictObject({
   changes: z.strictObject({ name: boundedName(200).optional() }).optional(),
 });
 
+export const ITEM_TRANSFER_ACTIONS = ['copy', 'move'] as const;
+
+/**
+ * Copy or move of an item to another list of the household. `transferId` is the idempotency key of the
+ * operation; `destinationItemId` is the id the destination item takes when the destination list has no
+ * item of the same name (a match keeps its own id). `sourceItemRevision` and `destinationMatch` are the
+ * source revision and the destination match (`null` for none) the member previewed; the server rejects the
+ * whole transfer when either differs at commit.
+ */
+export const itemTransferBodySchema = z.strictObject({
+  transferId: uuidSchema,
+  action: z.enum(ITEM_TRANSFER_ACTIONS, { error: 'Must be copy or move.' }),
+  destinationListId: uuidSchema,
+  destinationItemId: uuidSchema,
+  sourceItemRevision: z.int().positive(),
+  destinationMatch: z
+    .strictObject({ itemId: uuidSchema, itemRevision: z.int().positive() })
+    .nullable(),
+});
+
 export const deleteItemsBodySchema = z.object({
   itemIds: z.array(uuidSchema).min(1).max(500),
   changedAt: changedAtSchema,

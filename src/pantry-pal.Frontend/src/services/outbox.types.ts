@@ -5,6 +5,8 @@ import type {
   ItemMutationRejectionCode,
   ListChanges,
   ListColor,
+  ItemTransferBody,
+  ListItem,
   ListField,
   MoveRejectionCode,
   OutboxMutation,
@@ -62,15 +64,38 @@ export interface MoveItemMutation {
 
 export type MoveMutation = MoveListMutation | MoveItemMutation;
 
+/**
+ * A copy or move of an item to another list. `id` is the transfer id, the replay key of the whole operation
+ * (it equals `body.transferId` and survives every retry); `listId` and `itemId` name the source. While the
+ * entry is queued or blocked, the source item and the destination match are locked.
+ */
+export interface TransferItemMutation {
+  id: string;
+  kind: 'transferItem';
+  listId: string;
+  itemId: string;
+  body: ItemTransferBody;
+  localEffect: {
+    sourceBefore: ListItem;
+    destinationBefore: ListItem | null;
+    destinationAfter: ListItem;
+  };
+}
+
 export type QueuedMutation =
   | OutboxMutation
   | UpdateItemMutation
   | UpdateListMutation
-  | MoveMutation;
+  | MoveMutation
+  | TransferItemMutation;
+
+/** Server codes that reject a whole transfer: the preview changed, or the transfer id was used for another operation. */
+export type TransferRejectionCode = 'transfer_conflict' | 'transfer_id_reused';
 
 /** Why a queued edit stopped: a stable server code, `rejected` for any other non-accepted status, or `missingFavoriteTime` for a favourite change without its action time. */
 export type BlockReason =
   | ItemMutationRejectionCode
+  | TransferRejectionCode
   | 'rejected'
   | 'missingFavoriteTime';
 
@@ -78,6 +103,8 @@ export type BlockReason =
 export interface BlockedState {
   reason: BlockReason;
   status: number;
+  /** The local destination changed after projection and needs an explicit Keep or Revert choice. */
+  recoveryRequired?: boolean;
   /** Item revision the server reported with the rejection, the base for a new attempt. */
   serverItemRevision?: number;
   /** Field-level validation details of a `400`, so the member can correct the patch. */

@@ -1,5 +1,6 @@
 import type {
   ItemMutationResponse,
+  ItemTransferResponse,
   ListItem,
   ListMutationResponse,
   PreserveSuggestionsResponse,
@@ -41,12 +42,20 @@ import {
   removeEntry,
 } from './outbox';
 import {
+  type BlockedState,
   listFieldKey,
   type OutboxEntry,
   type QueuedMutation,
+  type TransferItemMutation,
   type UpdateItemMutation,
   type UpdateListMutation,
 } from './outbox.types';
+import {
+  blockTransfer,
+  isItemTransferResponse,
+  parseTransferRejection,
+  settleTransfer,
+} from './transferRecovery';
 import {
   clearAuthRequired,
   clearSyncFailure,
@@ -66,6 +75,7 @@ type SendOutcome =
   | 'sent'
   | 'blocked'
   | 'blocked-list'
+  | 'blocked-transfer'
   | 'blocked-create'
   | 'missing-create'
   | 'gone'
@@ -74,9 +84,14 @@ type SendOutcome =
 
 interface SendResult {
   outcome: SendOutcome;
-  response?: WriteResponse | ItemMutationResponse | ListMutationResponse;
+  response?:
+    | WriteResponse
+    | ItemMutationResponse
+    | ListMutationResponse
+    | ItemTransferResponse;
   rejection?: ReturnType<typeof parseRejection>;
   listRejection?: ReturnType<typeof parseListRejection>;
+  transferBlock?: BlockedState;
 }
 
 export interface SyncEngineDeps {
@@ -190,6 +205,11 @@ function toRequest(m: QueuedMutation): {
     case 'deleteItems':
       return {
         path: `/api/lists/${enc(m.listId)}/items/delete-batch`,
+        init: { method: 'POST', body: m.body },
+      };
+    case 'transferItem':
+      return {
+        path: `/api/lists/${enc(m.listId)}/items/${enc(m.itemId)}/transfer`,
         init: { method: 'POST', body: m.body },
       };
   }
@@ -377,10 +397,8 @@ export class SyncEngine {
         if (!entry) return;
         const householdId = this.sessionHouseholdId;
         const generation = this.sessionGeneration;
-        const { outcome, response, rejection, listRejection } = await this.send(
-          entry.mutation,
-          generation,
-        );
+        const { outcome, response, rejection, listRejection, transferBlock } =
+          await this.send(entry.mutation, generation);
         if (this.sessionGeneration !== generation || this.stopRequested) {
           return;
         }
@@ -398,6 +416,13 @@ export class SyncEngine {
               entry.mutation,
               response as ListMutationResponse,
             );
+          } else if (entry.mutation.kind === 'transferItem') {
+            const replayed = await settleTransfer(
+              entry,
+              entry.mutation,
+              response as ItemTransferResponse,
+            );
+            if (replayed) await this.pull({ replace: true });
           } else {
             await removeEntry(entry.seq);
             await this.applyWriteResult(
@@ -418,6 +443,11 @@ export class SyncEngine {
             listRejection,
           );
           if (!listRejection.list) await this.pull({ replace: true });
+        } else if (outcome === 'blocked-transfer' && transferBlock) {
+          // Nothing was applied; the operation waits for review and a fresh snapshot shows what changed.
+          attempt = 0;
+          await blockTransfer(entry, transferBlock);
+          await this.pull({ replace: true });
         } else if (outcome === 'missing-create') {
           const mutation = entry.mutation;
           if (!householdId || mutation.kind !== 'putItem') return;
@@ -618,14 +648,20 @@ export class SyncEngine {
     const { path, init } = toRequest(mutation);
     try {
       const response = await this.deps.request<
-        WriteResponse | ItemMutationResponse | ListMutationResponse | undefined
+        | WriteResponse
+        | ItemMutationResponse
+        | ListMutationResponse
+        | ItemTransferResponse
+        | undefined
       >(path, init);
       // An empty or malformed 2xx cannot confirm the edit; retry the same mutation id and payload.
       if (
         (mutation.kind === 'updateItem' &&
           !isItemMutationResponse(response, mutation)) ||
         (mutation.kind === 'updateList' &&
-          !isListMutationResponse(response, mutation))
+          !isListMutationResponse(response, mutation)) ||
+        (mutation.kind === 'transferItem' &&
+          !isItemTransferResponse(response, mutation))
       ) {
         return { outcome: 'retry' };
       }
@@ -660,6 +696,12 @@ export class SyncEngine {
           return {
             outcome: 'blocked-list',
             listRejection: parseListRejection(error.status, error.body),
+          };
+        }
+        if (mutation.kind === 'transferItem') {
+          return {
+            outcome: 'blocked-transfer',
+            transferBlock: parseTransferRejection(error.status, error.body),
           };
         }
         this.deps.onError(error.status);
@@ -713,7 +755,10 @@ export class SyncEngine {
 
   /** Takes the server's authoritative row from a write response, unless newer changes are queued. */
   private async applyWriteResult(
-    mutation: Exclude<QueuedMutation, UpdateItemMutation | UpdateListMutation>,
+    mutation: Exclude<
+      QueuedMutation,
+      UpdateItemMutation | UpdateListMutation | TransferItemMutation
+    >,
     response: WriteResponse | undefined,
   ): Promise<void> {
     if (!response) return;
