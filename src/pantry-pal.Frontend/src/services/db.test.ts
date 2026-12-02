@@ -101,13 +101,13 @@ const legacyMeta = () => [
 ];
 
 describe('PantryDb schema versions', () => {
-  it('ends at version 7 so item/list favourites keep 4/5 and reordering takes 7', async () => {
+  it('ends at version 8 so appearance data has its own user-scoped stores', async () => {
     const current = new PantryDb(NAME);
     await current.open();
     const verno = current.verno;
     current.close();
 
-    expect(verno).toBe(7);
+    expect(verno).toBe(8);
   });
 });
 

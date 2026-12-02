@@ -574,9 +574,11 @@ test.describe('Wide layout @TEST', () => {
       await expectNoAxeViolations(page);
     });
 
-    test('narrow with an open list has no axe violations', async ({ page }) => {
+    test('narrow with an open list has no axe violations', async ({
+      page,
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Axe narrow');
+      await startWithList(page, syncPair(testInfo).sam, 'Axe narrow');
       await addDemoItems(page);
 
       // When

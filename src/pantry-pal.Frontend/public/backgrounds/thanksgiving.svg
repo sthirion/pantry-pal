@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="harvest" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0c36b" />
+      <stop offset="1" stop-color="#7a4b1e" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#harvest)" />
+  <g stroke="#6b3f14" stroke-width="8" stroke-linecap="round">
+    <path d="M200 800 V360" />
+    <path d="M360 800 V300" />
+    <path d="M520 800 V380" />
+    <path d="M880 800 V320" />
+    <path d="M1040 800 V390" />
+  </g>
+  <g fill="#e0a526">
+    <ellipse cx="200" cy="330" rx="22" ry="52" />
+    <ellipse cx="360" cy="270" rx="22" ry="52" />
+    <ellipse cx="520" cy="350" rx="22" ry="52" />
+    <ellipse cx="880" cy="290" rx="22" ry="52" />
+    <ellipse cx="1040" cy="360" rx="22" ry="52" />
+  </g>
+  <g fill="#c4501b">
+    <ellipse cx="700" cy="640" rx="110" ry="90" />
+    <ellipse cx="640" cy="640" rx="50" ry="90" fill="#d9642a" />
+    <rect x="690" y="530" width="20" height="34" rx="6" fill="#4b6b2a" />
+  </g>
+  <path d="M0 760 Q300 720 600 760 T1200 750 V800 H0 Z" fill="#4a2a0e" />
+</svg>

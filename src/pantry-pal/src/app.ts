@@ -8,11 +8,13 @@ import type { AppDatabase } from './db/database.js';
 import { handleError, notFoundResponse } from './errors.js';
 import { originCheck } from './origin-check.js';
 import { HouseholdEventHub } from './realtime/household-event-hub.js';
+import { registerAppearanceRoutes } from './routes/appearance.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerItemRoutes } from './routes/items.js';
 import { registerListRoutes } from './routes/lists.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerSyncRoutes } from './routes/sync.js';
+import { AppearanceService } from './services/appearance-service.js';
 import { ItemService } from './services/item-service.js';
 import { ListService } from './services/list-service.js';
 import { NotificationService } from './services/notification-service.js';
@@ -89,7 +91,10 @@ export function createApp({
   app.use(
     secureHeaders({
       strictTransportSecurity: 'max-age=31536000; includeSubDomains',
-      contentSecurityPolicy: { defaultSrc: ["'self'"] },
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", 'blob:'],
+      },
     }),
   );
   app.use(originCheck(config.publicOrigin));
@@ -120,6 +125,11 @@ export function createApp({
       items: new ItemService(db, eventHub, now, sink),
     });
     registerNotificationRoutes(app, { auth, db, store, vapid: config.vapid });
+    registerAppearanceRoutes(app, {
+      auth,
+      db,
+      appearance: new AppearanceService(db, eventHub, now),
+    });
     registerEventRoutes(app, { auth, db, hub: eventHub });
     registerSyncRoutes(app, {
       auth,

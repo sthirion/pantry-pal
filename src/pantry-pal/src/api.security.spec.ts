@@ -239,6 +239,9 @@ describe('AC-11 security headers', () => {
     expect(res.headers.get('content-security-policy')).toContain(
       "default-src 'self'",
     );
+    expect(res.headers.get('content-security-policy')).toContain(
+      "img-src 'self' blob:",
+    );
     const hsts = res.headers.get('strict-transport-security') ?? '';
     const maxAge = Number(/max-age=(\d+)/.exec(hsts)?.[1]);
     expect(maxAge).toBeGreaterThanOrEqual(15552000);

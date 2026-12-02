@@ -4,12 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useSignOut } from '../hooks/useSignOut';
 import { useAppBadge } from '../hooks/useAppBadge';
+import { useAppearance } from '../hooks/useAppearance';
+import { useBackground } from '../hooks/useBackground';
 import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
 import { usePushRemovalFlush } from '../hooks/usePushRemovalFlush';
 import { useSession } from '../hooks/useSession';
 import { useSyncEngine } from '../hooks/useSyncEngine';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { SyncAlerts, SyncStatus } from './SyncStatus';
+import { AppBackground } from './AppBackground';
 import { AppLogo } from './AppLogo';
 import { OfflineDetails } from './OfflineDetails';
 import { PreservedNames } from './PreservedNames';
@@ -28,6 +31,9 @@ export function AppShell() {
   useSyncEngine();
   useAppBadge();
   usePushRemovalFlush();
+  const userId = session.status === 'signedIn' ? session.me.user.id : undefined;
+  const appearance = useAppearance(userId);
+  const { display } = useBackground(userId, appearance);
   const identity =
     session.status === 'signedIn'
       ? t('account.identity', {
@@ -47,7 +53,14 @@ export function AppShell() {
     </>
   );
   return (
-    <div className="app-shell">
+    <div
+      className={
+        display.kind === 'ready'
+          ? 'app-shell app-shell--decorated'
+          : 'app-shell'
+      }
+    >
+      {display.kind === 'ready' && <AppBackground url={display.url} />}
       <header className="app-header">
         <div className="app-header__identity">
           <AppLogo />

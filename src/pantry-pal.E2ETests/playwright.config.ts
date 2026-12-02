@@ -14,15 +14,30 @@ const dbPath = (process.env.E2E_DB_PATH ??= join(
 const controlPort = (process.env.E2E_CONTROL_PORT ??= '5197');
 const controlToken = (process.env.E2E_CONTROL_TOKEN ??=
   randomBytes(24).toString('hex'));
-const projects = [
+const allProjects = [
   { name: 'chromium', use: { ...devices['Pixel 7'] } },
   { name: 'webkit', use: { ...devices['iPhone 14'] } },
 ];
+const requestedProject = process.env.E2E_PLAYWRIGHT_PROJECT;
+if (
+  requestedProject &&
+  !allProjects.some(({ name }) => name === requestedProject)
+) {
+  throw new Error(`Unknown E2E Playwright project: ${requestedProject}`);
+}
+const projects = requestedProject
+  ? allProjects.filter(({ name }) => name === requestedProject)
+  : allProjects;
 // SQLite is a single-writer E2E server; cap concurrency to avoid starving browser actions.
-const workers = Math.max(
+const defaultWorkers = Math.max(
   1,
   Math.min(6, Math.floor(availableParallelism() / 2)),
 );
+const requestedWorkers = process.env.E2E_PLAYWRIGHT_WORKERS;
+const workers = requestedWorkers ? Number(requestedWorkers) : defaultWorkers;
+if (!Number.isInteger(workers) || workers < 1) {
+  throw new Error('E2E_PLAYWRIGHT_WORKERS must be a positive integer.');
+}
 const seededWorkers = workers * projects.length;
 
 // `server/start.mjs` starts the real API on a temporary SQLite database with seeded personas and

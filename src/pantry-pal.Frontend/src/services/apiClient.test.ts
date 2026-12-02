@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiRequest } from './apiClient';
+import { ApiError, apiBytesRequest, apiRequest } from './apiClient';
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response);
@@ -34,6 +34,18 @@ describe('apiRequest', () => {
     await expect(apiRequest('/api/x')).resolves.toBeUndefined();
   });
 
+  it('sends a FormData body as is, leaving the multipart content type to the browser', async () => {
+    const fetchMock = stubFetch(new Response('{}', { status: 200 }));
+    const form = new FormData();
+    form.append('file', 'x');
+
+    await apiRequest('/api/x', { method: 'PUT', body: form });
+
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(init.body).toBe(form);
+    expect(init.headers).not.toHaveProperty('Content-Type');
+  });
+
   it('throws an ApiError carrying the status for non-2xx responses', async () => {
     stubFetch(new Response('{}', { status: 429 }));
     await expect(apiRequest('/api/x')).rejects.toEqual(expect.any(ApiError));
@@ -57,6 +69,33 @@ describe('apiRequest', () => {
     await expect(apiRequest('/api/x')).rejects.toMatchObject({
       status: 502,
       body: undefined,
+    });
+  });
+});
+
+describe('apiBytesRequest', () => {
+  it('returns the bytes and content type, sending same-origin credentials', async () => {
+    const fetchMock = stubFetch(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      }),
+    );
+
+    const result = await apiBytesRequest('/api/image');
+
+    expect([...new Uint8Array(result.data)]).toEqual([1, 2, 3]);
+    expect(result.contentType).toBe('image/png');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/image',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('throws an ApiError carrying the status for non-2xx responses', async () => {
+    stubFetch(new Response('{}', { status: 404 }));
+    await expect(apiBytesRequest('/api/image')).rejects.toMatchObject({
+      status: 404,
     });
   });
 });

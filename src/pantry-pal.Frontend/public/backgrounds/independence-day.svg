@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <rect width="1200" height="800" fill="#0a1030" />
+  <g stroke-width="6" stroke-linecap="round">
+    <g stroke="#ff4d4d">
+      <path d="M300 300 L300 190 M300 300 L378 222 M300 300 L410 300 M300 300 L378 378 M300 300 L300 410 M300 300 L222 378 M300 300 L190 300 M300 300 L222 222" />
+    </g>
+    <g stroke="#ffd447">
+      <path d="M820 220 L820 100 M820 220 L905 135 M820 220 L940 220 M820 220 L905 305 M820 220 L820 340 M820 220 L735 305 M820 220 L700 220 M820 220 L735 135" />
+    </g>
+    <g stroke="#6ec6ff">
+      <path d="M620 560 L620 470 M620 560 L684 496 M620 560 L710 560 M620 560 L684 624 M620 560 L620 650 M620 560 L556 624 M620 560 L530 560 M620 560 L556 496" />
+    </g>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="100" cy="100" r="4" />
+    <circle cx="540" cy="120" r="3" />
+    <circle cx="1060" cy="420" r="4" />
+    <circle cx="150" cy="620" r="3" />
+    <circle cx="960" cy="700" r="4" />
+  </g>
+</svg>

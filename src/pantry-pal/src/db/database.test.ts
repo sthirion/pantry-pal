@@ -93,6 +93,7 @@ describe('database', () => {
       '0007_reorder_positions',
       '0008_push_notifications',
       '0009_item_transfers',
+      '0010_household_appearance',
     ];
     journal.entries = journal.entries.filter(
       (entry) => !laterTags.includes(entry.tag),

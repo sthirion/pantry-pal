@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a5a78" />
+      <stop offset="1" stop-color="#e8903a" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#steel)" />
+  <g fill="none" stroke="#f4f1ea" stroke-width="16" opacity="0.85">
+    <circle cx="360" cy="360" r="130" />
+    <circle cx="360" cy="360" r="190" stroke-width="54" stroke-dasharray="24 24" />
+    <circle cx="860" cy="470" r="90" />
+    <circle cx="860" cy="470" r="138" stroke-width="40" stroke-dasharray="18 18" />
+  </g>
+  <rect x="520" y="130" width="250" height="60" rx="14" fill="#f4f1ea" opacity="0.9" />
+  <rect x="632" y="190" width="26" height="170" fill="#f4f1ea" opacity="0.9" />
+</svg>
