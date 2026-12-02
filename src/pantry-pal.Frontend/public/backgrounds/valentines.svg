@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="rose" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb3c6" />
+      <stop offset="1" stop-color="#e5385f" />
+    </linearGradient>
+    <path id="heart" d="M0 -10 C-40 -60 -100 -20 -60 30 L0 90 L60 30 C100 -20 40 -60 0 -10 Z" />
+  </defs>
+  <rect width="1200" height="800" fill="url(#rose)" />
+  <g fill="#ffffff" opacity="0.55">
+    <use href="#heart" transform="translate(200 220) scale(1.4)" />
+    <use href="#heart" transform="translate(760 160) scale(1)" />
+    <use href="#heart" transform="translate(1020 520) scale(1.6)" />
+    <use href="#heart" transform="translate(420 600) scale(0.9)" />
+  </g>
+  <g fill="#9c1c3b" opacity="0.6">
+    <use href="#heart" transform="translate(560 340) scale(1.2)" />
+    <use href="#heart" transform="translate(110 640) scale(0.7)" />
+    <use href="#heart" transform="translate(940 90) scale(0.6)" />
+  </g>
+</svg>

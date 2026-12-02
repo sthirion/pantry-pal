@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  blob,
   index,
   integer,
   primaryKey,
@@ -337,6 +338,43 @@ export const pushSubscription = sqliteTable(
     index('push_subscription_household_id_idx').on(t.householdId),
   ],
 );
+
+/** The household's single retained uploaded background; the bytes are private and served only through the API. */
+export const householdAppearanceImage = sqliteTable(
+  'household_appearance_image',
+  {
+    imageId: text('image_id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => household.id),
+    contentType: text('content_type', {
+      enum: ['image/jpeg', 'image/png', 'image/webp'],
+    }).notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    data: blob('data', { mode: 'buffer' }).notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('household_appearance_image_household_id_idx').on(t.householdId),
+  ],
+);
+
+/** One row per household once its appearance first changes; no row means plain, revision 0. */
+export const householdAppearance = sqliteTable('household_appearance', {
+  householdId: text('household_id')
+    .primaryKey()
+    .references(() => household.id),
+  mode: text('mode', { enum: ['plain', 'seasonal', 'uploaded'] })
+    .notNull()
+    .default('plain'),
+  /** The retained image, kept while another mode is selected; null until the first upload. */
+  imageId: text('image_id').references(() => householdAppearanceImage.imageId),
+  /** Increases by one for every committed mode change or image replacement. */
+  revision: integer('revision').notNull().default(0),
+  updatedAt: integer('updated_at').notNull(),
+});
 
 /** One row per push attempt (successful or not): the ledger of the rolling per-device handoff limit. */
 export const pushHandoff = sqliteTable(

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllStores, db, setMeta } from './db';
+import { DEVICE_PREFERENCES_KEY } from './devicePreferences';
 import { clearLocalData } from './localData';
 import { saveItem, saveList } from './mutations';
 
@@ -17,6 +18,40 @@ describe('clearLocalData', () => {
     await clearLocalData();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it('keeps this device’s appearance preferences, which are not user data', async () => {
+    vi.stubGlobal('indexedDB', {});
+    localStorage.setItem(DEVICE_PREFERENCES_KEY, '{"theme":"dark"}');
+
+    await clearLocalData();
+
+    expect(localStorage.getItem(DEVICE_PREFERENCES_KEY)).toBe(
+      '{"theme":"dark"}',
+    );
+    expect(localStorage.getItem('a')).toBeNull();
+  });
+
+  it('clears the cached household appearance and images', async () => {
+    vi.stubGlobal('indexedDB', {});
+    await db.appearance.put({
+      userId: 'u1',
+      background: { mode: 'plain', imageId: null },
+      revision: 1,
+    });
+    await db.appearanceImages.put({
+      key: 'u1:i',
+      userId: 'u1',
+      imageId: 'i',
+      contentType: 'image/png',
+      data: new ArrayBuffer(1),
+      cachedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    await clearLocalData();
+
+    expect(await db.appearance.count()).toBe(0);
+    expect(await db.appearanceImages.count()).toBe(0);
   });
 
   it('deletes other IndexedDB databases without deleting retained names', async () => {

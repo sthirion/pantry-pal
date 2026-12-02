@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ListItem, ShoppingList, Suggestion } from '@pantry-pal/shared';
+import type { HouseholdAppearance } from './appearance.types';
 import { withListDefaults } from './listsView';
 import type {
   ConflictRecord,
@@ -35,6 +36,24 @@ export interface PreservedName {
   noticeDismissed?: boolean;
 }
 
+/** The last household appearance this device saw for a user, so it shows while offline. */
+export interface StoredAppearance extends HouseholdAppearance {
+  userId: string;
+}
+
+/** An authorized uploaded image, keyed by the signed-in user and the server-issued image UUID. */
+export interface StoredAppearanceImage {
+  key: string;
+  userId: string;
+  imageId: string;
+  contentType: string;
+  data: ArrayBuffer;
+  cachedAt: string;
+}
+
+export const appearanceImageKey = (userId: string, imageId: string): string =>
+  `${userId}:${imageId}`;
+
 export class PantryDb extends Dexie {
   lists!: EntityTable<ShoppingList, 'id'>;
   items!: EntityTable<ListItem, 'id'>;
@@ -45,6 +64,8 @@ export class PantryDb extends Dexie {
   preservedNames!: EntityTable<PreservedName, 'id'>;
   listConflicts!: EntityTable<ListReviewRecord, 'key'>;
   moveReviews!: EntityTable<MoveReviewRecord, 'key'>;
+  appearance!: EntityTable<StoredAppearance, 'userId'>;
+  appearanceImages!: EntityTable<StoredAppearanceImage, 'key'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -102,6 +123,10 @@ export class PantryDb extends Dexie {
         }
         await tx.table('meta').delete('cursor');
       });
+    this.version(8).stores({
+      appearance: 'userId',
+      appearanceImages: 'key, userId',
+    });
   }
 }
 
@@ -134,6 +159,8 @@ export async function clearUserStores(): Promise<void> {
       db.listConflicts,
       db.moveReviews,
       db.preservedNames,
+      db.appearance,
+      db.appearanceImages,
     ],
     async () => {
       const entries = await db.outbox.orderBy('seq').toArray();
@@ -180,6 +207,8 @@ export async function clearUserStores(): Promise<void> {
         db.itemConflicts.clear(),
         db.listConflicts.clear(),
         db.moveReviews.clear(),
+        db.appearance.clear(),
+        db.appearanceImages.clear(),
       ]);
     },
   );
@@ -199,9 +228,13 @@ export async function clearAllStores(): Promise<void> {
       db.listConflicts,
       db.moveReviews,
       db.preservedNames,
+      db.appearance,
+      db.appearanceImages,
     ],
     async () => {
       await Promise.all([
+        db.appearance.clear(),
+        db.appearanceImages.clear(),
         db.listConflicts.clear(),
         db.moveReviews.clear(),
         db.lists.clear(),

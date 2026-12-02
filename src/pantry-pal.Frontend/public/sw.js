@@ -1,7 +1,30 @@
 // Pantry Pal service worker: caches the app shell so the installed app opens offline and shows push notifications.
 // API requests are never cached here; offline data is handled by the app's own sync layer.
 const SHELL_CACHE = 'pantry-pal-shell-v1';
-const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon.svg'];
+// Every seasonal background is fetched at install so a season can change offline before it was ever shown.
+// Keep in step with BACKGROUND_ASSET_URLS in src/services/backgroundAssets.ts (a test compares them).
+const BACKGROUND_URLS = [
+  '/backgrounds/spring.svg',
+  '/backgrounds/summer.svg',
+  '/backgrounds/autumn.svg',
+  '/backgrounds/winter.svg',
+  '/backgrounds/valentines.svg',
+  '/backgrounds/easter.svg',
+  '/backgrounds/memorial-day.svg',
+  '/backgrounds/independence-day.svg',
+  '/backgrounds/friends-day.svg',
+  '/backgrounds/labor-day.svg',
+  '/backgrounds/halloween.svg',
+  '/backgrounds/thanksgiving.svg',
+  '/backgrounds/christmas.svg',
+  '/backgrounds/new-year.svg',
+];
+const SHELL_URLS = [
+  '/',
+  '/manifest.webmanifest',
+  '/icons/icon.svg',
+  ...BACKGROUND_URLS,
+];
 
 const LISTS_PATH = '/lists';
 const LIST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;

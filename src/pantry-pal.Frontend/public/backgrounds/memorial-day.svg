@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <rect width="1200" height="800" fill="#1b2a5a" />
+  <g fill="#b22234">
+    <rect y="560" width="1200" height="40" />
+    <rect y="640" width="1200" height="40" />
+    <rect y="720" width="1200" height="40" />
+  </g>
+  <g fill="#f5f5f5">
+    <rect y="600" width="1200" height="40" />
+    <rect y="680" width="1200" height="40" />
+    <rect y="760" width="1200" height="40" />
+  </g>
+  <g fill="#ffffff">
+    <path id="star" d="M0 -40 L11 -12 L42 -12 L17 7 L26 36 L0 18 L-26 36 L-17 7 L-42 -12 L-11 -12 Z" transform="translate(200 180)" />
+    <path d="M0 -40 L11 -12 L42 -12 L17 7 L26 36 L0 18 L-26 36 L-17 7 L-42 -12 L-11 -12 Z" transform="translate(500 300)" />
+    <path d="M0 -40 L11 -12 L42 -12 L17 7 L26 36 L0 18 L-26 36 L-17 7 L-42 -12 L-11 -12 Z" transform="translate(800 160)" />
+    <path d="M0 -40 L11 -12 L42 -12 L17 7 L26 36 L0 18 L-26 36 L-17 7 L-42 -12 L-11 -12 Z" transform="translate(1040 380)" />
+    <path d="M0 -40 L11 -12 L42 -12 L17 7 L26 36 L0 18 L-26 36 L-17 7 L-42 -12 L-11 -12 Z" transform="translate(330 470)" />
+  </g>
+</svg>

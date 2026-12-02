@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bfe3ff" />
+      <stop offset="1" stop-color="#eaf8d8" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#sky)" />
+  <ellipse cx="300" cy="820" rx="620" ry="280" fill="#8fd18b" />
+  <ellipse cx="900" cy="850" rx="640" ry="300" fill="#6fbf73" />
+  <g fill="#ffc2d9">
+    <circle cx="160" cy="260" r="26" />
+    <circle cx="200" cy="230" r="26" />
+    <circle cx="240" cy="260" r="26" />
+    <circle cx="200" cy="290" r="26" />
+    <circle cx="820" cy="180" r="30" />
+    <circle cx="866" cy="150" r="30" />
+    <circle cx="912" cy="180" r="30" />
+    <circle cx="866" cy="214" r="30" />
+    <circle cx="520" cy="360" r="22" />
+    <circle cx="552" cy="338" r="22" />
+    <circle cx="584" cy="360" r="22" />
+    <circle cx="552" cy="384" r="22" />
+  </g>
+  <g fill="#fff3a6">
+    <circle cx="200" cy="260" r="12" />
+    <circle cx="866" cy="180" r="14" />
+    <circle cx="552" cy="360" r="10" />
+  </g>
+</svg>

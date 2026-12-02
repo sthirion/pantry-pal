@@ -17,8 +17,15 @@ function parseTokens(block: string): Tokens {
 }
 
 const lightStart = css.indexOf('@media (prefers-color-scheme: light)');
+const explicitDarkStart = css.indexOf(":root[data-theme='dark']");
+const explicitLightStart = css.indexOf(":root[data-theme='light']");
+const forcedStart = css.indexOf('@media (forced-colors: active)');
 const dark = parseTokens(css.slice(0, lightStart));
-const light = parseTokens(css.slice(lightStart));
+const light = parseTokens(css.slice(lightStart, explicitDarkStart));
+const explicitDark = parseTokens(
+  css.slice(explicitDarkStart, explicitLightStart),
+);
+const explicitLight = parseTokens(css.slice(explicitLightStart, forcedStart));
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -68,6 +75,31 @@ describe('theme tokens', () => {
 
   it('defines the same tokens in both themes', () => {
     expect(Object.keys(light).sort()).toEqual(Object.keys(dark).sort());
+  });
+
+  it('gives an explicit Dark choice the default dark tokens, whatever the device prefers', () => {
+    expect(explicitDark).toEqual(dark);
+    expect(css).toMatch(
+      /:root\[data-theme='dark'\]\s*\{\s*color-scheme:\s*dark;/,
+    );
+  });
+
+  it('gives an explicit Light choice the light tokens, whatever the device prefers', () => {
+    expect(explicitLight).toEqual(light);
+    expect(css).toMatch(
+      /:root\[data-theme='light'\]\s*\{\s*color-scheme:\s*light;/,
+    );
+  });
+
+  it('declares the explicit choices after the device preference so they win', () => {
+    expect(explicitDarkStart).toBeGreaterThan(lightStart);
+    expect(explicitLightStart).toBeGreaterThan(explicitDarkStart);
+  });
+
+  it('keeps tint fills out of forced-colours mode for every theme', () => {
+    expect(css.slice(forcedStart)).toMatch(
+      /:root,\s*:root\[data-theme='dark'\],\s*:root\[data-theme='light'\]\s*\{[^}]*--tint-red:\s*Canvas/,
+    );
   });
 
   describe.each([

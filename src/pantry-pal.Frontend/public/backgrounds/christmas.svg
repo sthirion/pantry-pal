@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="pine" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f4d2e" />
+      <stop offset="1" stop-color="#8a1c2b" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#pine)" />
+  <g fill="#1f8a4c">
+    <path d="M600 140 L760 360 H440 Z" />
+    <path d="M600 260 L800 520 H400 Z" />
+    <path d="M600 400 L840 700 H360 Z" />
+  </g>
+  <rect x="570" y="700" width="60" height="60" fill="#6b3f14" />
+  <path d="M600 70 L615 112 L660 112 L624 138 L638 182 L600 156 L562 182 L576 138 L540 112 L585 112 Z" fill="#ffd447" />
+  <g>
+    <circle cx="540" cy="360" r="16" fill="#ff4d4d" />
+    <circle cx="660" cy="470" r="16" fill="#ffd447" />
+    <circle cx="520" cy="560" r="16" fill="#6ec6ff" />
+    <circle cx="690" cy="620" r="16" fill="#ff4d4d" />
+  </g>
+  <g fill="#ffffff" opacity="0.85">
+    <circle cx="150" cy="150" r="7" />
+    <circle cx="250" cy="420" r="6" />
+    <circle cx="1000" cy="200" r="7" />
+    <circle cx="1080" cy="560" r="6" />
+    <circle cx="960" cy="720" r="7" />
+  </g>
+</svg>

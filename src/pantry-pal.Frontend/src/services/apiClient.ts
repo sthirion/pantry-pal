@@ -17,7 +17,7 @@ async function readErrorBody(response: Response): Promise<unknown> {
   }
 }
 
-/** Sends a same-origin JSON request; throws `ApiError` for any non-2xx response. */
+/** Sends a same-origin JSON request; throws `ApiError` for any non-2xx response. A `FormData` body is sent as multipart. */
 export async function apiRequest<T>(
   path: string,
   init: {
@@ -27,19 +27,38 @@ export async function apiRequest<T>(
   } = {},
 ): Promise<T> {
   const hasBody = init.body !== undefined;
+  const form = init.body instanceof FormData ? init.body : undefined;
   const response = await fetch(path, {
     method: init.method ?? 'GET',
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
-      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      // The browser sets the multipart boundary itself.
+      ...(hasBody && !form ? { 'Content-Type': 'application/json' } : {}),
       ...init.headers,
     },
-    body: hasBody ? JSON.stringify(init.body) : undefined,
+    body: form ?? (hasBody ? JSON.stringify(init.body) : undefined),
   });
   if (!response.ok) {
     throw new ApiError(response.status, await readErrorBody(response));
   }
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** Fetches a same-origin binary resource; throws `ApiError` for any non-2xx response. */
+export async function apiBytesRequest(
+  path: string,
+): Promise<{ data: ArrayBuffer; contentType: string }> {
+  const response = await fetch(path, {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, await readErrorBody(response));
+  }
+  return {
+    data: await response.arrayBuffer(),
+    contentType: response.headers.get('Content-Type') ?? '',
+  };
 }

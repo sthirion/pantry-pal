@@ -14,8 +14,28 @@ const dbPath = (process.env.E2E_DB_PATH ??= join(
 const controlPort = (process.env.E2E_CONTROL_PORT ??= '5197');
 const controlToken = (process.env.E2E_CONTROL_TOKEN ??=
   randomBytes(24).toString('hex'));
+const allProjects = [
+  { name: 'chromium', use: { ...devices['Pixel 7'] } },
+  { name: 'webkit', use: { ...devices['iPhone 14'] } },
+];
+const requestedProject = process.env.E2E_PLAYWRIGHT_PROJECT;
+if (
+  requestedProject &&
+  !allProjects.some(({ name }) => name === requestedProject)
+) {
+  throw new Error(`Unknown E2E Playwright project: ${requestedProject}`);
+}
+const projects = requestedProject
+  ? allProjects.filter(({ name }) => name === requestedProject)
+  : allProjects;
 // Playwright's default (half the cores), fixed here so the server can seed one sync household per worker.
-const workers = Math.max(1, Math.floor(availableParallelism() / 2));
+const defaultWorkers = Math.max(1, Math.floor(availableParallelism() / 2));
+const requestedWorkers = process.env.E2E_PLAYWRIGHT_WORKERS;
+const workers = requestedWorkers ? Number(requestedWorkers) : defaultWorkers;
+if (!Number.isInteger(workers) || workers < 1) {
+  throw new Error('E2E_PLAYWRIGHT_WORKERS must be a positive integer.');
+}
+const seededWorkers = workers * projects.length;
 
 // `server/start.mjs` starts the real API on a temporary SQLite database with seeded personas and
 // serves the built frontend (run `npm run build` first). Specs that use src/fixtures.ts still mock
@@ -31,16 +51,13 @@ export default defineConfig({
     baseURL: origin,
     trace: 'retain-on-failure',
   },
-  projects: [
-    { name: 'chromium', use: { ...devices['Pixel 7'] } },
-    { name: 'webkit', use: { ...devices['iPhone 14'] } },
-  ],
+  projects,
   webServer: {
     command: 'node server/start.mjs',
     cwd: '.',
     env: {
       E2E_ORIGIN: origin,
-      E2E_WORKERS: String(workers),
+      E2E_WORKERS: String(seededWorkers),
       E2E_DB_PATH: dbPath,
       E2E_CONTROL_PORT: controlPort,
       E2E_CONTROL_TOKEN: controlToken,

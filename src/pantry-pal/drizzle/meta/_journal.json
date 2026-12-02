@@ -64,6 +64,13 @@
       "when": 1796145141883,
       "tag": "0008_push_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796157324718,
+      "tag": "0009_household_appearance",
+      "breakpoints": true
     }
   ]
 }

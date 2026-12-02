@@ -297,6 +297,86 @@ export const en = {
           'Notifications are off on this device, but the server could not be updated. Please try again.',
       },
     },
+    appearance: {
+      heading: 'Appearance',
+      theme: {
+        legend: 'Color theme on this device',
+        description:
+          'This only changes how Pantry Pal looks on this device. System follows the light or dark setting of your device.',
+        options: { system: 'System', light: 'Light', dark: 'Dark' },
+      },
+      background: {
+        legend: 'Household background',
+        description: 'Everyone in your household sees the same background.',
+        modes: {
+          plain: 'Plain',
+          seasonal: 'Seasonal',
+          uploaded: 'Uploaded image',
+        },
+        needsImage: 'Upload an image to use the uploaded image option.',
+        upload: 'Upload an image',
+        replace: 'Replace image',
+        uploadHint:
+          'JPEG, PNG or WebP. Up to {{megabytes, number}} MB, {{side, number}} pixels on a side and {{megapixels, number}} megapixels.',
+        retry: 'Try again',
+        confirm: 'Check again',
+        loadError:
+          'Could not load the household background. The last background this device saw is kept.',
+        accessDenied:
+          "You do not have access to this household's background settings.",
+        status: {
+          loading: 'Loading the household background…',
+          saving: 'Saving your choice…',
+          uploading: 'Uploading your image…',
+          reconciling: 'Checking with the server…',
+          pending:
+            'Your last change may not have been saved. The current background stays as it is until the server confirms.',
+          unavailable:
+            'The background image is not available on this device right now. Connect to the internet and try again.',
+          suppressed:
+            "Wide screens do not show background images. Your household's choice is unchanged and returns on a narrower screen.",
+        },
+        problem: {
+          offline:
+            'Changing the household background needs a connection. Nothing was changed.',
+          invalidImage:
+            'That image cannot be used. Choose a JPEG, PNG or WebP within the size limits. Your current background was kept.',
+          invalidChoice:
+            "That choice could not be saved. Your household's background was not changed.",
+          rejected:
+            "Could not save the change. Your household's background was not changed. Please try again.",
+          denied:
+            "You do not have access to change this household's background. Nothing was changed.",
+        },
+      },
+      seasons: {
+        legend: 'Hemisphere for seasonal backgrounds',
+        description:
+          'Seasonal backgrounds follow the seasons where you are. This is saved on this device only.',
+        hemispheres: {
+          northern: 'Northern Hemisphere',
+          southern: 'Southern Hemisphere',
+        },
+        useLocation: 'Use my location',
+        location: {
+          locating: 'Finding your location…',
+          located:
+            'The hemisphere came from your location. Your exact location is not saved.',
+          failed:
+            'Your location could not be used, so the hemisphere is unchanged. You can choose it above.',
+        },
+        manualLabel: 'Season to show on this device',
+        notChosen: 'Not chosen',
+        names: {
+          spring: 'Spring',
+          summer: 'Summer',
+          autumn: 'Autumn',
+          winter: 'Winter',
+        },
+        outOfRange:
+          'The seasonal calendar covers March 2020 to the end of 2100, and the date on this device is outside it. Choose the season to show here. Holiday backgrounds still appear on their dates.',
+      },
+    },
   },
   signOut: {
     button: 'Sign out',
