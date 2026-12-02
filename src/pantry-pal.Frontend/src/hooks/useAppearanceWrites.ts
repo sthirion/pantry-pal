@@ -83,10 +83,14 @@ export function useAppearanceWrites(
         request.kind === 'mode'
           ? await appearanceService.setMode(request.mode)
           : await appearanceService.uploadImage(request.file);
-      apply(next, isCurrent);
+      return { next, isCurrent };
     },
     onMutate: () => setProblem(null),
-    onSuccess: () => setPendingConfirmation(false),
+    onSuccess: ({ next, isCurrent }) => {
+      apply(next, isCurrent);
+      setPendingConfirmation(false);
+      void refresh().catch(() => undefined);
+    },
     onError: (error, request) => {
       const failure = failureOf(error, request.kind);
       if (failure === 'uncertain') {

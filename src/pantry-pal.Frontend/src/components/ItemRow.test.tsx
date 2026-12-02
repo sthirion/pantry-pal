@@ -49,6 +49,77 @@ describe('ItemRow controls', () => {
     await user.keyboard(' ');
     expect(onToggle).toHaveBeenCalledTimes(3);
   });
+
+  it('keeps ordinary actions available during a pending transfer but hides new transfers', async () => {
+    const user = userEvent.setup();
+    render(
+      <ul>
+        <ItemRow
+          item={item}
+          allItems={[item]}
+          highlighted={false}
+          onToggle={vi.fn()}
+          onRename={vi.fn()}
+          onFavorite={vi.fn()}
+          onDelete={vi.fn()}
+          transfer={{
+            destinations: [],
+            onTransfer: vi.fn(),
+            lock: {
+              role: 'source',
+              action: 'copy',
+              listName: 'Pantry',
+              review: false,
+            },
+          }}
+        />
+      </ul>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Milk' }));
+
+    expect(screen.getByRole('button', { name: 'Rename' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Copy Milk/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move Milk/ })).toBeNull();
+  });
+
+  it('holds a review-required row until the member resolves the transfer', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <ul>
+        <ItemRow
+          item={item}
+          allItems={[item]}
+          highlighted={false}
+          onToggle={onToggle}
+          onRename={vi.fn()}
+          onFavorite={vi.fn()}
+          onDelete={vi.fn()}
+          transfer={{
+            destinations: [],
+            onTransfer: vi.fn(),
+            lock: {
+              role: 'destination',
+              action: 'copy',
+              listName: 'Market',
+              review: true,
+            },
+          }}
+        />
+      </ul>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
+    const menu = screen.getByRole('button', { name: 'Actions for Milk' });
+    await user.click(toggle);
+    await user.click(menu);
+
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+  });
 });
 
 const crossed: ListItem = {

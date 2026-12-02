@@ -181,6 +181,91 @@ export const en = {
       removed: '{{name}} is no longer a favourite',
       failed: 'Could not change the favourite for {{name}}. Please try again.',
     },
+    transfer: {
+      loading: 'Loading your lists…',
+      loadError:
+        'Could not load your lists. Check your connection and try again.',
+      retryLoad: 'Try again',
+      success: {
+        copy: '{{name}} was copied to the other list.',
+        move: '{{name}} was moved to the other list.',
+      },
+      copy: {
+        short: 'Copy to list',
+        label: 'Copy to list: {{name}}',
+        legend: 'Copy {{name}} to another list',
+        submit: 'Copy',
+      },
+      move: {
+        short: 'Move to list',
+        label: 'Move to list: {{name}}',
+        legend: 'Move {{name}} to another list',
+        submit: 'Move',
+      },
+      verb: { copy: 'copy', move: 'move' },
+      destination: 'Destination list',
+      choose: 'Choose a list',
+      busy: '{{name}} (busy)',
+      noLists: 'There is no other list to choose.',
+      unnamedList: 'another list',
+      preview: {
+        created: '{{name}} will be added to {{list}}.',
+        restored:
+          '{{list}} has {{name}} crossed off. It will be put back on the list.',
+        unchanged: '{{list}} already has {{name}}. Nothing will be added.',
+        removeSource: 'It will be removed from this list.',
+      },
+      errors: {
+        itemLocked:
+          '{{name}} is waiting for another copy or move to finish. Try again once it has synced.',
+        unavailable: '{{name}} or the list you chose is no longer available.',
+        failed: 'Could not start this transfer. Please try again.',
+      },
+      lock: {
+        source: {
+          copy: 'Copying to {{list}}. Waiting to sync.',
+          move: 'Moving to {{list}}. Waiting to sync.',
+        },
+        destination: {
+          copy: 'A copy from {{list}} is waiting to sync.',
+          move: 'A move from {{list}} is waiting to sync.',
+        },
+        review: 'Waiting for your review of a copy or move.',
+      },
+      incoming_one: '{{count}} item is waiting to be added to this list.',
+      incoming_other: '{{count}} items are waiting to be added to this list.',
+      review: {
+        heading: 'Copies and moves to review',
+        summary_one: '{{count}} copy or move needs your review.',
+        summary_other: '{{count}} copies or moves need your review.',
+        conflict:
+          'Could not {{verb}} "{{name}}" to "{{list}}" because it or that list changed or was removed. Nothing was changed.',
+        idReused:
+          'Could not {{verb}} "{{name}}" to "{{list}}" because its identifier was already used. Nothing was changed.',
+        invalid:
+          'Could not {{verb}} "{{name}}" to "{{list}}" because the request was not valid. Nothing was changed.',
+        forbidden:
+          'You do not have access to {{verb}} "{{name}}" to "{{list}}". Nothing was changed.',
+        notFound:
+          'Could not {{verb}} "{{name}}" to "{{list}}" because the item or the list was not found. Nothing was changed.',
+        rejected:
+          'Could not {{verb}} "{{name}}" to "{{list}}" (error {{status}}). Nothing was changed.',
+        edited:
+          'The server did not accept the {{verb}} of "{{name}}" to "{{list}}".',
+        editedDetails:
+          'The destination has edits made while this transfer was pending. Keep those edits, or revert the pending effect to restore the previous destination state.',
+        keep: 'Keep my edits',
+        keepLabel: 'Keep my edits to {{name}}',
+        revert: 'Revert pending effect',
+        revertLabel: 'Revert the pending transfer effect for {{name}}',
+        unavailable:
+          '{{name}} or the destination list is no longer here, so this cannot be tried again. Cancel it.',
+        cancel: 'Cancel',
+        cancelLabel: 'Cancel the {{verb}} of {{name}} to {{list}}',
+        retry: 'Try again',
+        retryLabel: 'Try again to {{verb}} {{name}} to {{list}}',
+      },
+    },
     recovery: {
       heading: 'Changes to review',
       summary_one: '{{count}} change needs your review.',

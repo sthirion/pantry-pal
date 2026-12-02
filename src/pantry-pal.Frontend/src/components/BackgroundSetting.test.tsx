@@ -133,9 +133,10 @@ describe('choosing a background mode', () => {
 
     await waitFor(() => expect(seasonal).toBeChecked());
     expect(writes()).toEqual([{ method: 'PUT', path: '/api/appearance' }]);
-    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body))).toEqual({
-      mode: 'seasonal',
-    });
+    const write = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PUT',
+    );
+    expect(JSON.parse(String(write?.[1].body))).toEqual({ mode: 'seasonal' });
   });
 
   it('can be operated with the keyboard alone', async () => {
@@ -486,6 +487,7 @@ describe('the uploaded image on this device', () => {
   });
 
   it('reads the image from this device when it was cached, even offline', async () => {
+    setOnline(false);
     server.mode = 'uploaded';
     server.imageId = IMAGE_ID;
     await db.appearanceImages.put({

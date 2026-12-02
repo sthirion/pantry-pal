@@ -45,10 +45,12 @@ export function useBackground(
     mode === 'seasonal'
       ? chooseSeasonalBackground(now, preferences).asset
       : null;
+  const imageEnabled =
+    !wide && mode === 'uploaded' && imageId !== null && !!userId;
   const image = useQuery({
     queryKey: QUERY_KEYS.appearanceImage(userId, imageId),
     queryFn: () => loadImage(userId!, imageId!),
-    enabled: !wide && mode === 'uploaded' && imageId !== null && !!userId,
+    enabled: imageEnabled,
     retry: false,
     networkMode: 'always',
     staleTime: Infinity,
@@ -72,7 +74,10 @@ export function useBackground(
     refresh().catch(() => undefined);
   };
 
-  return { display: displayOf(), retry };
+  return {
+    display: displayOf(),
+    retry,
+  };
 
   function displayOf(): BackgroundDisplay {
     if (!appearance || access !== 'ok' || mode === 'plain') {
@@ -87,9 +92,7 @@ export function useBackground(
       if (imageAccess === 'forbidden') return { kind: 'forbidden' };
       if (image.isError) return { kind: 'unavailable' };
     }
-    if (!url || load === 'loading' || load === 'idle') {
-      return { kind: 'loading' };
-    }
-    return load === 'loaded' ? { kind: 'ready', url } : { kind: 'unavailable' };
+    if (!url) return { kind: 'loading' };
+    return load === 'failed' ? { kind: 'unavailable' } : { kind: 'ready', url };
   }
 }

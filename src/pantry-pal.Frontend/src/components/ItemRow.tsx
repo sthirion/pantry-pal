@@ -2,10 +2,26 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
-import type { ListItem } from '@pantry-pal/shared';
+import type { ItemTransferAction, ListItem } from '@pantry-pal/shared';
+import type { DestinationList, ItemLock } from '../hooks/useTransfers';
 import { useRowDrag } from '../hooks/useRowDrag';
 import { ITEM_NAME_MAX, validateItemRename } from '../services/itemsView';
 import type { MoveDirection, RowControls } from '../services/ordering';
+import { TransferChooser } from './TransferChooser';
+
+/** Copy and move to another list; omitted where an item cannot be transferred. */
+export interface TransferControls {
+  destinations: readonly DestinationList[];
+  status: 'loading' | 'ready' | 'error';
+  onRetry: () => void;
+  /** Set while a transfer holds this row: it cannot be changed until the transfer is settled. */
+  lock?: ItemLock;
+  onTransfer: (
+    item: ListItem,
+    action: ItemTransferAction,
+    destinationListId: string,
+  ) => Promise<unknown>;
+}
 
 interface Props {
   item: ListItem;
@@ -20,6 +36,7 @@ interface Props {
   onEditingChange?: (itemId: string, editing: boolean) => void;
   /** Omitted for a row that cannot be reordered, such as a crossed-off one. */
   move?: RowControls<ListItem>;
+  transfer?: TransferControls;
 }
 
 type Mode = 'view' | 'rename';
@@ -34,10 +51,12 @@ export function ItemRow({
   onDelete,
   onEditingChange,
   move,
+  transfer,
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>('view');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [chooser, setChooser] = useState<ItemTransferAction | null>(null);
   const [name, setName] = useState(item.name);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
@@ -45,6 +64,7 @@ export function ItemRow({
   const menuId = useId();
   const stateId = useId();
   const favoriteId = useId();
+  const lockId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
@@ -53,6 +73,9 @@ export function ItemRow({
   // Set while a Move up / Move down waits for the row to render at its new place.
   const focusAfterMove = useRef(false);
   const crossedOff = item.crossedOffAt !== null;
+  const lock = transfer?.lock;
+  const transferLocked = lock !== undefined;
+  const recoveryLocked = lock?.review === true;
   const {
     rowProps,
     handleRef: toggleRef,
@@ -61,7 +84,7 @@ export function ItemRow({
     id: item.id,
     kind: 'item',
     favorite: item.favorite,
-    enabled: move !== undefined && mode === 'view',
+    enabled: move !== undefined && mode === 'view' && !recoveryLocked,
     onDrop: (sourceId, targetId) => move?.onDrop(sourceId, targetId),
   });
 
@@ -121,6 +144,16 @@ export function ItemRow({
   const closeEditor = () => {
     returnFocus.current = true;
     setMode('view');
+  };
+
+  const openChooser = (action: ItemTransferAction) => {
+    setMenuOpen(false);
+    setChooser(action);
+  };
+
+  const closeChooser = () => {
+    setChooser(null);
+    menuTriggerRef.current?.focus();
   };
 
   const startRename = () => {
@@ -198,6 +231,7 @@ export function ItemRow({
     'item-row',
     crossedOff ? 'item-row--crossed' : '',
     highlighted ? 'item-row--highlight' : '',
+    transferLocked ? 'item-row--locked' : '',
     dragging ? 'list-row--dragging' : '',
   ]
     .filter(Boolean)
@@ -211,15 +245,22 @@ export function ItemRow({
         data-item-id={item.id}
         className="item-row__toggle"
         aria-pressed={crossedOff}
+        aria-disabled={recoveryLocked || undefined}
         aria-describedby={
-          [crossedOff && stateId, item.favorite && favoriteId]
+          [
+            crossedOff && stateId,
+            item.favorite && favoriteId,
+            transferLocked && lockId,
+          ]
             .filter(Boolean)
             .join(' ') || undefined
         }
         aria-label={t(crossedOff ? 'items.restore' : 'items.crossOff', {
           name: item.name,
         })}
-        onClick={() => void onToggle(item)}
+        onClick={() => {
+          if (!recoveryLocked) void onToggle(item);
+        }}
       >
         <span className="item-row__main">
           {item.favorite && (
@@ -252,12 +293,26 @@ export function ItemRow({
         aria-haspopup="true"
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
+        aria-disabled={recoveryLocked || undefined}
+        aria-describedby={transferLocked ? lockId : undefined}
         aria-label={t('items.menu.button', { name: item.name })}
-        onClick={() => setMenuOpen((open) => !open)}
+        onClick={() => {
+          if (!recoveryLocked) setMenuOpen((open) => !open);
+        }}
       >
         ⋯
       </button>
-      {menuOpen && (
+      {lock && (
+        <p id={lockId} role="status" className="muted item-row__lock">
+          {t(
+            lock.review
+              ? 'items.transfer.lock.review'
+              : `items.transfer.lock.${lock.role}.${lock.action}`,
+            { list: lock.listName ?? t('items.transfer.unnamedList') },
+          )}
+        </p>
+      )}
+      {menuOpen && !recoveryLocked && (
         <div id={menuId} className="list-row__actions">
           <button
             type="button"
@@ -293,6 +348,26 @@ export function ItemRow({
               </button>
             </>
           )}
+          {transfer && !transferLocked && (
+            <>
+              <button
+                type="button"
+                className="button button--secondary"
+                aria-label={t('items.transfer.copy.label', { name: item.name })}
+                onClick={() => openChooser('copy')}
+              >
+                {t('items.transfer.copy.short')}
+              </button>
+              <button
+                type="button"
+                className="button button--secondary"
+                aria-label={t('items.transfer.move.label', { name: item.name })}
+                onClick={() => openChooser('move')}
+              >
+                {t('items.transfer.move.short')}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="button button--secondary"
@@ -301,6 +376,20 @@ export function ItemRow({
             {t('items.delete.short')}
           </button>
         </div>
+      )}
+      {chooser && transfer && !transferLocked && (
+        <TransferChooser
+          item={item}
+          action={chooser}
+          destinations={transfer.destinations}
+          status={transfer.status}
+          onRetry={transfer.onRetry}
+          onConfirm={async (destinationListId) => {
+            await transfer.onTransfer(item, chooser, destinationListId);
+            closeChooser();
+          }}
+          onCancel={closeChooser}
+        />
       )}
     </li>
   );

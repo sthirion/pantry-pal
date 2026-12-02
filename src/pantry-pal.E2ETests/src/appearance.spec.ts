@@ -145,6 +145,8 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
 }
 
 test.describe('Appearance settings @TEST', () => {
+  test.use({ serviceWorkers: 'block' });
+
   // The sync pair's household belongs to this worker alone; every test starts from, and returns to, Plain.
   test.beforeEach(async ({ page, baseURL }, testInfo) => {
     await signIn(page, syncPair(testInfo).sam);
@@ -321,19 +323,32 @@ test.describe('Appearance settings @TEST', () => {
     await expect(plain(page)).toBeChecked();
 
     // When
+    const uploadResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/appearance/image' &&
+        response.request().method() === 'PUT',
+    );
     await uploadInput(page).setInputFiles({
       name: 'background.png',
       mimeType: 'image/png',
       buffer: PNG_16X12,
     });
+    const uploadedResponse = await uploadResponse;
+    const uploadedBody = (await uploadedResponse.json()) as ServerAppearance;
+    expect(uploadedResponse.status()).toBe(200);
+    expect(uploadedBody.background.mode).toBe('uploaded');
+    expect(uploadedBody.background.imageId).not.toBeNull();
 
     // Then
-    await expect(uploaded(page)).toBeChecked();
-    await expect(uploaded(page)).toBeEnabled();
-    await expect(backgroundImage(page)).toHaveCount(1);
     const saved = await readAppearance(page);
     expect(saved.background.mode).toBe('uploaded');
     expect(saved.background.imageId).not.toBeNull();
+    await expect(uploaded(page)).toBeChecked();
+    await expect(uploaded(page)).toBeEnabled();
+    if (saved.background.imageId !== null) {
+      await expectUploadedImageLoadsInBrowser(page, saved.background.imageId);
+    }
+    await expect(backgroundImage(page)).toHaveCount(1);
 
     // When
     await plain(page).click();
@@ -357,7 +372,12 @@ test.describe('Appearance settings @TEST', () => {
     await seasonal(page).click();
     await expect(seasonal(page)).toBeChecked();
     const before = await readAppearance(page);
+    expect(before.background.mode).toBe('seasonal');
     await page.context().setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await expect(page.locator('.sync-status__summary')).toContainText(
+      'You are offline',
+    );
 
     // When
     await plain(page).click();
@@ -433,24 +453,6 @@ test.describe('Appearance settings @TEST', () => {
       test('hides the image on the wide layout, keeps the household choice, and shows it again when narrow', async ({
         page,
       }) => {
-        const browserErrors: string[] = [];
-        const apiResponses: string[] = [];
-        page.on('console', (message) => {
-          if (message.type() === 'error') browserErrors.push(message.text());
-        });
-        page.on('response', (response) => {
-          const path = new URL(response.url()).pathname;
-          if (path === '/api/me' || path.startsWith('/api/appearance')) {
-            apiResponses.push(
-              `${response.status()} ${response.request().method()} ${path}`,
-            );
-          }
-        });
-        page.on('requestfailed', (request) => {
-          browserErrors.push(
-            `${request.url()}: ${request.failure()?.errorText ?? 'failed'}`,
-          );
-        });
         // Given
         await openSettings(page);
         await expect(plain(page)).toBeEnabled();
@@ -497,19 +499,10 @@ test.describe('Appearance settings @TEST', () => {
         ).toBe(false);
         await expect(suppressedNotice(page)).toHaveCount(0);
         if (imageResponse) expect((await imageResponse).status()).toBe(200);
-        const diagnostics = JSON.stringify({
-          mode: (await readAppearance(page)).background.mode,
-          wide: await page.evaluate(
-            () => matchMedia('(min-width: 1024px)').matches,
-          ),
-          shell: await page.locator('.app-shell').getAttribute('class'),
-          status: await page.locator('.setting__status').allTextContents(),
-          browserErrors,
-          apiResponses,
-        });
-        await expect(backgroundImage(page), diagnostics).toHaveCount(1);
+        expect((await readAppearance(page)).background.mode).toBe(mode);
+        await expect(backgroundImage(page)).toHaveCount(1);
         await expect(suppressedNotice(page)).toHaveCount(0);
-        await expect(chosen, diagnostics).toBeChecked();
+        await expect(chosen).toBeChecked();
         await expect(page.locator('.app-shell')).toHaveClass(
           /app-shell--decorated/,
         );

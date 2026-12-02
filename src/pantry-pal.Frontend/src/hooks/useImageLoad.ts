@@ -17,7 +17,6 @@ export function useObjectUrl(
     setUrl(created);
     return () => {
       URL.revokeObjectURL(created);
-      setUrl(undefined);
     };
   }, [image]);
   return url;
@@ -35,12 +34,20 @@ export function useImageLoad(url: string | undefined, attempt = 0): ImageLoad {
   useEffect(() => {
     if (!url) return;
     let active = true;
+    let settled = false;
+    const finish = (outcome: 'loaded' | 'failed') => {
+      if (!active || settled) return;
+      settled = true;
+      setResult({ url, attempt, outcome });
+    };
     const probe = new Image();
-    probe.onload = () =>
-      active && setResult({ url, attempt, outcome: 'loaded' });
-    probe.onerror = () =>
-      active && setResult({ url, attempt, outcome: 'failed' });
+    probe.onload = () => finish('loaded');
+    probe.onerror = () => finish('failed');
     probe.src = url;
+    void probe.decode?.().then(
+      () => finish('loaded'),
+      () => undefined,
+    );
     return () => {
       active = false;
       probe.onload = null;

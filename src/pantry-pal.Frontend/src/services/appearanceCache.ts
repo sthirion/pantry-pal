@@ -99,10 +99,12 @@ export async function loadImage(
   userId: string,
   imageId: string,
 ): Promise<ImageBytes> {
-  const cached = await readStoredImage(userId, imageId);
-  if (cached) return cached;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const cached = await readStoredImage(userId, imageId);
+    if (cached) return cached;
+  }
   const isCurrent = trackAppearanceCache();
   const image = await appearanceService.getImage(imageId);
-  await storeImage(userId, imageId, image, isCurrent);
+  void storeImage(userId, imageId, image, isCurrent);
   return image;
 }

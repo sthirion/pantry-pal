@@ -5,6 +5,7 @@ import {
   deleteItemsBodySchema,
   itemMoveBodySchema,
   itemMutationBodySchema,
+  itemTransferBodySchema,
   putItemBodySchema,
   uuidSchema,
 } from '@pantry-pal/shared';
@@ -22,6 +23,10 @@ const deleteQuerySchema = z.object({ changedAt: changedAtSchema });
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 const MUTATION_KEYS = ['mutationId', 'baseItemRevision', 'changes'];
 const MOVE_KEYS = ['moveRevision', 'position', 'movedAt'];
+
+function sameId(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
 
 /** A body naming any move field is a reorder, checked before the mutation fields it may share. */
 function isItemMoveRequest(body: Record<string, unknown>): boolean {
@@ -131,6 +136,41 @@ export function registerItemRoutes(
         return c.json({ item: result.item, applied: false }, 200);
       }
       return c.body(null, 204);
+    },
+  );
+
+  app.post(
+    '/api/lists/:listId/items/:itemId/transfer',
+    session,
+    household,
+    async (c) => {
+      const details: ApiErrorDetail[] = [];
+      const params = await collect(details, () =>
+        parseWith(itemParamSchema, c.req.param()),
+      );
+      const body = await collect(details, () =>
+        parseJsonBody(c, itemTransferBodySchema),
+      );
+      if (params && body && sameId(params.listId, body.destinationListId)) {
+        details.push({
+          path: 'destinationListId',
+          message: 'Must be a different list than the source.',
+        });
+      }
+      if (!params || !body || details.length > 0) {
+        throw new ValidationError(details);
+      }
+
+      return c.json(
+        deps.items.transfer(
+          c.get('householdId'),
+          params.listId,
+          params.itemId,
+          body,
+          c.get('user').id,
+        ),
+        200,
+      );
     },
   );
 

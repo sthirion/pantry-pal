@@ -35,8 +35,17 @@ const putImage = (userId: string, imageId: string, ...values: number[]) =>
     ...bytes(...values),
   });
 
-beforeEach(clearAllStores);
-afterEach(() => vi.restoreAllMocks());
+const setOnline = (value: boolean) =>
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value });
+
+beforeEach(async () => {
+  setOnline(true);
+  await clearAllStores();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  setOnline(true);
+});
 
 describe('storeAppearance', () => {
   it('keeps the latest state for a user, available offline', async () => {
@@ -124,6 +133,7 @@ describe('readStoredImage', () => {
 describe('loadImage', () => {
   it('uses the cached bytes without asking the server', async () => {
     await putImage('u1', IMAGE_A, 7, 7);
+    setOnline(false);
     const getImage = vi.spyOn(appearanceService, 'getImage');
 
     const image = await loadImage('u1', IMAGE_A);
@@ -138,6 +148,10 @@ describe('loadImage', () => {
       .mockResolvedValue(bytes(1, 2, 3));
 
     await loadImage('u1', IMAGE_A);
+    await vi.waitFor(async () =>
+      expect(await readStoredImage('u1', IMAGE_A)).toBeDefined(),
+    );
+    setOnline(false);
     getImage.mockRejectedValue(new TypeError('offline'));
     const again = await loadImage('u1', IMAGE_A);
 
@@ -150,13 +164,15 @@ describe('loadImage', () => {
 
     await loadImage('u1', IMAGE_A);
 
-    expect(
-      await db.appearanceImages.get(appearanceImageKey('u1', IMAGE_A)),
-    ).toMatchObject({
-      userId: 'u1',
-      imageId: IMAGE_A,
-      contentType: 'image/png',
-    });
+    await vi.waitFor(async () =>
+      expect(
+        await db.appearanceImages.get(appearanceImageKey('u1', IMAGE_A)),
+      ).toMatchObject({
+        userId: 'u1',
+        imageId: IMAGE_A,
+        contentType: 'image/png',
+      }),
+    );
   });
 
   it('lets a failed fetch reach the caller and caches nothing', async () => {
@@ -176,6 +192,8 @@ describe('loadImage', () => {
 
     await loadImage('u1', IMAGE_A);
 
-    expect(await db.appearanceImages.count()).toBe(0);
+    await vi.waitFor(async () =>
+      expect(await db.appearanceImages.count()).toBe(0),
+    );
   });
 });

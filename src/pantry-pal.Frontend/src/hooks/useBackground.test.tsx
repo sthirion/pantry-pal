@@ -16,6 +16,7 @@ import {
   installObjectUrls,
   installViewport,
   removeObjectUrls,
+  setOnline,
   type AppearanceServer,
 } from '../test/appearanceBrowser';
 import { useAppearance } from './useAppearance';
@@ -230,6 +231,7 @@ describe('Uploaded mode', () => {
   });
 
   it('shows a cached image with no request when the server cannot be reached', async () => {
+    setOnline(false);
     await db.appearance.put({
       userId: 'u1',
       background: { mode: 'uploaded', imageId: IMAGE_ID },

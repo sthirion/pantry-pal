@@ -28,8 +28,11 @@ if (
 const projects = requestedProject
   ? allProjects.filter(({ name }) => name === requestedProject)
   : allProjects;
-// Playwright's default (half the cores), fixed here so the server can seed one sync household per worker.
-const defaultWorkers = Math.max(1, Math.floor(availableParallelism() / 2));
+// SQLite is a single-writer E2E server; cap concurrency to avoid starving browser actions.
+const defaultWorkers = Math.max(
+  1,
+  Math.min(6, Math.floor(availableParallelism() / 2)),
+);
 const requestedWorkers = process.env.E2E_PLAYWRIGHT_WORKERS;
 const workers = requestedWorkers ? Number(requestedWorkers) : defaultWorkers;
 if (!Number.isInteger(workers) || workers < 1) {

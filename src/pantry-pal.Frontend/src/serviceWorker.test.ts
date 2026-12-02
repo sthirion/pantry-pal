@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BACKGROUND_ASSET_URLS } from './services/backgroundAssets';
 
 const source = readFileSync(
   join(import.meta.dirname, '..', 'public', 'sw.js'),
@@ -123,6 +124,7 @@ describe('service worker lifecycle', () => {
       '/',
       '/manifest.webmanifest',
       '/icons/icon.svg',
+      ...Object.values(BACKGROUND_ASSET_URLS),
     ]);
     expect(harness.self.skipWaiting).toHaveBeenCalledOnce();
   });

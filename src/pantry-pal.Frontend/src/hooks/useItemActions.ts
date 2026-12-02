@@ -1,3 +1,4 @@
+import type { ItemTransferAction } from '@pantry-pal/shared';
 import {
   discardBlockedEdit,
   keepServerValues,
@@ -12,6 +13,12 @@ import {
   saveItemPosition,
 } from '../services/mutations';
 import { syncEngine } from '../services/sync-engine';
+import {
+  discardTransfer,
+  queueTransfer,
+  retryTransfer,
+} from '../services/transfers';
+import { resolveTransferReview } from '../services/transferRecovery';
 
 /** Local-first item writes for one list; each asks the sync engine to send the change (it stays queued when offline). */
 export function useItemActions(listId: string) {
@@ -59,5 +66,23 @@ export function useItemActions(listId: string) {
       await resubmitBlockedEdit(seq);
       flush();
     },
+    /** Queues a copy or move of an item to another list; rejects with `TransferUnavailableError` when it cannot be queued. */
+    transfer: async (
+      id: string,
+      action: ItemTransferAction,
+      destinationListId: string,
+    ) => {
+      await queueTransfer(id, action, destinationListId);
+      flush();
+    },
+    /** Sends a transfer waiting for review again; false when its source or destination is gone. */
+    retryTransfer: async (seq: number) => {
+      const queued = await retryTransfer(seq);
+      flush();
+      return queued;
+    },
+    discardTransfer,
+    keepTransferEdits: (seq: number) => resolveTransferReview(seq, 'keep'),
+    revertTransferEffect: (seq: number) => resolveTransferReview(seq, 'revert'),
   };
 }

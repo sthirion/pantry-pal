@@ -38,7 +38,10 @@ function preMigrationFolder(): string {
   ) as { entries: Array<{ tag: string }> };
   const entries = journal.entries.filter(
     (e) =>
-      e.tag !== '0007_reorder_positions' && e.tag !== '0008_push_notifications',
+      e.tag !== '0007_reorder_positions' &&
+      e.tag !== '0008_push_notifications' &&
+      e.tag !== '0009_item_transfers' &&
+      e.tag !== '0010_household_appearance',
   );
   fs.writeFileSync(
     path.join(folder, 'meta', '_journal.json'),
@@ -136,7 +139,7 @@ describe('migration 0007 reorder positions', () => {
   it('registers 0007 before 0008 in the journal with increasing timestamps', () => {
     const entries = journalEntries();
 
-    expect(entries.map((e) => e.tag).slice(-3)).toEqual([
+    expect(entries.map((e) => e.tag).slice(6, 9)).toEqual([
       '0006_list_favorite_color',
       '0007_reorder_positions',
       '0008_push_notifications',
