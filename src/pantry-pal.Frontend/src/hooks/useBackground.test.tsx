@@ -132,6 +132,13 @@ describe('Seasonal mode', () => {
     await waitFor(() => expect(url()).toBe('/backgrounds/halloween.svg'));
   });
 
+  it('shows the Christmas JPEG during its window', async () => {
+    at(2026, 11, 28);
+    renderProbe();
+
+    await waitFor(() => expect(url()).toBe('/backgrounds/christmas.jpg'));
+  });
+
   it('moves from one shopping window straight to the next at local midnight', async () => {
     at(2026, 10, 31, 23, 59);
     renderProbe();
@@ -149,7 +156,7 @@ describe('Seasonal mode', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(61_000));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/winter.svg'));
+    await waitFor(() => expect(url()).toBe('/backgrounds/winter.jpg'));
   });
 
   it('changes at the astronomical instant while the app stays open', async () => {

@@ -25,9 +25,23 @@ describe('background assets', () => {
     expect(new Set(urls).size).toBe(urls.length);
   });
 
+  it('uses the uploaded JPEGs for Christmas and winter', () => {
+    const uploaded = [
+      ['christmas', '/backgrounds/christmas.jpg'],
+      ['winter', '/backgrounds/winter.jpg'],
+    ] as const;
+
+    for (const [season, url] of uploaded) {
+      expect(BACKGROUND_ASSET_URLS[season]).toBe(url);
+      expect(readFileSync(join(PUBLIC_DIR, url)).subarray(0, 3)).toEqual(
+        Buffer.from([0xff, 0xd8, 0xff]),
+      );
+    }
+  });
+
   it('ships 14 files with distinct pictures', () => {
     const files = urls.map((url) =>
-      readFileSync(join(PUBLIC_DIR, url), 'utf8'),
+      readFileSync(join(PUBLIC_DIR, url)).toString('base64'),
     );
 
     expect(new Set(files).size).toBe(urls.length);
@@ -36,7 +50,7 @@ describe('background assets', () => {
   it('ships only decorative images, with no script or linked resource', () => {
     const unsafe =
       /<script|<foreignObject|\son[a-z]+=|xlink:href|<image|href="(?!#)/i;
-    for (const url of urls) {
+    for (const url of urls.filter((asset) => asset.endsWith('.svg'))) {
       const svg = readFileSync(join(PUBLIC_DIR, url), 'utf8');
       expect(svg, url).not.toMatch(unsafe);
     }

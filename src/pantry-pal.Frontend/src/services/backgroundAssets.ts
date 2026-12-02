@@ -6,7 +6,7 @@ export const BACKGROUND_ASSET_URLS: Readonly<Record<BackgroundAsset, string>> =
     spring: '/backgrounds/spring.svg',
     summer: '/backgrounds/summer.svg',
     autumn: '/backgrounds/autumn.svg',
-    winter: '/backgrounds/winter.svg',
+    winter: '/backgrounds/winter.jpg',
     valentines: '/backgrounds/valentines.svg',
     easter: '/backgrounds/easter.svg',
     memorialDay: '/backgrounds/memorial-day.svg',
@@ -15,6 +15,6 @@ export const BACKGROUND_ASSET_URLS: Readonly<Record<BackgroundAsset, string>> =
     laborDay: '/backgrounds/labor-day.svg',
     halloween: '/backgrounds/halloween.svg',
     thanksgiving: '/backgrounds/thanksgiving.svg',
-    christmas: '/backgrounds/christmas.svg',
+    christmas: '/backgrounds/christmas.jpg',
     newYear: '/backgrounds/new-year.svg',
   };

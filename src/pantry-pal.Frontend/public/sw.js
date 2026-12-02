@@ -7,7 +7,7 @@ const BACKGROUND_URLS = [
   '/backgrounds/spring.svg',
   '/backgrounds/summer.svg',
   '/backgrounds/autumn.svg',
-  '/backgrounds/winter.svg',
+  '/backgrounds/winter.jpg',
   '/backgrounds/valentines.svg',
   '/backgrounds/easter.svg',
   '/backgrounds/memorial-day.svg',
@@ -16,7 +16,7 @@ const BACKGROUND_URLS = [
   '/backgrounds/labor-day.svg',
   '/backgrounds/halloween.svg',
   '/backgrounds/thanksgiving.svg',
-  '/backgrounds/christmas.svg',
+  '/backgrounds/christmas.jpg',
   '/backgrounds/new-year.svg',
 ];
 const SHELL_URLS = [
