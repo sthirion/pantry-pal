@@ -9,6 +9,7 @@ import { ItemRecovery } from '../components/ItemRecovery';
 import { ItemRow } from '../components/ItemRow';
 import { ListRecovery } from '../components/ListRecovery';
 import { ListTitleBar } from '../components/ListTitleBar';
+import { TransferRecovery } from '../components/TransferRecovery';
 import type { ShellContext } from '../components/AppShell';
 import { useItemActions } from '../hooks/useItemActions';
 import { useDeletedWhileEditing } from '../hooks/useDeletedWhileEditing';
@@ -18,6 +19,7 @@ import { useListActions } from '../hooks/useListActions';
 import { useListRecovery } from '../hooks/useListRecovery';
 import { useLists } from '../hooks/useLists';
 import { useRowReorder } from '../hooks/useRowReorder';
+import { useTransfers } from '../hooks/useTransfers';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { splitItems } from '../services/itemsView';
 
@@ -54,12 +56,22 @@ export function OpenList({
   const lists = useLists();
   const recovery = useItemRecovery(listId);
   const listReviews = useListRecovery(listId);
+  const transfers = useTransfers(listId);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [favoriteError, setFavoriteError] = useState('');
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
+  const transfersToReview = transfers.transfers.filter(
+    (transfer) => transfer.blocked && transfer.sourceListId === listId,
+  );
+  const incoming = transfers.transfers.filter(
+    (transfer) => !transfer.blocked && transfer.destinationListId === listId,
+  ).length;
+  const clearable = crossedOff.filter(
+    (item) => !transfers.locks.get(item.id)?.review,
+  );
   const reorder = useRowReorder(active, actions.move, {
     moved: (item, place, count) =>
       t('items.move.moved', { name: item.name, position: place, count }),
@@ -118,6 +130,17 @@ export function OpenList({
       onFavorite={favorite}
       onDelete={(target) => actions.remove(target.id)}
       onEditingChange={editing.onEditingChange}
+      transfer={{
+        destinations: transfers.destinations,
+        status: transfers.status,
+        onRetry: transfers.retry,
+        lock: transfers.locks.get(item.id),
+        onTransfer: (target, action, destinationListId) => {
+          setHighlightedId(null);
+          editing.dismiss();
+          return actions.transfer(target.id, action, destinationListId);
+        },
+      }}
       move={
         reorderable
           ? {
@@ -194,6 +217,18 @@ export function OpenList({
             onDiscard={resolve(actions.discardBlockedEdit)}
             onRetry={resolve(actions.resubmitBlockedEdit)}
           />
+          <TransferRecovery
+            transfers={transfersToReview}
+            onDiscard={resolve(actions.discardTransfer)}
+            onRetry={actions.retryTransfer}
+            onKeepEdits={resolve(actions.keepTransferEdits)}
+            onRevertEffect={resolve(actions.revertTransferEffect)}
+          />
+          {incoming > 0 && (
+            <p role="status" className="muted">
+              {t('items.transfer.incoming', { count: incoming })}
+            </p>
+          )}
           <p role="status" aria-live="polite" className="visually-hidden">
             {announcement}
           </p>
@@ -213,7 +248,11 @@ export function OpenList({
           <AddItemForm
             items={items}
             onAdd={actions.add}
-            onRestore={(item) => actions.update(item.id, item.name, false)}
+            onRestore={(item) =>
+              transfers.locks.get(item.id)?.review
+                ? Promise.resolve()
+                : actions.update(item.id, item.name, false)
+            }
             onHighlight={setHighlightedId}
           />
           {active.length === 0 && crossedOff.length === 0 && (
@@ -233,10 +272,12 @@ export function OpenList({
               >
                 {crossedOff.map((item) => renderRow(item, false))}
               </ul>
-              <ClearCrossedOff
-                count={crossedOff.length}
-                onConfirm={actions.clearCrossedOff}
-              />
+              {clearable.length > 0 && (
+                <ClearCrossedOff
+                  count={clearable.length}
+                  onConfirm={actions.clearCrossedOff}
+                />
+              )}
             </section>
           )}
         </>

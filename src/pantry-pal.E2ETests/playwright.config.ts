@@ -14,8 +14,16 @@ const dbPath = (process.env.E2E_DB_PATH ??= join(
 const controlPort = (process.env.E2E_CONTROL_PORT ??= '5197');
 const controlToken = (process.env.E2E_CONTROL_TOKEN ??=
   randomBytes(24).toString('hex'));
-// Playwright's default (half the cores), fixed here so the server can seed one sync household per worker.
-const workers = Math.max(1, Math.floor(availableParallelism() / 2));
+const projects = [
+  { name: 'chromium', use: { ...devices['Pixel 7'] } },
+  { name: 'webkit', use: { ...devices['iPhone 14'] } },
+];
+// SQLite is a single-writer E2E server; cap concurrency to avoid starving browser actions.
+const workers = Math.max(
+  1,
+  Math.min(6, Math.floor(availableParallelism() / 2)),
+);
+const seededWorkers = workers * projects.length;
 
 // `server/start.mjs` starts the real API on a temporary SQLite database with seeded personas and
 // serves the built frontend (run `npm run build` first). Specs that use src/fixtures.ts still mock
@@ -31,16 +39,13 @@ export default defineConfig({
     baseURL: origin,
     trace: 'retain-on-failure',
   },
-  projects: [
-    { name: 'chromium', use: { ...devices['Pixel 7'] } },
-    { name: 'webkit', use: { ...devices['iPhone 14'] } },
-  ],
+  projects,
   webServer: {
     command: 'node server/start.mjs',
     cwd: '.',
     env: {
       E2E_ORIGIN: origin,
-      E2E_WORKERS: String(workers),
+      E2E_WORKERS: String(seededWorkers),
       E2E_DB_PATH: dbPath,
       E2E_CONTROL_PORT: controlPort,
       E2E_CONTROL_TOKEN: controlToken,

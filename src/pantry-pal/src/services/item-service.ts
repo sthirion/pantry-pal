@@ -6,6 +6,8 @@ import type {
   ItemField,
   ItemMoveBody,
   ItemMutationBody,
+  ItemTransferBody,
+  ItemTransferResponse,
   ListItem,
   PutItemBody,
 } from '@pantry-pal/shared';
@@ -22,6 +24,7 @@ import {
   requireLiveList,
   requireOnList,
   toListItem,
+  TOMBSTONE,
 } from './item-access.js';
 import type { ItemRow, Outcome } from './item-access.js';
 import { recordItemChange } from './item-journal.js';
@@ -30,6 +33,7 @@ import type { ItemMoveResult } from './item-move.js';
 import { applyItemMutation } from './item-mutation.js';
 import type { ItemMutationResult } from './item-mutation.js';
 import { placeItem } from './item-position.js';
+import { applyItemTransfer } from './item-transfer.js';
 import {
   changedFields,
   crossedOffAtFor,
@@ -55,9 +59,6 @@ export interface PutItemResult {
 export type DeleteItemResult =
   | { status: 'deleted' }
   | { status: 'stale'; item: ListItem };
-
-/** A deleted item keeps no favourite state: its tombstone reports favorite:false and has no ordering history. */
-const TOMBSTONE = { favorite: false, favoriteIntentAt: null } as const;
 
 export class ItemService {
   constructor(
@@ -157,6 +158,24 @@ export class ItemService {
   ): ItemMutationResult {
     const outcome = this.db.transaction((tx) =>
       applyItemMutation(tx, this.now(), householdId, listId, itemId, body),
+    );
+    this.publish(householdId, outcome, actorId);
+    return outcome.result;
+  }
+
+  /**
+   * Copies or moves an item to another list of the household in one transaction: the destination effect is
+   * applied before a Move removes the source, and a repeated `transferId` replays the stored outcome.
+   */
+  transfer(
+    householdId: string,
+    listId: string,
+    itemId: string,
+    body: ItemTransferBody,
+    actorId?: string,
+  ): ItemTransferResponse {
+    const outcome = this.db.transaction((tx) =>
+      applyItemTransfer(tx, this.now(), householdId, listId, itemId, body),
     );
     this.publish(householdId, outcome, actorId);
     return outcome.result;

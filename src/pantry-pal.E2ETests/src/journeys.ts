@@ -41,8 +41,20 @@ export const alex = seed.personas.alex;
 export const jo = seed.personas.jo;
 /** Alone in household C, so tests that seed large lists do not slow other tests' first sync. */
 export const pat = seed.personas.pat;
+function seededWorkerIndex(testInfo: TestInfo): number {
+  const projectIndex = testInfo.config.projects.findIndex(
+    (project) => project.name === testInfo.project.name,
+  );
+  if (projectIndex < 0) {
+    throw new Error(
+      `Project ${testInfo.project.name} has no seeded household.`,
+    );
+  }
+  return projectIndex * testInfo.config.workers + testInfo.parallelIndex;
+}
+
 /**
- * Sam and Alex of a household that only the current worker uses (the server seeds one per worker,
+ * Sam and Alex of a household that only this project worker uses (the server seeds one per project worker,
  * see server/start.mjs). Tests in one worker run one at a time, so no concurrent test adds
  * lists that shift the rows under a click, and the 2-second sync budget is not shared with other tests' traffic.
  */
@@ -50,10 +62,7 @@ export function syncPair(testInfo: TestInfo): {
   sam: Credentials;
   alex: Credentials;
 } {
-  const index = testInfo.parallelIndex;
-  if (index >= testInfo.config.workers) {
-    throw new Error(`Worker ${index} has no seeded sync household.`);
-  }
+  const index = seededWorkerIndex(testInfo);
   const member = ({
     name,
     emailPrefix,
@@ -67,14 +76,11 @@ export function syncPair(testInfo: TestInfo): {
 }
 
 /**
- * The only member of a household that only the current worker uses and no test ever writes to (the
- * server seeds one per worker, see server/start.mjs), so its lists screen stays empty across tests and repeats.
+ * The only member of a household that only this project worker uses and no test ever writes to (the
+ * server seeds one per project worker, see server/start.mjs), so its lists screen stays empty across tests and repeats.
  */
 export function emptyStatePersona(testInfo: TestInfo): Credentials {
-  const index = testInfo.parallelIndex;
-  if (index >= testInfo.config.workers) {
-    throw new Error(`Worker ${index} has no seeded empty-state household.`);
-  }
+  const index = seededWorkerIndex(testInfo);
   const { name, emailPrefix, password } = seed.emptyState;
   return { name, email: `${emailPrefix}-${index}@example.com`, password };
 }

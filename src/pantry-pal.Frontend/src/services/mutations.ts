@@ -12,6 +12,7 @@ import { splitItems } from './itemsView';
 import { keyAtEnd, keyAtTop, type Ordered } from './ordering';
 import { enqueue, hasQueuedCreate, hasQueuedListCreate } from './outbox';
 import { moveReviewKey } from './outbox.types';
+import { transferReviewLocks } from './transfers';
 
 /**
  * Local-first writes: each function updates the local store and appends to the
@@ -218,6 +219,17 @@ export async function removeList(listId: string): Promise<void> {
       }
       await db.moveReviews.where('listId').equals(listId).delete();
       await db.moveReviews.delete(moveReviewKey('list', listId));
+      // A transfer into or out of a list that is being deleted has nothing left to apply to; nothing local changed for it.
+      await db.outbox.bulkDelete(
+        (await db.outbox.toArray())
+          .filter(
+            ({ mutation }) =>
+              mutation.kind === 'transferItem' &&
+              (mutation.listId === listId ||
+                mutation.body.destinationListId === listId),
+          )
+          .map(({ seq }) => seq),
+      );
       await db.lists.update(listId, {
         deletedAt: changedAt,
         updatedAt: changedAt,
@@ -395,8 +407,14 @@ export const CLEAR_BATCH_SIZE = 500;
 export async function clearCrossedOff(listId: string): Promise<void> {
   const changedAt = now();
   await db.transaction('rw', writeTables(), async () => {
+    const locked = transferReviewLocks(await db.outbox.toArray());
     const itemIds = (await db.items.where('listId').equals(listId).toArray())
-      .filter((item) => item.crossedOffAt !== null && item.deletedAt === null)
+      .filter(
+        (item) =>
+          item.crossedOffAt !== null &&
+          item.deletedAt === null &&
+          !locked.has(item.id),
+      )
       .map((item) => item.id);
     if (itemIds.length === 0) return;
     await db.items.where('id').anyOf(itemIds).modify({

@@ -57,6 +57,7 @@ describe('database', () => {
         'change_counter',
         'item_change',
         'item_mutation_receipt',
+        'item_transfer_receipt',
         'list_change',
         'list_mutation_receipt',
       ]),
@@ -91,6 +92,7 @@ describe('database', () => {
       '0006_list_favorite_color',
       '0007_reorder_positions',
       '0008_push_notifications',
+      '0009_item_transfers',
     ];
     journal.entries = journal.entries.filter(
       (entry) => !laterTags.includes(entry.tag),

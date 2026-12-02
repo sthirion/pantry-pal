@@ -31,7 +31,8 @@ export function SyncStatus({ status }: { status: Status }) {
 
 export function SyncAlerts() {
   const { t } = useTranslation();
-  const { droppedStatus, authRequired, syncError } = useSyncNotices();
+  const { droppedStatus, authRequired, syncError, transferSuccess } =
+    useSyncNotices();
 
   return (
     <>
@@ -63,6 +64,13 @@ export function SyncAlerts() {
           >
             {t('sync.dismiss')}
           </button>
+        </p>
+      )}
+      {transferSuccess && (
+        <p role="status" className="visually-hidden">
+          {t(`items.transfer.success.${transferSuccess.action}`, {
+            name: transferSuccess.name,
+          })}
         </p>
       )}
     </>

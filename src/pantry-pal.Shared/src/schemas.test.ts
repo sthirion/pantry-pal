@@ -6,6 +6,7 @@ import {
   itemChangesSchema,
   itemMoveBodySchema,
   itemMutationBodySchema,
+  itemTransferBodySchema,
   LIST_COLORS,
   listChangesSchema,
   listColorSchema,
@@ -970,6 +971,91 @@ describe('itemMoveBodySchema', () => {
       move({ changes: { name: 'a'.repeat(201) } }),
     );
     expect(failingPath(result)).toEqual(['changes.name']);
+  });
+});
+
+describe('itemTransferBodySchema', () => {
+  const transfer = (o: Record<string, unknown> = {}) => ({
+    transferId: uuid,
+    action: 'copy',
+    destinationListId: uuid,
+    destinationItemId: uuid,
+    sourceItemRevision: 3,
+    destinationMatch: null,
+    ...o,
+  });
+
+  it.each(['copy', 'move'])('accepts the %s action with no match', (action) => {
+    expect(itemTransferBodySchema.parse(transfer({ action })).action).toBe(
+      action,
+    );
+  });
+
+  it('accepts a previewed match with its revision', () => {
+    const destinationMatch = { itemId: uuid, itemRevision: 2 };
+
+    expect(
+      itemTransferBodySchema.parse(transfer({ destinationMatch }))
+        .destinationMatch,
+    ).toEqual(destinationMatch);
+  });
+
+  it.each([
+    ['an unknown action', { action: 'swap' }, 'action'],
+    ['a missing action', { action: undefined }, 'action'],
+    ['a non-UUID transfer id', { transferId: 'abc' }, 'transferId'],
+    [
+      'a non-UUID destination list',
+      { destinationListId: 'abc' },
+      'destinationListId',
+    ],
+    [
+      'a non-UUID destination item',
+      { destinationItemId: 'abc' },
+      'destinationItemId',
+    ],
+    ['a zero source revision', { sourceItemRevision: 0 }, 'sourceItemRevision'],
+    [
+      'a missing source revision',
+      { sourceItemRevision: undefined },
+      'sourceItemRevision',
+    ],
+    [
+      'a missing destination match',
+      { destinationMatch: undefined },
+      'destinationMatch',
+    ],
+    [
+      'a match without a revision',
+      { destinationMatch: { itemId: uuid } },
+      'destinationMatch.itemRevision',
+    ],
+    [
+      'a match with a zero revision',
+      { destinationMatch: { itemId: uuid, itemRevision: 0 } },
+      'destinationMatch.itemRevision',
+    ],
+    [
+      'a match with a non-UUID item',
+      { destinationMatch: { itemId: 'abc', itemRevision: 1 } },
+      'destinationMatch.itemId',
+    ],
+  ])('rejects %s', (_label, override, path) => {
+    const result = itemTransferBodySchema.safeParse(transfer(override));
+
+    expect(failingPath(result)).toEqual([path]);
+  });
+
+  it.each([
+    ['top level', { householdId: 'other' }],
+    [
+      'the destination match',
+      { destinationMatch: { itemId: uuid, itemRevision: 1, name: 'x' } },
+    ],
+  ])('rejects an unknown property on the %s', (_label, override) => {
+    expect(itemTransferBodySchema.safeParse(transfer(override)).success).toBe(
+      false,
+    );
   });
 });
 

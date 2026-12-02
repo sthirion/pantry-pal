@@ -6,12 +6,14 @@ export interface SyncNotices {
   /** True after a `401`: sending is paused until the user signs in again. */
   authRequired: boolean;
   syncError: boolean;
+  transferSuccess: { action: 'copy' | 'move'; name: string } | null;
 }
 
 const INITIAL: SyncNotices = {
   droppedStatus: null,
   authRequired: false,
   syncError: false,
+  transferSuccess: null,
 };
 
 let state: SyncNotices = INITIAL;
@@ -40,6 +42,13 @@ export function reportSyncFailure(): void {
 
 export function clearSyncFailure(): void {
   if (state.syncError) set({ ...state, syncError: false });
+}
+
+export function reportTransferSuccess(
+  action: 'copy' | 'move',
+  name: string,
+): void {
+  set({ ...state, transferSuccess: { action, name } });
 }
 
 export function dismissDropped(): void {
