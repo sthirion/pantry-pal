@@ -54,7 +54,17 @@ function walk(suites, chain, out) {
   }
 }
 
-/** Playwright json report -> counts + failures. flaky (passed on retry) counts as passed.
+/** `FLAKY` summary line for a test that failed and then passed on retry, with the first line of its first error. */
+function flakyNote({ file, title, project, test }) {
+  const attempt = (test.results ?? []).find((r) => r.status !== 'passed');
+  const message = attempt?.error?.message ?? attempt?.errors?.[0]?.message ?? '';
+  // eslint-disable-next-line no-control-regex
+  const reason = message.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)[0];
+  return `FLAKY ${file} > ${title}${project ? ` [${project}]` : ''} (passed on retry)${reason ? `: ${reason}` : ''}`;
+}
+
+/** Playwright json report -> counts + failures + notes. flaky (passed on retry) counts as passed
+ * but is named in a note, so a retry never hides it.
  * With --repeat-each every repetition is its own entry with the same title, so entries are grouped
  * per test: one that failed in some repetitions only is reported `FLAKY <name> (failed k of n)` and
  * counts as a failure. Counts are per test, not per repetition.
@@ -72,8 +82,10 @@ export function parsePlaywrightJson(json) {
   let failed = 0;
   let skipped = 0;
   const failures = [];
+  const notes = [];
   for (const entries of groups.values()) {
     const { file, title } = entries[0];
+    notes.push(...entries.filter((e) => e.test.status === 'flaky').map(flakyNote));
     const bad = entries.filter((e) => e.test.status === 'unexpected');
     if (bad.length === 0) {
       if (entries.every((e) => e.test.status === 'skipped')) skipped += 1;
@@ -93,7 +105,7 @@ export function parsePlaywrightJson(json) {
       failures.push({ name: 'playwright', message: e.message ?? '' });
     }
   }
-  return { passed, failed, skipped, total: passed + failed + skipped, failures };
+  return { passed, failed, skipped, total: passed + failed + skipped, failures, notes };
 }
 
 export async function parseResults(ctx) {

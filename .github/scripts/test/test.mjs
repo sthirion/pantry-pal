@@ -236,7 +236,7 @@ export async function run(argv, {
     resultLine: `RESULT ${failed ? 'FAIL' : 'PASS'} ${parsed.passed} passed, ${parsed.failed} failed, ${parsed.skipped} skipped (${seconds}s)${parsed.failed === 0 && proc.code !== 0 ? ` - runner exited ${proc.code}` : ''}`,
     result: { passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, total: parsed.total },
     failures: parsed.failures,
-    notes: reviewScope && selection.note ? [`NOTE ${selection.note}`] : [],
+    notes: [...(parsed.notes ?? []), ...(reviewScope && selection.note ? [`NOTE ${selection.note}`] : [])],
     log: logRel,
   };
 
