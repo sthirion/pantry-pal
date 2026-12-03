@@ -212,7 +212,7 @@ describe('ListRow reordering', () => {
     const trigger = screen.getByRole('button', { name: 'Reorder Market' });
     expect(trigger).toBeVisible();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Move up' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Move up' })).toBeNull();
   });
 
   it('offers Move up and Move down once the menu is open', async () => {
@@ -223,8 +223,8 @@ describe('ListRow reordering', () => {
     expect(
       screen.getByRole('button', { name: 'Reorder Market' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Move up' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Move down' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeEnabled();
   });
 
   it('shows no menu and is not draggable without move controls', () => {
@@ -242,8 +242,8 @@ describe('ListRow reordering', () => {
 
     await openMenu(user);
 
-    expect(screen.getByRole('button', { name: edge })).toBeDisabled();
-    expect(screen.getByRole('button', { name: other })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: edge })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: other })).toBeEnabled();
   });
 
   it.each([
@@ -255,10 +255,10 @@ describe('ListRow reordering', () => {
       const { user, onStep } = setupMove();
       await openMenu(user);
 
-      await user.click(screen.getByRole('button', { name: label }));
+      await user.click(screen.getByRole('menuitem', { name: label }));
 
       expect(onStep).toHaveBeenCalledExactlyOnceWith(list, direction);
-      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: label })).toBeNull();
       expect(
         screen.getByRole('button', { name: 'Reorder Market' }),
       ).toHaveFocus();
@@ -268,7 +268,7 @@ describe('ListRow reordering', () => {
   it('takes focus back to the menu button when the row renders at its new place', async () => {
     const { user, view, rerender } = setupMove();
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Move down' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move down' }));
     screen.getByRole('link').focus();
 
     rerender(view({ ...list, position: 'B1' }));

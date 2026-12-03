@@ -510,7 +510,7 @@ describe('ItemsPage', () => {
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     await user.click(menu);
     expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = screen.getByLabelText('New name for milk');
     await user.clear(input);
     await user.type(input, 'oat  milk');
@@ -535,7 +535,7 @@ describe('ItemsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for milk' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = screen.getByLabelText('New name for milk');
     await user.clear(input);
     if (text.trim()) await user.type(input, text);
@@ -558,7 +558,7 @@ describe('ItemsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for milk' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = screen.getByLabelText('New name for milk');
     await user.clear(input);
     await user.type(input, 'MILK');
@@ -577,7 +577,7 @@ describe('ItemsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for milk' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(
@@ -594,7 +594,7 @@ describe('ItemsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for milk' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
     await vi.waitFor(() =>
       expect(
@@ -617,7 +617,7 @@ describe('ItemsPage', () => {
       await user.click(
         await screen.findByRole('button', { name: `Actions for ${name}` }),
       );
-      await user.click(screen.getByRole('button', { name: 'Rename' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
       return screen.getByLabelText(`New name for ${name}`) as HTMLInputElement;
     };
     const removeRemotely = async (name: string) => {
@@ -820,7 +820,7 @@ describe('ItemsPage', () => {
       await user.click(
         await screen.findByRole('button', { name: 'Actions for milk' }),
       );
-      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
       await vi.waitFor(() =>
         expect(
@@ -978,7 +978,7 @@ describe('ItemsPage', () => {
       );
       expect(await scan()).toEqual([]);
 
-      await user.click(screen.getByRole('button', { name: 'Rename' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
       await user.clear(screen.getByLabelText('New name for milk'));
       await user.click(screen.getByRole('button', { name: 'Save' }));
       expect(screen.getByRole('alert')).toHaveTextContent(
@@ -1004,7 +1004,7 @@ describe('ItemsPage', () => {
       await user.click(
         screen.getByRole('button', { name: 'Actions for eggs' }),
       );
-      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
       await vi.waitFor(() =>
         expect(
           screen.queryByRole('button', { name: 'Cross off eggs' }),
@@ -1073,6 +1073,70 @@ describe('ItemsPage', () => {
     expect(await outbox()).toEqual([]);
   });
 
+  it('puts the clear button beside the Crossed Off heading, above the list', async () => {
+    await seed({ name: 'bread', crossedOff: true });
+    const user = userEvent.setup();
+    renderPage();
+
+    const clear = await screen.findByRole('button', {
+      name: 'Clear crossed off',
+    });
+    const heading = screen.getByRole('heading', { name: 'Crossed Off' });
+    expect(clear.parentElement).toBe(heading.parentElement);
+    expect(clear).toHaveClass('icon-button');
+    expect(clear.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+
+    await user.click(clear);
+    const group = screen.getByRole('group', {
+      name: 'Confirm clearing crossed-off items',
+    });
+    expect(
+      heading.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      group.compareDocumentPosition(
+        screen.getByRole('button', { name: 'Restore bread' }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('focuses the confirm button, and returns focus to the trash button on Escape', async () => {
+    await seed({ name: 'bread', crossedOff: true });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Clear crossed off' }),
+    );
+    expect(
+      within(
+        screen.getByRole('group', {
+          name: 'Confirm clearing crossed-off items',
+        }),
+      ).getByRole('button', { name: 'Clear crossed off' }),
+    ).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(
+      screen.getByRole('button', { name: 'Clear crossed off' }),
+    ).toHaveFocus();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+  });
+
+  it('returns focus to the trash button after cancelling', async () => {
+    await seed({ name: 'bread', crossedOff: true });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Clear crossed off' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(
+      screen.getByRole('button', { name: 'Clear crossed off' }),
+    ).toHaveFocus();
+  });
   it('updates live when the local store changes', async () => {
     await seed();
     renderPage();
@@ -1492,7 +1556,7 @@ describe('ItemsPage favourites', () => {
     await user.click(
       screen.getByRole('button', { name: `Actions for ${name}` }),
     );
-    await user.click(screen.getByRole('button', { name: label }));
+    await user.click(screen.getByRole('menuitem', { name: label }));
   };
 
   it('lists favourites first among the items to buy, keeping the order inside each group', async () => {
@@ -1665,7 +1729,7 @@ describe('ItemsPage favourites', () => {
     renderPage();
     await screen.findByRole('list', { name: 'Items to buy' });
     await user.click(screen.getByRole('button', { name: 'Actions for eggs' }));
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = screen.getByRole('textbox', { name: 'New name for eggs' });
     await user.clear(input);
     await user.type(input, 'Free-range eggs{Enter}');
@@ -1720,7 +1784,7 @@ describe('ItemsPage favourites', () => {
       await screen.findByRole('button', { name: 'Actions for milk' }),
     );
     expect(
-      screen.getByRole('button', { name: 'Remove favourite' }),
+      screen.getByRole('menuitem', { name: 'Remove favourite' }),
     ).toBeInTheDocument();
 
     const results = await axe.run(container, {

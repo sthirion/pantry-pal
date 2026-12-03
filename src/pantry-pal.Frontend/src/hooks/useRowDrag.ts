@@ -170,6 +170,15 @@ export function useRowDrag<Handle extends HTMLElement>({
       }
       event.dataTransfer.setData(type, id);
       event.dataTransfer.effectAllowed = 'move';
+      // Drag the ghost of the whole row, whichever part of it (a link or a button) the pointer grabbed.
+      if (typeof event.dataTransfer.setDragImage === 'function') {
+        const rect = event.currentTarget.getBoundingClientRect();
+        event.dataTransfer.setDragImage(
+          event.currentTarget,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+        );
+      }
       setDragging(true);
     },
     onDragEnd: () => setDragging(false),

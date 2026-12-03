@@ -50,21 +50,6 @@ export function mayBeCapped(cachedCount: number): boolean {
   return cachedCount >= SUGGESTIONS_SERVER_LIMIT;
 }
 
-/** Formats a last-used timestamp as a date without a time; `null` when the timestamp is not a valid date. */
-export function createLastUsedFormatter(
-  locale?: string,
-  timeZone?: string,
-): (isoTimestamp: string) => string | null {
-  const format = new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeZone,
-  });
-  return (isoTimestamp) => {
-    const time = Date.parse(isoTimestamp);
-    return Number.isNaN(time) ? null : format.format(time);
-  };
-}
-
 /** Where the last attempt to refresh saved names from the server stands. */
 export type RefreshStatus =
   | 'pending'

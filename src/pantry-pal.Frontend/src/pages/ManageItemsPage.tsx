@@ -1,24 +1,94 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import * as backIcon from '@fortawesome/free-solid-svg-icons/faChevronLeft';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
+import { nameKey } from '@pantry-pal/shared';
 import type { ShellContext } from '../components/AppShell';
-import { NamesTable } from '../components/NamesTable';
+import { ItemNameRows } from '../components/ItemNameRows';
+import { NameDeleteDialog } from '../components/NameDeleteDialog';
+import { PageTitleBar } from '../components/PageTitleBar';
 import { useManageNames } from '../hooks/useManageNames';
-import { createLastUsedFormatter, filterNames } from '../services/manageNames';
+import { useNameDeletion } from '../hooks/useNameDeletion';
+import { useOnline } from '../hooks/useOnline';
+import { filterNames } from '../services/manageNames';
 import { SUGGESTIONS_SERVER_LIMIT } from '../services/suggestions';
 
-/** Read-only page listing every item name the household and this device know, with search. */
+interface FocusAfterDelete {
+  readonly gone: string;
+  /** Identity of the row to focus; `null` focuses the search field. */
+  readonly target: string | null;
+}
+
+/** Every item name the household and this device know, with search and one-at-a-time delete. */
 export function ManageItemsPage() {
   const { t } = useTranslation();
   const shell = useOutletContext<ShellContext | null>();
+  const online = useOnline();
   const { view, names, localOnlyCount, mayBeCapped, refreshing, retry } =
     useManageNames();
   const [term, setTerm] = useState('');
+  const [focusAfter, setFocusAfter] = useState<FocusAfterDelete | null>(null);
   const searchId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
-  const formatDate = useMemo(() => createLastUsedFormatter(), []);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const triggerKey = useRef<string | null>(null);
+  const dialogWasOpen = useRef(false);
   const matches = useMemo(() => filterNames(names, term), [names, term]);
+  const matchesRef = useRef(matches);
+  matchesRef.current = matches;
+
+  const focusRow = useCallback((identity: string | null): boolean => {
+    const buttons =
+      rowsRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[data-name-key]',
+      ) ?? [];
+    for (const button of buttons) {
+      if (button.dataset.nameKey === identity) {
+        button.focus();
+        return true;
+      }
+    }
+    return false;
+  }, []);
+
+  const onDeleted = useCallback((name: string) => {
+    const rows = matchesRef.current;
+    const index = rows.findIndex((row) => row.name === name);
+    const neighbour = rows[index + 1] ?? rows[index - 1];
+    setFocusAfter({ gone: name, target: neighbour?.identity ?? null });
+  }, []);
+
+  const deletion = useNameDeletion(onDeleted);
+  const { request } = deletion;
+
+  useEffect(() => {
+    if (deletion.dialog === null && dialogWasOpen.current) {
+      focusRow(triggerKey.current);
+    }
+    dialogWasOpen.current = deletion.dialog !== null;
+  }, [deletion.dialog, focusRow]);
+
+  useEffect(() => {
+    if (focusAfter === null) return;
+    // Wait until the deleted row has left the list, then move focus on.
+    if (matches.some((row) => row.name === focusAfter.gone)) return;
+    if (!focusRow(focusAfter.target)) searchRef.current?.focus();
+    setFocusAfter(null);
+  }, [focusAfter, matches, focusRow]);
+
+  const requestDelete = useCallback(
+    (name: string) => {
+      triggerKey.current = nameKey(name);
+      void request(name);
+    },
+    [request],
+  );
 
   const retryButton = (
     <button
@@ -38,24 +108,7 @@ export function ManageItemsPage() {
 
   return (
     <main className="app-main">
-      <div className="manage-title-bar">
-        <Link
-          to="/lists"
-          className="items-title-bar__back"
-          aria-label={t('items.back')}
-        >
-          <svg
-            viewBox={`0 0 ${backIcon.width} ${backIcon.height}`}
-            width="15"
-            height="24"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path d={backIcon.svgPathData} />
-          </svg>
-        </Link>
-        <h1>{t('manage.title')}</h1>
-      </div>
+      <PageTitleBar title={t('manage.title')} />
       {view.kind !== 'unauthorized' &&
         view.kind !== 'forbidden' &&
         shell?.alerts}
@@ -110,6 +163,7 @@ export function ManageItemsPage() {
               {retryButton}
             </div>
           )}
+          {!online && <p className="muted">{t('manage.delete.offline')}</p>}
           {mayBeCapped && (
             <p className="muted">
               {t('manage.capNotice', { count: SUGGESTIONS_SERVER_LIMIT })}
@@ -148,12 +202,38 @@ export function ManageItemsPage() {
                   shown: matches.length,
                 })}
           </p>
-          {matches.length === 0 ? (
-            <p>{t('manage.noMatch', { term: term.trim() })}</p>
-          ) : (
-            <NamesTable names={matches} formatDate={formatDate} />
+          {deletion.failure !== null && (
+            <p role="alert" className="error-text">
+              {deletion.failure}
+            </p>
           )}
+          <div ref={rowsRef}>
+            {matches.length === 0 ? (
+              <p>{t('manage.noMatch', { term: term.trim() })}</p>
+            ) : (
+              <ItemNameRows
+                names={matches}
+                offline={!online}
+                busy={deletion.busy}
+                onDelete={requestDelete}
+              />
+            )}
+          </div>
         </>
+      )}
+      <div aria-live="polite" aria-atomic="true" className="visually-hidden">
+        {deletion.announcement}
+      </div>
+      {deletion.dialog !== null && (
+        <NameDeleteDialog
+          state={deletion.dialog}
+          onConfirm={() => void deletion.confirm()}
+          onClose={deletion.close}
+          onNavigate={() => {
+            triggerKey.current = null;
+            deletion.close();
+          }}
+        />
       )}
     </main>
   );

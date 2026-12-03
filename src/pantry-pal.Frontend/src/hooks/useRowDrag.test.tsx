@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dragData as transfer } from '../test/dragData';
 import { HOLD_MS, HOLD_TOLERANCE_PX, useRowDrag } from './useRowDrag';
@@ -91,6 +97,26 @@ afterEach(() => {
 });
 
 describe('useRowDrag touch hold', () => {
+  it('drags the ghost of the whole row at the pointer offset when the browser can', () => {
+    render(<Row id="a" onDrop={vi.fn()} />);
+    const row = screen.getByTestId('row-a');
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+      left: 10,
+      top: 20,
+    } as DOMRect);
+    const setDragImage = vi.fn();
+
+    const event = createEvent.dragStart(row, {
+      dataTransfer: { ...transfer(), setDragImage },
+    });
+    Object.defineProperties(event, {
+      clientX: { value: 25 },
+      clientY: { value: 32 },
+    });
+    fireEvent(row, event);
+
+    expect(setDragImage).toHaveBeenCalledWith(row, 15, 12);
+  });
   it('has not started dragging at 499 ms', () => {
     const { handle, rowA } = setup();
 

@@ -120,9 +120,7 @@ test.describe('Accessibility of the real screens @TEST', () => {
       testInfo.project.use,
     );
     await expect(
-      emptyPage.getByText(
-        'No lists yet. Use Add new list to create your first list.',
-      ),
+      emptyPage.getByText('No lists yet. Add your first list above.'),
     ).toBeVisible();
 
     // Then
@@ -220,7 +218,7 @@ test.describe('Accessibility of the real screens @TEST', () => {
 
     // When
     await page.getByRole('button', { name: 'Actions for milk' }).click();
-    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
     await expect(page.getByLabel('New name for milk')).toBeFocused();
 
     // Then

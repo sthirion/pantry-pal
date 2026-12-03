@@ -161,12 +161,25 @@ describe('buildPool', () => {
     ]);
   });
 
-  it('includes the name of a soft-deleted local item, as the server keeps a suggestion after a delete', () => {
+  it('leaves out the name of a soft-deleted local item so a deleted name cannot come back', () => {
     const deleted = item('Oat milk', {
       deletedAt: '2026-11-02T00:00:00.000Z',
     });
 
-    expect(buildPool([], [deleted])).toEqual([suggestion('Oat milk')]);
+    expect(buildPool([], [deleted])).toEqual([]);
+  });
+
+  it('leaves out names of items that belong to a deleted list', () => {
+    const inDeletedList = item('Oat milk', { listId: 'gone' });
+
+    expect(buildPool([], [inDeletedList], new Set(['gone']))).toEqual([]);
+  });
+
+  it('still keeps a cached name that only removed items carry', () => {
+    const deleted = item('Milk', { deletedAt: '2026-11-02T00:00:00.000Z' });
+    const stored = [suggestion('Milk', 4)];
+
+    expect(buildPool(stored, [deleted])).toEqual(stored);
   });
 
   it('returns an empty pool when there is nothing', () => {
@@ -211,6 +224,29 @@ describe('readKnownNames', () => {
       'creme',
     ]);
     expect(known.names.find((s) => s.name === 'Milk')?.useCount).toBe(5);
+  });
+
+  it('leaves out names of removed items and of items in deleted lists', async () => {
+    await setMeta('householdId', 'h1');
+    await db.lists.add({
+      id: 'gone',
+      name: 'Old',
+      favorite: false,
+      color: null,
+      version: 1,
+      listRevision: 1,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+      deletedAt: '2026-11-02T00:00:00.000Z',
+    });
+    await db.items.bulkAdd([
+      item('Ghost', { deletedAt: '2026-11-02T00:00:00.000Z' }),
+      item('Orphan', { listId: 'gone' }),
+      item('Bread'),
+    ]);
+
+    const known = await readKnownNames();
+
+    expect(names(known.names)).toEqual(['Bread']);
   });
 
   it('leaves out names preserved for another household', async () => {

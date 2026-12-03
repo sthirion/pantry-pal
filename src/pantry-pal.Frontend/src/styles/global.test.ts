@@ -69,8 +69,8 @@ describe('list tints', () => {
   });
 
   it('lets a long colour menu scroll instead of leaving the viewport', () => {
-    const panel = ruleFor('\\.items-title-bar__menu-panel');
-    expect(panel).toMatch(/max-height:\s*calc\(100dvh/);
+    const panel = ruleFor('\\.flyout__panel');
+    expect(panel).toMatch(/max-height:\s*min\(calc\(100dvh/);
     expect(panel).toMatch(/overflow-y:\s*auto/);
   });
 });
@@ -111,12 +111,20 @@ describe('forced colours', () => {
 });
 
 describe('sync status summary layout', () => {
-  it('reserves one line while empty instead of collapsing', () => {
-    expect(css).not.toContain('.sync-status__summary:empty');
-    expect(ruleFor('\\.sync-status__summary')).toMatch(/min-height:\s*1\.5em/);
-    expect(ruleFor('\\.sync-status__summary')).not.toMatch(/display:\s*none/);
+  it('collapses to no height while idle and drops down when it has a count', () => {
+    expect(ruleFor('\\.sync-status')).toMatch(/grid-template-rows:\s*0fr/);
+    expect(ruleFor('\\.sync-status--visible')).toMatch(
+      /grid-template-rows:\s*1fr/,
+    );
+    expect(ruleFor('\\.sync-status__inner')).toMatch(/overflow:\s*hidden/);
+    expect(ruleFor('\\.sync-status__summary')).not.toMatch(/min-height/);
   });
 
+  it('does not animate for people who prefer reduced motion', () => {
+    expect(css).toMatch(
+      /prefers-reduced-motion: reduce\)\s*\{\s*\.sync-status,\s*\.sync-status__offline\s*\{[^}]*transition:\s*none/,
+    );
+  });
   describe('safe-area spacing', () => {
     it('uses the greater of the minimum and each device inset', () => {
       const shell = ruleFor('\\.app-shell');
@@ -132,9 +140,97 @@ describe('sync status summary layout', () => {
       expect(ruleFor('\\.app-scroll')).toMatch(
         /padding-bottom:\s*max\(1rem,\s*env\(safe-area-inset-bottom\)\)/,
       );
-      expect(ruleFor('\\.offline-details__panel')).toMatch(
-        /100vw\s*-\s*max\(23px,\s*env\(safe-area-inset-left\)\)\s*-\s*max\(23px,\s*env\(safe-area-inset-right\)\)/,
-      );
     });
+  });
+});
+
+describe('frosted background', () => {
+  it('blurs a pseudo-element, never .app-main itself', () => {
+    expect(ruleFor('\\.app-shell--decorated \\.app-main')).not.toMatch(
+      /backdrop-filter/,
+    );
+    expect(css).toMatch(
+      /\.app-shell--decorated \.app-main::before[^{]*\{[^}]*backdrop-filter:\s*blur\(14px\)/,
+    );
+  });
+
+  it('falls back to an opaque background without blur support or with reduced transparency', () => {
+    expect(css).toMatch(/@supports not \(/);
+    expect(css).toContain('@media (prefers-reduced-transparency: reduce)');
+  });
+});
+
+describe('flyout menu', () => {
+  it('opens above the trigger when there is no room below', () => {
+    expect(ruleFor('\\.flyout__panel--up')).toMatch(/bottom:\s*100%/);
+  });
+
+  it('sits above the sticky title bar and keeps a 44px item target', () => {
+    expect(ruleFor('\\.flyout__panel')).toMatch(/z-index:\s*30/);
+    expect(ruleFor('\\.flyout__item')).toMatch(/min-height:\s*44px/);
+  });
+
+  it('boxes each group and puts its name on the top border over the panel surface', () => {
+    expect(ruleFor('\\.flyout__group')).toMatch(/border:\s*1px solid/);
+    expect(ruleFor('\\.flyout__group')).toMatch(/border-radius/);
+    const label = ruleFor('\\.flyout__label');
+    expect(label).toMatch(/position:\s*absolute/);
+    expect(label).toMatch(/background:\s*var\(--color-surface\)/);
+  });
+});
+
+describe('row tap targets', () => {
+  it('lets the item name button fill the row up to the menu button', () => {
+    const toggle = ruleFor('\\.item-row__toggle');
+    expect(toggle).toMatch(/flex:\s*1 1 0/);
+    expect(toggle).toMatch(/align-self:\s*stretch/);
+    expect(toggle).toMatch(/min-width:\s*0/);
+    expect(ruleFor('\\.item-row')).toMatch(/padding:\s*0 0\.25rem 0 0/);
+  });
+
+  it('lets the list link fill the row height', () => {
+    const link = ruleFor('\\.list-row \\.list-row__link');
+    expect(link).toMatch(/flex:\s*1 1 0/);
+    expect(link).toMatch(/align-self:\s*stretch/);
+  });
+});
+
+describe('sticky title bars', () => {
+  it('have no backing of their own at rest on the frosted panel, only while stuck', () => {
+    expect(css).toMatch(
+      /\.app-shell--decorated \.items-title-bar:not\(\.tint\),\s*\.app-shell--decorated \.split-pane \.lists-title-bar\s*\{[^}]*background:\s*transparent/,
+    );
+    expect(css).toMatch(
+      /\.app-shell--decorated \.items-title-bar--stuck:not\(\.tint\),\s*\.app-shell--decorated \.split-pane \.lists-title-bar--stuck\s*\{[^}]*backdrop-filter:\s*blur/,
+    );
+  });
+});
+
+describe('offline notice', () => {
+  it('slides with the status drawer, and just shows and hides for reduced motion', () => {
+    expect(ruleFor('\\.sync-status')).toMatch(
+      /transition:\s*grid-template-rows/,
+    );
+    expect(css).toMatch(
+      /prefers-reduced-motion: reduce\)\s*\{\s*\.sync-status,\s*\.sync-status__offline\s*\{[^}]*transition:\s*none/,
+    );
+  });
+
+  it('shows the symbol tooltip on hover and on keyboard focus only', () => {
+    expect(ruleFor('\\.status-icon__tip')).toMatch(/visibility:\s*hidden/);
+    expect(css).toMatch(
+      /\.status-icon:hover \.status-icon__tip,\s*\.status-icon:has\(:focus-visible\) \.status-icon__tip\s*\{[^}]*visibility:\s*visible/,
+    );
+  });
+
+  it('draws the offline line in normal text with an amber stripe, and the stripe in a system colour for forced colours', () => {
+    const line = ruleFor('(?:^|\\n)\\.sync-status__offline');
+    expect(line).toMatch(/color:\s*var\(--color-text\)/);
+    expect(line).toMatch(
+      /border-inline-start:\s*4px solid var\(--color-warning\)/,
+    );
+    expect(css).toMatch(
+      /\.sync-status__offline\s*\{\s*border-inline-start-color:\s*Mark/,
+    );
   });
 });

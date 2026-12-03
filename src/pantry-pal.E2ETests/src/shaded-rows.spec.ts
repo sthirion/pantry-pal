@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page, Request } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { tabTo } from './journeys.js';
 
@@ -45,83 +45,43 @@ async function contrast(
   return colorContrast(foregroundColor, backgroundColor);
 }
 
-async function clickBlankSpace(
-  page: Page,
-  primary: Locator,
-  secondary: Locator | null,
-  assertUnchanged: () => Promise<void>,
-): Promise<void> {
-  const left = await primary.boundingBox();
-  const right = secondary ? await secondary.boundingBox() : null;
-  const row = await primary.locator('..').boundingBox();
-  expect(left).not.toBeNull();
-  if (secondary) expect(right).not.toBeNull();
-  expect(row).not.toBeNull();
-  const y = left!.y + left!.height / 2;
-  const sameLine = right && right.y <= y && y <= right.y + right.height;
-  const edge = sameLine ? right.x : row!.x + row!.width - 12;
-  const space = edge - left!.x - left!.width;
-  expect(space).toBeGreaterThan(4);
-  const x = left!.x + left!.width + space / 2;
-  expect(
-    await page.evaluate(
-      ({ x: targetX, y: targetY }) =>
-        document.elementFromPoint(targetX, targetY)?.closest('button, a') ===
-        null,
-      { x, y },
-    ),
-  ).toBe(true);
-  await page.mouse.click(x, y);
-  await assertUnchanged();
-  await page.touchscreen.tap(x, y);
-  await assertUnchanged();
-}
+const putTo = (page: Page, itemId: string) =>
+  page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname.endsWith(`/items/${itemId}`),
+  );
 
-async function checkItemBlankSpace(
+/**
+ * The whole row up to the actions button is the item's tap target, so the empty space after the name toggles it
+ * too: it reaches the actions button, and a click there sends the change, which a second click undoes.
+ */
+async function checkItemFullRowTarget(
   page: Page,
   target: Locator,
-  targetId: string,
-  secondary: Locator,
-  sentinel: Locator,
-  toggledSentinel: Locator,
-  sentinelId: string,
-) {
-  const unexpected: Request[] = [];
-  const recordWrite = (request: Request) => {
-    if (
-      request.method() === 'PUT' &&
-      new URL(request.url()).pathname.endsWith(`/items/${targetId}`)
-    ) {
-      unexpected.push(request);
-    }
-  };
-  page.on('request', recordWrite);
-  try {
-    await clickBlankSpace(page, target, secondary, async () => {
-      const sent = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PUT' &&
-          new URL(response.url()).pathname.endsWith(`/items/${sentinelId}`),
-      );
-      await sentinel.click();
-      expect((await sent).ok()).toBe(true);
-      await expect(toggledSentinel).toBeVisible();
-      expect(unexpected).toHaveLength(0);
-      await expect(target).toBeVisible();
-      const restored = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PUT' &&
-          new URL(response.url()).pathname.endsWith(`/items/${sentinelId}`),
-      );
-      await toggledSentinel.click();
-      expect((await restored).ok()).toBe(true);
-      await expect(sentinel).toBeVisible();
-    });
-  } finally {
-    page.off('request', recordWrite);
-  }
-}
+  itemId: string,
+  actions: Locator,
+  flipped: Locator,
+): Promise<void> {
+  const box = await target.boundingBox();
+  const actionsBox = await actions.boundingBox();
+  expect(box).not.toBeNull();
+  expect(actionsBox).not.toBeNull();
+  expect(actionsBox!.x - (box!.x + box!.width)).toBeLessThanOrEqual(12);
+  const row = await target.locator('..').boundingBox();
+  expect(box!.x - row!.x).toBeLessThanOrEqual(1);
+  expect(box!.height).toBeGreaterThanOrEqual(row!.height - 1);
 
+  const sent = putTo(page, itemId);
+  await page.mouse.click(box!.x + box!.width - 6, box!.y + box!.height / 2);
+  expect((await sent).ok()).toBe(true);
+  await expect(flipped).toBeVisible();
+
+  const restored = putTo(page, itemId);
+  await flipped.click();
+  expect((await restored).ok()).toBe(true);
+  await expect(target).toBeVisible();
+}
 test.describe('Shaded list and item rows @TEST', () => {
   for (const scheme of ['light', 'dark'] as const) {
     test(`preserves contrast, control boundaries, and accessibility in ${scheme}`, async ({
@@ -132,25 +92,21 @@ test.describe('Shaded list and item rows @TEST', () => {
       await page.setViewportSize({ width: 320, height: 800 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/lists');
-      const addList = page.getByRole('button', { name: 'Add new list' });
-      await expect(addList).toHaveAttribute('title', 'Add new list');
-      await expect(addList).toHaveAttribute('aria-expanded', 'false');
+      const addList = page.getByRole('button', {
+        name: 'Add list',
+        exact: true,
+      });
+      const addField = page.getByLabel('Add a list', { exact: true });
+      await expect(addField).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       const addBox = await addList.boundingBox();
-      const headingBox = await page
-        .getByRole('heading', { name: 'Lists' })
-        .boundingBox();
+      const fieldBox = await addField.boundingBox();
       expect(addBox).not.toBeNull();
-      expect(headingBox).not.toBeNull();
+      expect(fieldBox).not.toBeNull();
       expect(addBox!.width).toBeGreaterThanOrEqual(44);
       expect(addBox!.height).toBeGreaterThanOrEqual(44);
-      expect(addBox!.x).toBeGreaterThan(headingBox!.x + headingBox!.width);
-      expect(
-        Math.abs(
-          addBox!.y +
-            addBox!.height / 2 -
-            (headingBox!.y + headingBox!.height / 2),
-        ),
-      ).toBeLessThanOrEqual(1);
+      expect(addBox!.x).toBeGreaterThan(fieldBox!.x + fieldBox!.width);
+      expect(addBox!.x + addBox!.width).toBeLessThanOrEqual(320);
       const logoBox = await page
         .getByText('Pantry Pal', { exact: true })
         .boundingBox();
@@ -211,14 +167,11 @@ test.describe('Shaded list and item rows @TEST', () => {
       });
       await expect(page.getByRole('heading', { name: 'Market' })).toBeVisible();
       await page.getByRole('link', { name: 'Back to lists' }).click();
+      await addField.fill('Pantry');
       await addList.click();
-      const dialog = page.getByRole('dialog', { name: 'Add new list' });
-      await expect(dialog).toBeVisible();
-      await expect(page.getByLabel('New list name')).toBeFocused();
+      await expect(addField).toHaveValue('');
+      await expect(addField).toBeFocused();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-      await page.getByLabel('New list name').fill('Pantry');
-      await page.getByRole('button', { name: 'Create list' }).click();
-      await expect(dialog).not.toBeVisible();
       const otherList = page.getByRole('link', {
         name: 'Pantry no items left',
       });
@@ -239,11 +192,6 @@ test.describe('Shaded list and item rows @TEST', () => {
       );
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await addList.focus();
-      const manageLink = page.getByRole('link', {
-        name: 'Manage items',
-        exact: true,
-      });
-      await tabTo(page, manageLink);
       await tabTo(page, link);
       await expect(link).toHaveCSS('outline-style', 'solid');
       await expect(link).toHaveCSS('outline-width', '3px');
@@ -282,23 +230,19 @@ test.describe('Shaded list and item rows @TEST', () => {
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.height).toBeGreaterThanOrEqual(44);
       }
-      await checkItemBlankSpace(
+      await checkItemFullRowTarget(
         page,
         active,
         '0192f0c3-0000-7000-8000-000000000001',
         page.getByRole('button', { name: 'Actions for milk' }),
-        crossed,
-        page.getByRole('button', { name: 'Cross off bread' }),
-        '0192f0c3-0000-7000-8000-000000000003',
+        page.getByRole('button', { name: 'Restore milk' }),
       );
-      await checkItemBlankSpace(
+      await checkItemFullRowTarget(
         page,
         crossed,
         '0192f0c3-0000-7000-8000-000000000003',
         page.getByRole('button', { name: 'Actions for bread' }),
-        active,
-        page.getByRole('button', { name: 'Restore milk' }),
-        '0192f0c3-0000-7000-8000-000000000001',
+        page.getByRole('button', { name: 'Cross off bread' }),
       );
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
@@ -332,25 +276,21 @@ test.describe('Shaded list and item rows @TEST', () => {
     });
   }
 
-  test('mobile create dialog can be cancelled and reopened with its draft', async ({
+  test('the add list row stays in the page at 320px with no dialog or title bar button', async ({
     page,
     api,
   }) => {
     void api;
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto('/lists');
-    const add = page.getByRole('button', { name: 'Add new list' });
-    await add.click();
-    const dialog = page.getByRole('dialog', { name: 'Add new list' });
-    const input = dialog.getByLabel('New list name');
-    await input.fill('Draft');
+    const field = page.getByLabel('Add a list', { exact: true });
+    await expect(field).toBeVisible();
+    await field.fill('Draft');
     await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-    await expect(add).toBeFocused();
-    await add.click();
-    await expect(input).toHaveValue('Draft');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).not.toBeVisible();
-    await expect(add).toBeFocused();
+    await expect(field).toHaveValue('Draft');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Add new list' }),
+    ).toHaveCount(0);
   });
 });

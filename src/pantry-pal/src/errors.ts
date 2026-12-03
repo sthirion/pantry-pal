@@ -9,6 +9,8 @@ import type {
   ListItem,
   ListMutationRejection,
   MoveRejectionCode,
+  NameInUseError,
+  NameInUseList,
   ShoppingList,
 } from '@pantry-pal/shared';
 
@@ -156,6 +158,21 @@ export function listMutationRejectionResponse(
     list: rejection.list,
     listRevision: rejection.listRevision,
     version: rejection.version,
+  };
+  return c.json(body, 409);
+}
+
+/** `409` for a saved name that a live list still contains: lists the names so the UI can show them. */
+export function nameInUseResponse(
+  c: Context,
+  lists: NameInUseList[],
+): Response {
+  const body: NameInUseError = {
+    error: {
+      code: 'name_in_use',
+      message: 'The name is on a list.',
+      details: { code: 'nameInUse', lists },
+    },
   };
   return c.json(body, 409);
 }

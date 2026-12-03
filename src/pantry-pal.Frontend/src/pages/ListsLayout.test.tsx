@@ -399,11 +399,13 @@ describe('ListsLayout wide panes', () => {
     renderLayout('/lists');
     await screen.findByText(/No lists yet/);
 
-    await user.click(
-      within(listsPane()).getByRole('button', { name: 'Add new list' }),
+    await user.type(
+      within(listsPane()).getByLabelText('Add a list'),
+      'Hardware',
     );
-    await user.type(screen.getByLabelText('New list name'), 'Hardware');
-    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    await user.click(
+      within(listsPane()).getByRole('button', { name: 'Add list' }),
+    );
 
     expect(await listLink('Hardware')).toBeVisible();
     expect(path()).toBe('/lists');

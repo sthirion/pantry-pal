@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SyncAlerts, SyncStatus } from './SyncStatus';
+import { useOfflineNotice } from '../hooks/useOfflineNotice';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { clearAllStores, db } from '../services/db';
 import { saveList } from '../services/mutations';
@@ -23,9 +24,10 @@ afterEach(() => resetNotices());
 
 function StatusUnderTest() {
   const status = useSyncStatus();
+  const offlineNotice = useOfflineNotice(status.online);
   return (
     <>
-      <SyncStatus status={status} />
+      <SyncStatus status={status} offlineNotice={offlineNotice} />
       <SyncAlerts />
     </>
   );
@@ -44,6 +46,15 @@ describe('SyncStatus', () => {
 
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the live region mounted but the bar collapsed while idle', () => {
+    const { container } = renderStatus();
+
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(container.querySelector('.sync-status')).not.toHaveClass(
+      'sync-status--visible',
+    );
   });
 
   it('tells the user when they are offline', async () => {
@@ -72,6 +83,9 @@ describe('SyncStatus', () => {
     });
 
     expect(await screen.findByText('1 change waiting to sync')).toBeVisible();
+    expect(document.querySelector('.sync-status')).toHaveClass(
+      'sync-status--visible',
+    );
   });
 
   it('tells the user how many changes need review', async () => {

@@ -9,7 +9,6 @@ import {
   openList,
   openSignedInPage,
   sam,
-  seed,
   signIn,
   test,
   uniqueName,
@@ -32,7 +31,7 @@ test.describe('Household data isolation @TEST', () => {
 
     // Then
     await expect(
-      joPage.getByRole('button', { name: `Jo (${seed.households.b})` }),
+      joPage.getByRole('button', { name: 'Account menu for Jo' }),
     ).toBeVisible();
     await expect(joPage.getByRole('link', { name })).toHaveCount(0);
     await joPage.reload();
@@ -97,9 +96,7 @@ test.describe('Household data isolation @TEST', () => {
 
     // Then
     await expect(
-      emptyPage.getByText(
-        'No lists yet. Use Add new list to create your first list.',
-      ),
+      emptyPage.getByText('No lists yet. Add your first list above.'),
     ).toBeVisible();
     await emptyPage.context().close();
   });

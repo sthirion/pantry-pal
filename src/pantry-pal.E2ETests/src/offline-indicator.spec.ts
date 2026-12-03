@@ -21,18 +21,24 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await page.getByRole('button', { name: 'Add item' }).click();
 
     // Then
-    const details = page.getByRole('button', { name: 'Offline details' });
+    const details = page.getByRole('button', { name: 'Offline', exact: true });
+    const notice = page.locator('#offline-notice');
+    await expect(notice).toHaveText(
+      'You are offline. Changes are saved on this device.',
+    );
+    await expect(notice).toBeVisible();
+    // A pointer resting on the notice keeps it open, so park the mouse away from it.
+    await page.mouse.move(0, 0);
+    // It slides back up on its own after a few seconds, leaving the icon.
+    await expect(notice).toBeHidden({ timeout: 10_000 });
+    await expect(details).toBeVisible();
     await details.click();
+    await expect(notice).toBeVisible();
     await expect(
-      page
-        .getByRole('dialog', { name: 'Offline details' })
-        .getByText('You are offline. Changes are saved on this device.'),
-    ).toBeVisible();
-    await details.click();
-    await expect(
-      page.getByRole('dialog', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Close', exact: true }),
     ).toHaveCount(0);
-    await expect(details).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(notice).toBeHidden();
     await expect(page.getByText('2 changes waiting to sync')).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Cross off apples' }),
@@ -71,7 +77,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
 
     // Then
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toHaveCount(0);
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
   });
@@ -95,7 +101,7 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     // Then
     await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Restore milk' }),

@@ -136,7 +136,7 @@ test.describe('Sync between household members @TEST', () => {
     await expect(crossOffButton(page, deleteTarget)).toBeVisible();
     await page.context().setOffline(true);
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toBeVisible();
 
     // When
@@ -191,7 +191,7 @@ test.describe('Sync between household members @TEST', () => {
     ]);
     await page.context().setOffline(true);
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toBeVisible();
 
     // When

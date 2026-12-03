@@ -39,7 +39,7 @@ test.describe('Item management @TEST', () => {
 
     // When
     await page.getByRole('button', { name: 'Actions for bred' }).click();
-    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
     await page.getByLabel('New name for bred').fill('bread');
     await page.getByRole('button', { name: 'Save' }).click();
 
@@ -59,7 +59,7 @@ test.describe('Item management @TEST', () => {
 
     // When
     await page.getByRole('button', { name: 'Actions for eggs' }).click();
-    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
 
     // Then
     await expect(

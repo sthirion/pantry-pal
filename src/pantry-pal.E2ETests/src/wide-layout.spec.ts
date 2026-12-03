@@ -12,7 +12,6 @@ import {
   joinList,
   openList,
   sam,
-  seed,
   startWithList,
   syncPair,
   test,
@@ -492,7 +491,7 @@ test.describe('Wide layout @TEST', () => {
       // Then
       await expect(
         listsPane(emptyPage).getByText(
-          'No lists yet. Use Add new list to create your first list.',
+          'No lists yet. Add your first list above.',
         ),
       ).toBeVisible();
       await expectNothingSelected(emptyPage);
@@ -791,7 +790,7 @@ test.describe('Wide layout sign-in @TEST', () => {
     // Then
     await expect(listsHeading(page)).toBeVisible();
     await expect(
-      page.getByRole('button', { name: `Sam (${seed.households.a})` }),
+      page.getByRole('button', { name: 'Account menu for Sam' }),
     ).toBeVisible();
     await expect(placeholder(page)).toBeVisible();
     expect(pathOf(page)).toBe('/lists');

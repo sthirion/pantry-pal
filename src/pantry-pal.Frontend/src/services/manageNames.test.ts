@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   compareNames,
-  createLastUsedFormatter,
   deriveManageView,
   filterNames,
   mayBeCapped,
@@ -111,33 +110,6 @@ describe('mayBeCapped', () => {
     [2001, true],
   ])('is %i cached names -> %s', (count, expected) => {
     expect(mayBeCapped(count)).toBe(expected);
-  });
-});
-
-describe('createLastUsedFormatter', () => {
-  const format = createLastUsedFormatter('en-US', 'UTC');
-
-  it('formats the date without a time', () => {
-    expect(format('2026-03-05T23:59:59.000Z')).toBe('Mar 5, 2026');
-  });
-
-  it('uses the given time zone', () => {
-    expect(
-      createLastUsedFormatter(
-        'en-US',
-        'Pacific/Auckland',
-      )('2026-03-05T23:59:59.000Z'),
-    ).toBe('Mar 6, 2026');
-  });
-
-  it('follows the given locale', () => {
-    expect(
-      createLastUsedFormatter('de-DE', 'UTC')('2026-03-05T12:00:00Z'),
-    ).toBe('05.03.2026');
-  });
-
-  it('returns null for a value that is not a date', () => {
-    expect(format('not a date')).toBeNull();
   });
 });
 

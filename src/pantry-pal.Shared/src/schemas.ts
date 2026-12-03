@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { displayName } from './names.js';
+import { displayName, nameKey } from './names.js';
 import { MAX_POSITION_INPUT_LENGTH } from './positions.js';
 
 export const uuidSchema = z.uuid();
@@ -73,6 +73,14 @@ export const putItemBodySchema = z.object({
 });
 
 export const MAX_PRESERVE_NAMES = 100;
+
+/**
+ * Path params of `DELETE /api/suggestions/:nameKey`. The segment is a saved name (or its key);
+ * it is validated like an item name (1 to 200 characters) and normalised with `nameKey`.
+ */
+export const deleteSuggestionParamsSchema = z.strictObject({
+  nameKey: boundedName(200).transform(nameKey),
+});
 
 export const preserveSuggestionsBodySchema = z
   .strictObject({

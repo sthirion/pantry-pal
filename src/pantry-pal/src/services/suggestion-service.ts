@@ -1,14 +1,20 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { nameKey } from '@pantry-pal/shared';
 import type {
+  NameInUseList,
   PreserveSuggestionsBody,
   PreserveSuggestionsResponse,
   Suggestion,
 } from '@pantry-pal/shared';
 import type { AppDatabase } from '../db/database.js';
-import { itemSuggestion } from '../db/schema.js';
+import { itemSuggestion, listItem, shoppingList } from '../db/schema.js';
 
 export const MAX_SUGGESTIONS = 2000;
+
+export type DeleteSuggestionResult =
+  | { status: 'deleted' }
+  | { status: 'notFound' }
+  | { status: 'inUse'; lists: NameInUseList[] };
 
 export class SuggestionService {
   constructor(
@@ -41,6 +47,53 @@ export class SuggestionService {
         },
       ),
     );
+  }
+
+  /**
+   * Deletes one saved name unless a live list of the household still holds a live item with that key.
+   * `notFound` also covers a key that only exists in another household.
+   */
+  delete(householdId: string, key: string): DeleteSuggestionResult {
+    return this.db.transaction((tx) => {
+      const saved = tx
+        .select({ nameKey: itemSuggestion.nameKey })
+        .from(itemSuggestion)
+        .where(
+          and(
+            eq(itemSuggestion.householdId, householdId),
+            eq(itemSuggestion.nameKey, key),
+          ),
+        )
+        .get();
+      if (!saved) return { status: 'notFound' };
+
+      const lists = tx
+        .selectDistinct({ id: shoppingList.id, name: shoppingList.name })
+        .from(listItem)
+        .innerJoin(shoppingList, eq(listItem.listId, shoppingList.id))
+        .where(
+          and(
+            eq(listItem.householdId, householdId),
+            eq(listItem.nameKey, key),
+            isNull(listItem.deletedAt),
+            eq(shoppingList.householdId, householdId),
+            isNull(shoppingList.deletedAt),
+          ),
+        )
+        .orderBy(shoppingList.nameKey, shoppingList.id)
+        .all();
+      if (lists.length > 0) return { status: 'inUse', lists };
+
+      tx.delete(itemSuggestion)
+        .where(
+          and(
+            eq(itemSuggestion.householdId, householdId),
+            eq(itemSuggestion.nameKey, key),
+          ),
+        )
+        .run();
+      return { status: 'deleted' };
+    });
   }
 
   /** Up to `MAX_SUGGESTIONS` of the household's suggestions, most recently used first. */

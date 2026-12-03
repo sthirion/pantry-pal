@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { nameKey } from '@pantry-pal/shared';
 import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
-import { itemSuggestion } from '../db/schema.js';
+import { itemSuggestion, listItem, shoppingList } from '../db/schema.js';
 import { MAX_SUGGESTIONS, SuggestionService } from './suggestion-service.js';
 
 let db: AppDatabase;
@@ -125,5 +126,94 @@ describe('SuggestionService.list', () => {
     expect(result).toHaveLength(2000);
     expect(result[0]!.name).toBe(`k${MAX_SUGGESTIONS + 4}`);
     expect(result.at(-1)!.name).toBe('k5');
+  });
+});
+
+describe('SuggestionService.delete', () => {
+  function addList(
+    id: string,
+    name: string,
+    householdId = 'h1',
+    deleted = false,
+  ) {
+    db.insert(shoppingList)
+      .values({
+        id,
+        householdId,
+        name,
+        nameKey: nameKey(name),
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: deleted ? 1 : null,
+      })
+      .run();
+  }
+
+  function addItem(
+    id: string,
+    listId: string,
+    name: string,
+    o: { householdId?: string; deleted?: boolean; crossedOff?: boolean } = {},
+  ) {
+    db.insert(listItem)
+      .values({
+        id,
+        householdId: o.householdId ?? 'h1',
+        listId,
+        name,
+        nameKey: nameKey(name),
+        crossedOffAt: o.crossedOff ? 1 : null,
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: o.deleted ? 1 : null,
+      })
+      .run();
+  }
+
+  it('deletes an unused name and keeps the others', () => {
+    add('h1', 'milk', 1000);
+    add('h1', 'eggs', 1000);
+
+    expect(service.delete('h1', 'milk')).toEqual({ status: 'deleted' });
+    expect(service.list('h1').map((s) => s.name)).toEqual(['eggs']);
+  });
+
+  it('returns notFound for an unknown name and for another household', () => {
+    add('h2', 'milk', 1000);
+
+    expect(service.delete('h1', 'milk')).toEqual({ status: 'notFound' });
+    expect(service.list('h2')).toHaveLength(1);
+  });
+
+  it('reports each live list holding the name once, sorted by list name', () => {
+    add('h1', 'milk', 1000);
+    addList('l1', 'Zoo');
+    addList('l2', 'apple');
+    addItem('i1', 'l1', 'Milk');
+    addItem('i2', 'l2', 'MILK', { crossedOff: true });
+    addItem('i3', 'l2', 'milk ', { deleted: true });
+
+    expect(service.delete('h1', 'milk')).toEqual({
+      status: 'inUse',
+      lists: [
+        { id: 'l2', name: 'apple' },
+        { id: 'l1', name: 'Zoo' },
+      ],
+    });
+    expect(service.list('h1')).toHaveLength(1);
+  });
+
+  it('ignores deleted items, deleted lists and other households', () => {
+    add('h1', 'milk', 1000);
+    addList('l1', 'Live');
+    addList('l2', 'Gone', 'h1', true);
+    addList('l3', 'Theirs', 'h2');
+    addItem('i1', 'l1', 'milk', { deleted: true });
+    addItem('i2', 'l2', 'milk');
+    addItem('i3', 'l3', 'milk', { householdId: 'h2' });
+
+    expect(service.delete('h1', 'milk')).toEqual({ status: 'deleted' });
   });
 });

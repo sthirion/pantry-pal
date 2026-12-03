@@ -24,7 +24,7 @@ test.describe('Compact list controls @TEST', () => {
     await openMarketList(page);
 
     const account = page.getByRole('button', {
-      name: `${name} (${household})`,
+      name: `Account menu for ${name}`,
     });
     const bounds = await account.boundingBox();
     expect(bounds).not.toBeNull();
@@ -35,9 +35,16 @@ test.describe('Compact list controls @TEST', () => {
     ).toBeLessThanOrEqual(320);
     await account.focus();
     await page.keyboard.press('Enter');
-    await expect(
-      page.getByRole('menuitem', { name: 'Sign out' }),
-    ).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByText(name, { exact: true })).toBeVisible();
+    await expect(menu.getByText(household, { exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const panel = await menu.boundingBox();
+    expect(panel!.x).toBeGreaterThanOrEqual(0);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(320);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(account).toBeFocused();
@@ -80,7 +87,7 @@ test.describe('Compact list controls @TEST', () => {
     await checkAlignment();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-    await page.getByRole('button', { name: 'Sam (The Smiths)' }).focus();
+    await page.getByRole('button', { name: 'Account menu for Sam' }).focus();
     await page.keyboard.press('Tab');
     await expect(back).toBeFocused();
     const outline = await back.evaluate((element) => {

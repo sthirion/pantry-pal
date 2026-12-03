@@ -155,10 +155,8 @@ export async function openSignedInPage(
 }
 
 export async function createList(page: Page, name: string): Promise<void> {
-  const add = page.getByRole('button', { name: 'Add new list' });
-  if ((await add.getAttribute('aria-expanded')) === 'false') await add.click();
-  await page.getByLabel('New list name').fill(name);
-  await page.getByRole('button', { name: 'Create list' }).click();
+  await page.getByLabel('Add a list', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Add list', exact: true }).click();
   await expect(page.getByRole('link', { name })).toBeVisible();
 }
 
@@ -214,7 +212,7 @@ export async function renameItem(
   renamed: string,
 ): Promise<void> {
   await itemActionsButton(page, name).click();
-  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
   await page.getByLabel(`New name for ${name}`, { exact: true }).fill(renamed);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(crossOffButton(page, renamed)).toBeVisible();
@@ -222,7 +220,7 @@ export async function renameItem(
 
 export async function deleteItem(page: Page, name: string): Promise<void> {
   await itemActionsButton(page, name).click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await expect(itemActionsButton(page, name)).toHaveCount(0);
 }
 

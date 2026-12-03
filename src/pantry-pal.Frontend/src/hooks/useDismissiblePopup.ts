@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
 
+export type DismissiblePopup = ReturnType<typeof useDismissiblePopup>;
+
 export function useDismissiblePopup(closeOnScroll = false) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);

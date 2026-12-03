@@ -800,6 +800,362 @@ describe('Sync, suggestions and purge API', () => {
     });
   });
 
+  describe('DELETE /api/suggestions/:nameKey', () => {
+    function seedSaved(householdId: string, name: string) {
+      ctx.h.db
+        .insert(itemSuggestion)
+        .values({
+          householdId,
+          nameKey: nameKey(name),
+          name,
+          useCount: 1,
+          lastUsedAt: NOW,
+        })
+        .run();
+    }
+
+    function seedNamedList(
+      n: number,
+      name: string,
+      householdId = h1,
+      deleted = false,
+    ) {
+      ctx.h.db
+        .insert(shoppingList)
+        .values({
+          id: listId(n),
+          householdId,
+          name,
+          nameKey: nameKey(name),
+          version: n,
+          createdAt: NOW,
+          updatedAt: NOW,
+          deletedAt: deleted ? NOW : null,
+        })
+        .run();
+    }
+
+    function seedNamedItem(
+      n: number,
+      list: number,
+      name: string,
+      o: { crossedOff?: boolean; deleted?: boolean; householdId?: string } = {},
+    ) {
+      ctx.h.db
+        .insert(listItem)
+        .values({
+          id: itemId(n),
+          householdId: o.householdId ?? h1,
+          listId: listId(list),
+          name,
+          nameKey: nameKey(name),
+          crossedOffAt: o.crossedOff ? NOW : null,
+          version: 100 + n,
+          createdAt: NOW,
+          updatedAt: NOW,
+          deletedAt: o.deleted ? NOW : null,
+        })
+        .run();
+    }
+
+    function remove(
+      segment: string,
+      o: {
+        cookie?: string | null;
+        household?: string | null;
+        query?: string;
+      } = {},
+    ) {
+      const cookie = o.cookie === undefined ? cookieA : o.cookie;
+      const household = o.household === undefined ? h1 : o.household;
+      const headers: Record<string, string> = { Origin: ORIGIN };
+      if (cookie) headers.Cookie = cookie;
+      if (household) headers['X-Pantry-Household'] = household;
+      return ctx.get(`/api/suggestions/${segment}${o.query ?? ''}`, {
+        method: 'DELETE',
+        headers,
+      });
+    }
+
+    async function savedNames(cookie = cookieA) {
+      const res = await get('/api/suggestions', cookie);
+      const body = (await res.json()) as {
+        suggestions: Array<{ name: string }>;
+      };
+      return body.suggestions.map((s) => s.name);
+    }
+
+    it('Delete_WhenNotOnAnyList_Returns204AndRemovesFromSuggestions', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedSaved(h1, 'Eggs');
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(204);
+      expect(await res.text()).toBe('');
+      expect(await savedNames()).toEqual(['Eggs']);
+    });
+
+    it('Delete_WhenOnActiveItems_Returns409WithListsSortedByName', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(1, 'Zebra');
+      seedNamedList(2, 'apple');
+      seedNamedList(3, 'Other');
+      seedNamedItem(1, 1, 'Milk');
+      seedNamedItem(2, 2, 'Milk');
+      seedNamedItem(3, 3, 'Bread');
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: {
+          code: 'name_in_use',
+          message: 'The name is on a list.',
+          details: {
+            code: 'nameInUse',
+            lists: [
+              { id: listId(2), name: 'apple' },
+              { id: listId(1), name: 'Zebra' },
+            ],
+          },
+        },
+      });
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+
+    it('Delete_WhenOnlyOnCrossedOffItem_Returns409', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(1, 'Weekly');
+      seedNamedItem(1, 1, 'Milk', { crossedOff: true });
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        error: { details: { lists: [{ id: listId(1), name: 'Weekly' }] } },
+      });
+    });
+
+    it('Delete_WhenOnlyItemIsDeleted_Returns204', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(1, 'Weekly');
+      seedNamedItem(1, 1, 'Milk', { deleted: true });
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(204);
+    });
+
+    it('Delete_WhenOnlyListIsDeleted_Returns204', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(1, 'Old', h1, true);
+      seedNamedItem(1, 1, 'Milk');
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(204);
+    });
+
+    it('Delete_WhenAnotherHouseholdHasTheNameOnAList_Returns204', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(10, 'Theirs', h2);
+      seedNamedItem(10, 10, 'Milk', { householdId: h2 });
+
+      // When
+      const res = await remove('milk');
+
+      // Then
+      expect(res.status).toBe(204);
+    });
+
+    it('Delete_WithDifferentCaseAndSpacing_MatchesByNameKey', async () => {
+      // Given
+      seedSaved(h1, 'Whole Milk');
+      seedNamedList(1, 'Weekly');
+      seedNamedItem(1, 1, '  WHOLE   milk ');
+
+      // When
+      const inUse = await remove('%20WHOLE%20%20Milk%20');
+      ctx.h.db.delete(listItem).run();
+      const gone = await remove('whole%20milk');
+
+      // Then
+      expect(inUse.status).toBe(409);
+      expect(gone.status).toBe(204);
+    });
+
+    it('Delete_WhenNameUnknown_Returns404', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+
+      // When
+      const res = await remove('eggs');
+
+      // Then
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({
+        error: { code: 'not_found', message: 'Not found.' },
+      });
+    });
+
+    it('Delete_OfAnotherHouseholdsName_Returns404AndLeavesItUntouched', async () => {
+      // Given
+      seedSaved(h2, 'Secret');
+
+      // When
+      const res = await remove('secret');
+
+      // Then
+      expect(res.status).toBe(404);
+      expect(await savedNames(cookieB)).toEqual(['Secret']);
+    });
+
+    it('Delete_WithoutAuthentication_Returns401', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+
+      // When
+      const res = await remove('milk', { cookie: null });
+
+      // Then
+      expect(res.status).toBe(401);
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+
+    it('Delete_WithoutHouseholdHeader_Returns403', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+
+      // When
+      const missing = await remove('milk', { household: null });
+      const other = await remove('milk', { household: h2 });
+
+      // Then
+      expect([missing.status, other.status]).toEqual([403, 403]);
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+
+    it('Delete_WithCrossSiteOrigin_Returns403', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+
+      // When
+      const res = await ctx.get('/api/suggestions/milk', {
+        method: 'DELETE',
+        headers: {
+          Origin: 'https://evil.example',
+          Cookie: cookieA,
+          'X-Pantry-Household': h1,
+        },
+      });
+
+      // Then
+      expect(res.status).toBe(403);
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+
+    it('Delete_WhenUserHasNoHousehold_Returns403', async () => {
+      // Given
+      cookieNoHousehold = await signedInCookie('n2@test.com', h1, true);
+
+      // When
+      const res = await remove('milk', { cookie: cookieNoHousehold });
+
+      // Then
+      expect(res.status).toBe(403);
+    });
+
+    it('Delete_WithBlankOrTooLongName_Returns400', async () => {
+      // Given
+      const blank = '%20%20';
+      const tooLong = 'a'.repeat(201);
+      const longEnough = 'a'.repeat(200);
+
+      // When
+      const blankRes = await remove(blank);
+      const longRes = await remove(tooLong);
+      const okLength = await remove(longEnough);
+
+      // Then
+      expect(blankRes.status).toBe(400);
+      expect(longRes.status).toBe(400);
+      expect(await longRes.json()).toMatchObject({
+        error: { code: 'validation_failed' },
+      });
+      expect(okLength.status).toBe(404);
+    });
+
+    it('Delete_WithQueryParameters_Returns400', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+
+      // When
+      const res = await remove('milk', { query: '?force=1' });
+
+      // Then
+      expect(res.status).toBe(400);
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+
+    it.each(['AC/DC', '100% juice', 'Crème brûlée', 'a?b#c', '日本語 パン'])(
+      'Delete_WithSpecialCharacters_RoundTrips: %s',
+      async (name) => {
+        // Given
+        seedSaved(h1, name);
+
+        // When
+        const res = await remove(encodeURIComponent(nameKey(name)));
+
+        // Then
+        expect(res.status).toBe(204);
+        expect(await savedNames()).toEqual([]);
+      },
+    );
+
+    it('Delete_ThenAddingItemWithSameName_RecreatesSuggestion', async () => {
+      // Given
+      seedSaved(h1, 'Milk');
+      seedNamedList(1, 'Weekly');
+      await remove('milk');
+
+      // When
+      const put = await ctx.get(`/api/lists/${listId(1)}/items/${itemId(1)}`, {
+        method: 'PUT',
+        headers: {
+          Origin: ORIGIN,
+          Cookie: cookieA,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Milk',
+          crossedOff: false,
+          changedAt: new Date(NOW).toISOString(),
+        }),
+      });
+
+      // Then
+      expect(put.status).toBe(201);
+      expect(await savedNames()).toEqual(['Milk']);
+    });
+  });
+
   describe('POST /api/suggestions/preserve-batch', () => {
     const names = [
       { id: itemId(1), name: '  Whole   Milk  ' },

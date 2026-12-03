@@ -74,7 +74,7 @@ const waitingChanges = (page: Page): Locator => waitingToSync(page);
 async function goOffline(page: Page): Promise<void> {
   await page.context().setOffline(true);
   await expect(
-    page.getByRole('button', { name: 'Offline details' }),
+    page.getByRole('button', { name: 'Offline', exact: true }),
   ).toBeVisible();
 }
 
@@ -236,7 +236,7 @@ const listMoved = (name: string): string => `${name} moved to position`;
 
 async function moveList(page: Page, name: string, step: Step): Promise<void> {
   await reorderButton(page, name).click();
-  await listRow(page, name).getByRole('button', { name: step }).click();
+  await listRow(page, name).getByRole('menuitem', { name: step }).click();
 }
 
 async function expectListMoves(
@@ -252,7 +252,7 @@ async function expectListMoves(
     ['Move down', expected.down],
   ] as const) {
     if (enabled === undefined) continue;
-    const button = row.getByRole('button', { name: step });
+    const button = row.getByRole('menuitem', { name: step });
     await (enabled
       ? expect(button).toBeEnabled()
       : expect(button).toBeDisabled());
@@ -322,7 +322,7 @@ const itemMoved = (name: string, place: number, count: number): string =>
 
 async function moveItem(page: Page, name: string, step: Step): Promise<void> {
   await itemActionsButton(page, name).click();
-  await itemRow(page, name).getByRole('button', { name: step }).click();
+  await itemRow(page, name).getByRole('menuitem', { name: step }).click();
 }
 
 async function expectItemMoves(
@@ -333,8 +333,8 @@ async function expectItemMoves(
   const trigger = itemActionsButton(page, name);
   await trigger.click();
   const row = itemRow(page, name);
-  const up = row.getByRole('button', { name: 'Move up' });
-  const down = row.getByRole('button', { name: 'Move down' });
+  const up = row.getByRole('menuitem', { name: 'Move up' });
+  const down = row.getByRole('menuitem', { name: 'Move down' });
   await (expected.up ? expect(up).toBeEnabled() : expect(up).toBeDisabled());
   await (expected.down
     ? expect(down).toBeEnabled()
@@ -346,7 +346,7 @@ async function expectItemMoves(
 async function favouriteItem(page: Page, name: string): Promise<void> {
   await itemActionsButton(page, name).click();
   await page
-    .getByRole('button', { name: 'Mark as favourite', exact: true })
+    .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
     .click();
   await expect(crossOffButton(page, name)).toHaveAccessibleDescription(
     /Favourite/,
@@ -627,7 +627,7 @@ test.describe('Reorder items @TEST', () => {
     await page.keyboard.press('Enter');
     await pressWithKeyboard(
       page,
-      itemRow(page, 'bread').getByRole('button', { name: 'Move down' }),
+      itemRow(page, 'bread').getByRole('menuitem', { name: 'Move down' }),
       'Space',
     );
 

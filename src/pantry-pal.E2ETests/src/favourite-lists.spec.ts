@@ -263,7 +263,7 @@ async function expectItemsPageState(
 async function goOffline(page: Page): Promise<void> {
   await page.context().setOffline(true);
   await expect(
-    page.getByRole('button', { name: 'Offline details' }),
+    page.getByRole('button', { name: 'Offline', exact: true }),
   ).toBeVisible();
 }
 
