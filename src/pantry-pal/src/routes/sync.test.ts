@@ -172,6 +172,7 @@ describe('GET /api/sync', () => {
           deletedAt: new Date(2000).toISOString(),
         },
       ],
+      barcodes: [],
     });
   });
 

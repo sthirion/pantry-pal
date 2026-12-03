@@ -5,7 +5,7 @@
 // scripts/test/runners/<runner>.mjs (provided by the stack module). Agents read the short summary,
 // never the raw log or the coverage XML.
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, UsageError } from '../adlc-lib/args.mjs';
@@ -19,6 +19,18 @@ export const EXIT = Object.freeze({ PASS: 0, FAIL: 1, USAGE: 2, MISSING: 3, NOTH
 const SCOPES = ['created', 'related', 'impacted', 'all'];
 const REPEAT_RE = /^[2-5]$/;
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
+/** The working directory with the casing the file system reports. Some shells start node in `c:\...` (lower-case
+ * drive) while vitest and its config resolve `C:\...`; the two spellings load vitest twice and every test file
+ * then fails to load ("Cannot read properties of undefined (reading 'config')"). */
+function canonicalCwd() {
+  const cwd = process.cwd();
+  try {
+    return realpathSync.native(cwd);
+  } catch {
+    return cwd;
+  }
+}
+
 const MAX_FAILURES = 10;
 const FAILURE_LINES = 5;
 
@@ -96,7 +108,7 @@ function render(summary, json) {
 }
 
 export async function run(argv, {
-  cwd = process.cwd(), exec = runFixedCommand, capture = runCapture,
+  cwd = canonicalCwd(), exec = runFixedCommand, capture = runCapture,
   loadSuite = defaultLoadSuite, loadRunner = defaultLoadRunner, log = console.log, logErr = console.error,
 } = {}) {
   let values;

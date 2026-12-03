@@ -324,6 +324,24 @@ export const itemSuggestion = sqliteTable(
   ],
 );
 
+/** One row per household and canonical barcode; removal is a soft delete so it syncs as a tombstone. */
+export const barcodePairing = sqliteTable(
+  'barcode_pairing',
+  {
+    householdId: text('household_id').notNull(),
+    barcode: text('barcode').notNull(),
+    name: text('name').notNull(),
+    version: integer('version').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.householdId, t.barcode] }),
+    index('barcode_pairing_household_version_idx').on(t.householdId, t.version),
+  ],
+);
+
 export const syncState = sqliteTable('sync_state', {
   householdId: text('household_id').primaryKey(),
   purgedThroughVersion: integer('purged_through_version').notNull(),

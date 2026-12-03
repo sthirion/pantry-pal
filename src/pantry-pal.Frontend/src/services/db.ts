@@ -1,5 +1,10 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { ListItem, ShoppingList, Suggestion } from '@pantry-pal/shared';
+import type {
+  BarcodePairing,
+  ListItem,
+  ShoppingList,
+  Suggestion,
+} from '@pantry-pal/shared';
 import type { HouseholdAppearance } from './appearance.types';
 import type { MeResponse } from './auth.types';
 import { withListDefaults } from './listsView';
@@ -73,6 +78,7 @@ export class PantryDb extends Dexie {
   appearance!: EntityTable<StoredAppearance, 'userId'>;
   appearanceImages!: EntityTable<StoredAppearanceImage, 'key'>;
   sessions!: EntityTable<StoredSession, 'id'>;
+  barcodes!: EntityTable<BarcodePairing, 'barcode'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -135,6 +141,10 @@ export class PantryDb extends Dexie {
       appearanceImages: 'key, userId',
     });
     this.version(9).stores({ sessions: 'id' });
+    this.version(10)
+      .stores({ barcodes: 'barcode' })
+      // A client older than 10 skipped `barcodes` in its pulls; the next pull starts from scratch to fill them.
+      .upgrade((tx) => tx.table('meta').delete('cursor'));
   }
 }
 
@@ -170,6 +180,7 @@ export async function clearUserStores(): Promise<void> {
       db.appearance,
       db.appearanceImages,
       db.sessions,
+      db.barcodes,
     ],
     async () => {
       const entries = await db.outbox.orderBy('seq').toArray();
@@ -219,6 +230,7 @@ export async function clearUserStores(): Promise<void> {
         db.appearance.clear(),
         db.appearanceImages.clear(),
         db.sessions.clear(),
+        db.barcodes.clear(),
       ]);
     },
   );
@@ -241,9 +253,11 @@ export async function clearAllStores(): Promise<void> {
       db.appearance,
       db.appearanceImages,
       db.sessions,
+      db.barcodes,
     ],
     async () => {
       await Promise.all([
+        db.barcodes.clear(),
         db.appearance.clear(),
         db.appearanceImages.clear(),
         db.sessions.clear(),

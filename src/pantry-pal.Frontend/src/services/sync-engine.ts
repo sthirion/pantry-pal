@@ -836,7 +836,7 @@ export class SyncEngine {
   ): Promise<void> {
     await db.transaction(
       'rw',
-      [db.lists, db.items, db.outbox, db.meta, db.listConflicts],
+      [db.lists, db.items, db.outbox, db.meta, db.listConflicts, db.barcodes],
       async () => {
         const [pending, pendingFields, localLists] = await Promise.all([
           pendingTargets(),
@@ -871,6 +871,16 @@ export class SyncEngine {
         }
         await db.items.bulkPut(
           response.items.filter((item) => !pending.has(item.id)),
+        );
+        // Pairings are never queued locally, so a replace pull clears them all before the snapshot.
+        if (replace) await db.barcodes.clear();
+        await db.barcodes.bulkPut(
+          response.barcodes.filter((pairing) => pairing.deletedAt === null),
+        );
+        await db.barcodes.bulkDelete(
+          response.barcodes
+            .filter((pairing) => pairing.deletedAt !== null)
+            .map((pairing) => pairing.barcode),
         );
         const cursor = (await getMeta<number>('cursor')) ?? 0;
         // A replace is a fresh snapshot, so its version is the cursor even if lower.

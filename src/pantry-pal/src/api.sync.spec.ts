@@ -381,7 +381,13 @@ describe('Sync, suggestions and purge API', () => {
 
       // Then
       expect(res.status).toBe(200);
-      expect(body).toEqual({ version: 0, full: false, lists: [], items: [] });
+      expect(body).toEqual({
+        version: 0,
+        full: false,
+        lists: [],
+        items: [],
+        barcodes: [],
+      });
     });
   });
 
@@ -1318,7 +1324,7 @@ describe('Sync, suggestions and purge API', () => {
       const result = service.purgeTombstones();
 
       // Then
-      expect(result).toEqual({ lists: 0, items: 2 });
+      expect(result).toEqual({ lists: 0, items: 2, barcodes: 0 });
       expect(remaining()).toEqual([itemId(2), itemId(3)]);
       const horizons = Object.fromEntries(
         ctx.h.db
@@ -1367,7 +1373,7 @@ describe('Sync, suggestions and purge API', () => {
       const second = service.purgeTombstones();
 
       // Then
-      expect(second).toEqual({ lists: 0, items: 0 });
+      expect(second).toEqual({ lists: 0, items: 0, barcodes: 0 });
       expect(
         ctx.h.db
           .select()
@@ -1421,7 +1427,7 @@ describe('Sync, suggestions and purge API', () => {
       // Then
       expect(code).toBe(0);
       expect(out).toEqual([
-        'Purged 0 lists and 2 items deleted more than 30 days ago.',
+        'Purged 0 lists, 2 items and 0 barcode pairings deleted more than 30 days ago.',
       ]);
       expect(remaining()).toEqual([itemId(2), itemId(3)]);
     });

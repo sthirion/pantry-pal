@@ -2,7 +2,13 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { SyncResponse } from '@pantry-pal/shared';
 import type { AppDatabase } from '../db/database.js';
 import { householdVersion } from '../db/household-cursor.js';
-import { listItem, shoppingList, syncState } from '../db/schema.js';
+import {
+  barcodePairing,
+  listItem,
+  shoppingList,
+  syncState,
+} from '../db/schema.js';
+import { toBarcodePairing } from './barcode-service.js';
 import { toListItem } from './item-access.js';
 import { toShoppingList } from './list-access.js';
 
@@ -45,11 +51,26 @@ export class SyncService {
         .orderBy(listItem.version)
         .all();
 
+      const barcodes = tx
+        .select()
+        .from(barcodePairing)
+        .where(
+          and(
+            eq(barcodePairing.householdId, householdId),
+            full
+              ? isNull(barcodePairing.deletedAt)
+              : gt(barcodePairing.version, since),
+          ),
+        )
+        .orderBy(barcodePairing.version)
+        .all();
+
       return {
         version: householdVersion(tx, householdId),
         full,
         lists: lists.map(toShoppingList),
         items: items.map(toListItem),
+        barcodes: barcodes.map(toBarcodePairing),
       };
     });
   }

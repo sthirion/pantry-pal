@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, lt, lte, max, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../db/database.js';
 import {
+  barcodePairing,
   itemChange,
   listChange,
   listItem,
@@ -19,6 +20,7 @@ const STATE_ID = 1;
 export interface PurgeResult {
   lists: number;
   items: number;
+  barcodes: number;
 }
 
 export class MaintenanceService {
@@ -28,7 +30,7 @@ export class MaintenanceService {
   ) {}
 
   /**
-   * Hard-deletes lists and items soft-deleted more than 30 days ago, records the highest purged version
+   * Hard-deletes lists, items and barcode pairings soft-deleted more than 30 days ago, records the highest purged version
    * per household as its purge horizon, and stores the run time.
    */
   purgeTombstones(): PurgeResult {
@@ -65,8 +67,26 @@ export class MaintenanceService {
         .all();
       tx.delete(shoppingList).where(listCondition).run();
 
+      const barcodeCondition = and(
+        isNotNull(barcodePairing.deletedAt),
+        lt(barcodePairing.deletedAt, cutoff),
+      );
+      const expiredBarcodes = tx
+        .select({
+          householdId: barcodePairing.householdId,
+          version: barcodePairing.version,
+        })
+        .from(barcodePairing)
+        .where(barcodeCondition)
+        .all();
+      tx.delete(barcodePairing).where(barcodeCondition).run();
+
       const horizons = new Map<string, number>();
-      for (const row of [...expiredItems, ...expiredLists]) {
+      for (const row of [
+        ...expiredItems,
+        ...expiredLists,
+        ...expiredBarcodes,
+      ]) {
         horizons.set(
           row.householdId,
           Math.max(horizons.get(row.householdId) ?? 0, row.version),
@@ -92,7 +112,11 @@ export class MaintenanceService {
         })
         .run();
 
-      return { lists: expiredLists.length, items: expiredItems.length };
+      return {
+        lists: expiredLists.length,
+        items: expiredItems.length,
+        barcodes: expiredBarcodes.length,
+      };
     });
   }
 

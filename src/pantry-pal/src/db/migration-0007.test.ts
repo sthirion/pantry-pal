@@ -41,7 +41,8 @@ function preMigrationFolder(): string {
       e.tag !== '0007_reorder_positions' &&
       e.tag !== '0008_push_notifications' &&
       e.tag !== '0009_item_transfers' &&
-      e.tag !== '0010_household_appearance',
+      e.tag !== '0010_household_appearance' &&
+      e.tag !== '0011_barcode_pairings',
   );
   fs.writeFileSync(
     path.join(folder, 'meta', '_journal.json'),
