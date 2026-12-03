@@ -113,6 +113,7 @@ test.describe('Compact list controls @TEST', () => {
             },
           ],
           items: [],
+          barcodes: [],
         },
       }),
     );
