@@ -5,7 +5,7 @@ export const BACKGROUND_ASSET_URLS: Readonly<Record<BackgroundAsset, string>> =
   {
     spring: '/backgrounds/spring.svg',
     summer: '/backgrounds/summer.svg',
-    autumn: '/backgrounds/autumn.svg',
+    autumn: '/backgrounds/fall.jpg',
     winter: '/backgrounds/winter.jpg',
     valentines: '/backgrounds/valentines.svg',
     easter: '/backgrounds/easter.svg',

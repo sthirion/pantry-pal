@@ -1,3 +1,5 @@
+import { reportServerReachable } from './connectivity';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -17,6 +19,20 @@ async function readErrorBody(response: Response): Promise<unknown> {
   }
 }
 
+async function fetchFromServer(
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    const response = await fetch(path, init);
+    reportServerReachable(true);
+    return response;
+  } catch (error) {
+    if (error instanceof TypeError) reportServerReachable(false);
+    throw error;
+  }
+}
+
 /** Sends a same-origin JSON request; throws `ApiError` for any non-2xx response. A `FormData` body is sent as multipart. */
 export async function apiRequest<T>(
   path: string,
@@ -28,7 +44,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const hasBody = init.body !== undefined;
   const form = init.body instanceof FormData ? init.body : undefined;
-  const response = await fetch(path, {
+  const response = await fetchFromServer(path, {
     method: init.method ?? 'GET',
     credentials: 'same-origin',
     headers: {
@@ -50,7 +66,7 @@ export async function apiRequest<T>(
 export async function apiBytesRequest(
   path: string,
 ): Promise<{ data: ArrayBuffer; contentType: string }> {
-  const response = await fetch(path, {
+  const response = await fetchFromServer(path, {
     method: 'GET',
     credentials: 'same-origin',
   });

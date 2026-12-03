@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ListItem, ShoppingList, Suggestion } from '@pantry-pal/shared';
 import type { HouseholdAppearance } from './appearance.types';
+import type { MeResponse } from './auth.types';
 import { withListDefaults } from './listsView';
 import type {
   ConflictRecord,
@@ -17,6 +18,11 @@ export type MetaKey = 'cursor' | 'userId' | 'householdId';
 export interface MetaRecord {
   key: MetaKey;
   value: string | number;
+}
+
+export interface StoredSession {
+  id: 'current';
+  me: MeResponse;
 }
 
 /** A suggestion row keyed by its normalized name so lookups are case-insensitive. */
@@ -66,6 +72,7 @@ export class PantryDb extends Dexie {
   moveReviews!: EntityTable<MoveReviewRecord, 'key'>;
   appearance!: EntityTable<StoredAppearance, 'userId'>;
   appearanceImages!: EntityTable<StoredAppearanceImage, 'key'>;
+  sessions!: EntityTable<StoredSession, 'id'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -127,6 +134,7 @@ export class PantryDb extends Dexie {
       appearance: 'userId',
       appearanceImages: 'key, userId',
     });
+    this.version(9).stores({ sessions: 'id' });
   }
 }
 
@@ -161,6 +169,7 @@ export async function clearUserStores(): Promise<void> {
       db.preservedNames,
       db.appearance,
       db.appearanceImages,
+      db.sessions,
     ],
     async () => {
       const entries = await db.outbox.orderBy('seq').toArray();
@@ -209,6 +218,7 @@ export async function clearUserStores(): Promise<void> {
         db.moveReviews.clear(),
         db.appearance.clear(),
         db.appearanceImages.clear(),
+        db.sessions.clear(),
       ]);
     },
   );
@@ -230,11 +240,13 @@ export async function clearAllStores(): Promise<void> {
       db.preservedNames,
       db.appearance,
       db.appearanceImages,
+      db.sessions,
     ],
     async () => {
       await Promise.all([
         db.appearance.clear(),
         db.appearanceImages.clear(),
+        db.sessions.clear(),
         db.listConflicts.clear(),
         db.moveReviews.clear(),
         db.lists.clear(),

@@ -10,6 +10,7 @@ import {
   trackAppearanceCache,
 } from './appearanceCache';
 import { appearanceService } from './appearanceService';
+import { ApiError } from './apiClient';
 import { appearanceImageKey, clearAllStores, db } from './db';
 
 const IMAGE_A = '3f2a9c1e-5b7d-4e8a-9c3d-1a2b3c4d5e6f';
@@ -131,6 +132,29 @@ describe('readStoredImage', () => {
 });
 
 describe('loadImage', () => {
+  it('keeps the cached image when the network fails despite the browser reporting online', async () => {
+    await putImage('u1', IMAGE_A, 7, 7);
+    vi.spyOn(appearanceService, 'getImage').mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    );
+
+    const image = await loadImage('u1', IMAGE_A);
+
+    expect([...new Uint8Array(image.data)]).toEqual([7, 7]);
+  });
+
+  it.each([401, 403, 404])(
+    'does not use cached bytes to hide a server response of %i',
+    async (status) => {
+      await putImage('u1', IMAGE_A, 7, 7);
+      vi.spyOn(appearanceService, 'getImage').mockRejectedValue(
+        new ApiError(status),
+      );
+
+      await expect(loadImage('u1', IMAGE_A)).rejects.toMatchObject({ status });
+    },
+  );
+
   it('uses the cached bytes without asking the server', async () => {
     await putImage('u1', IMAGE_A, 7, 7);
     setOnline(false);

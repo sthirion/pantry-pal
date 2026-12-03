@@ -65,7 +65,7 @@ const withCookie = (cookie: string) => ({ headers: { Cookie: cookie } });
 describe('sign-in and /api/me', () => {
   const ctx = useHarness();
 
-  it('AC-1 signs in, sets a hardened cookie and returns only user and household', async () => {
+  it('AC-1 signs in, sets a hardened cookie and returns user, household and session expiry', async () => {
     const householdId = createHousehold(ctx.h.db, { name: 'Household A' });
     const userId = await seedUser(ctx, 'a1@test.com', householdId);
 
@@ -75,7 +75,7 @@ describe('sign-in and /api/me', () => {
     const cookie = res.headers.getSetCookie().join('\n');
     expect(cookie).toMatch(/HttpOnly/i);
     expect(cookie).toMatch(/SameSite=Lax/i);
-    expect(cookie).toContain('Max-Age=2592000');
+    expect(cookie).toContain('Max-Age=7776000');
     expect(cookie).not.toMatch(/Secure/i);
 
     const me = await ctx.get(
@@ -86,6 +86,11 @@ describe('sign-in and /api/me', () => {
     expect(await me.json()).toEqual({
       user: { id: userId, name: 'a1', email: 'a1@test.com' },
       household: { id: householdId, name: 'Household A' },
+      sessionExpiresAt: ctx.h.db
+        .select()
+        .from(session)
+        .get()!
+        .expiresAt.toISOString(),
     });
   });
 
@@ -295,6 +300,38 @@ describe('guards', () => {
 
 describe('sessions', () => {
   const ctx = useHarness();
+
+  it('GET /api/me reports the renewed 90-day expiry after the daily refresh threshold', async () => {
+    const dayMs = 86_400_000;
+    await seedUser(
+      ctx,
+      'renewal@test.com',
+      createHousehold(ctx.h.db, { name: 'Renewal household' }),
+    );
+    const cookie = await signedInCookie(ctx, 'renewal@test.com');
+    ctx.h.db
+      .update(session)
+      .set({
+        expiresAt: new Date(Date.now() + 88 * dayMs),
+        updatedAt: new Date(Date.now() - 2 * dayMs),
+      })
+      .run();
+    const before = Date.now();
+
+    const response = await ctx.get('/api/me', withCookie(cookie));
+
+    expect(response.status).toBe(200);
+    const { sessionExpiresAt } = await response.json();
+    const expiry = Date.parse(sessionExpiresAt);
+    expect(expiry).toBeGreaterThanOrEqual(before + 90 * dayMs - 1000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 90 * dayMs);
+    expect(sessionExpiresAt).toBe(
+      ctx.h.db.select().from(session).get()!.expiresAt.toISOString(),
+    );
+    expect(response.headers.getSetCookie().join('\n')).toContain(
+      'Max-Age=7776000',
+    );
+  });
 
   it('AC-7 sign-out revokes only the current session', async () => {
     await seedUser(

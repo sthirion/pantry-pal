@@ -1,5 +1,9 @@
 import 'fake-indexeddb/auto';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +62,7 @@ const at = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   vi.setSystemTime(new Date(year, month - 1, day, hour, minute));
 
 beforeEach(async () => {
+  onlineManager.setOnline(true);
   await clearAllStores();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   at(2026, 6, 10);
@@ -71,6 +76,7 @@ beforeEach(async () => {
   installObjectUrls();
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   removeObjectUrls();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -182,6 +188,8 @@ describe('Seasonal mode', () => {
   });
 
   it('keeps working offline: seasonal images are bundled, so no image request is made', async () => {
+    setOnline(false);
+    onlineManager.setOnline(false);
     await db.appearance.put({
       userId: 'u1',
       background: { mode: 'seasonal', imageId: null },
@@ -240,6 +248,7 @@ describe('Uploaded mode', () => {
 
   it('shows a cached image with no request when the server cannot be reached', async () => {
     setOnline(false);
+    onlineManager.setOnline(false);
     await db.appearance.put({
       userId: 'u1',
       background: { mode: 'uploaded', imageId: IMAGE_ID },

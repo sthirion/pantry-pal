@@ -3,6 +3,31 @@
 Pantry Pal is a self-hosted shopping-list app for a household. It is an installable
 web app with local offline changes and synchronization when connectivity returns.
 
+## Offline use
+
+Sign in and open your lists while connected at least once after installing or
+updating the app. The app saves the verified session and shopping data on that
+device so it can reopen offline; signing out clears that local session. Reopening
+uses the saved session immediately while checking with the server in the
+background. An unavailable connection does not block cached lists, even if the
+browser still reports a network connection; a server rejection still blocks access.
+Offline access is limited to the session expiry issued by the server, not a new
+90-day period on each reopening. After expiry, the app asks you to go online to
+renew the session. Household permission is rechecked when connectivity returns.
+
+Online sessions last 90 days and are renewed during authenticated activity at
+most once a day. Expired or revoked sessions require signing in again when online.
+
+To test, open a list, enable airplane mode (with Wi-Fi also off), then close and
+reopen the installed app. Cached lists should load, the wireless icon should show
+offline, and a brief offline notice should appear. Tap the offline icon to show
+the notice again. Changes made offline are queued for synchronization when the
+connection returns, when the session is checked with the server again.
+While the app is open, a browser offline event, failed API connection, or lost
+realtime stream updates the icon and shows the notice without reopening the app.
+The saved background remains visible offline, but changing the household's
+background still requires a connection.
+
 ## Prerequisites
 
 - Node.js 22 and npm; `.nvmrc` and `package.json` specify the supported version.

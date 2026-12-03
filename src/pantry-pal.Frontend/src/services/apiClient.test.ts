@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiBytesRequest, apiRequest } from './apiClient';
+import { isOnline, reportServerReachable } from './connectivity';
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response);
@@ -7,7 +8,11 @@ function stubFetch(response: Response) {
   return fetchMock;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => reportServerReachable(true));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('apiRequest', () => {
   it('parses a JSON body and sends same-origin credentials', async () => {
@@ -90,6 +95,45 @@ describe('apiBytesRequest', () => {
       '/api/image',
       expect.objectContaining({ credentials: 'same-origin' }),
     );
+  });
+
+  describe.each([
+    { kind: 'JSON', request: apiRequest },
+    { kind: 'binary', request: apiBytesRequest },
+  ])('$kind connectivity', ({ request }) => {
+    it('reports a transport failure as offline even when the browser reports online', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('offline')),
+      );
+
+      await expect(request('/api/x')).rejects.toThrow('offline');
+
+      expect(isOnline()).toBe(false);
+    });
+
+    it('reports recovery on an HTTP response without hiding the HTTP error', async () => {
+      reportServerReachable(false);
+      stubFetch(new Response('{}', { status: 503 }));
+
+      await expect(request('/api/x')).rejects.toMatchObject({ status: 503 });
+
+      expect(isOnline()).toBe(true);
+    });
+
+    it('does not treat a cancelled request as loss of connectivity', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new DOMException('cancelled', 'AbortError')),
+      );
+
+      await expect(request('/api/x')).rejects.toMatchObject({
+        name: 'AbortError',
+      });
+
+      expect(isOnline()).toBe(true);
+    });
   });
 
   it('throws an ApiError carrying the status for non-2xx responses', async () => {

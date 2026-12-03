@@ -141,6 +141,60 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
   expect(results.violations).toEqual([]);
 }
 
+test.describe('Offline background persistence @TEST', () => {
+  test.afterEach(async ({ page, baseURL }) => {
+    await page.context().setOffline(false);
+    await putMode(page, baseURL!, 'plain');
+  });
+
+  for (const mode of ['seasonal', 'uploaded'] as const) {
+    test(`saved ${mode} background remains visible after reopening offline`, async ({
+      page,
+      baseURL,
+    }, testInfo) => {
+      await signIn(page, syncPair(testInfo).sam);
+      await putMode(page, baseURL!, 'plain');
+      await openSettings(page);
+      if (mode === 'seasonal') {
+        await seasonal(page).click();
+        await expect(seasonal(page)).toBeChecked();
+      } else {
+        await uploadInput(page).setInputFiles({
+          name: 'background.png',
+          mimeType: 'image/png',
+          buffer: PNG_16X12,
+        });
+        await expect(uploaded(page)).toBeChecked();
+      }
+      await expect(backgroundImage(page)).toBeVisible();
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
+      await expect
+        .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+        .toBe(true);
+      await page.reload();
+      await expect(backgroundImage(page)).toBeVisible();
+
+      await page.context().setOffline(true);
+      await page.reload();
+
+      await expect(backgroundImage(page)).toBeVisible();
+      await expect
+        .poll(() =>
+          backgroundImage(page).evaluate(
+            (image: HTMLImageElement) =>
+              image.complete && image.naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+      await page.getByRole('button', { name: 'Offline', exact: true }).click();
+      await expect(page.locator('#offline-notice')).toBeVisible();
+      await expect(
+        page.locator('.app-header').getByRole('tooltip'),
+      ).toHaveCount(0);
+    });
+  }
+});
+
 test.describe('Appearance settings @TEST', () => {
   test.use({ serviceWorkers: 'block' });
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { db, getMeta } from '../services/db';
 import { pendingCount as countPending } from '../services/outbox';
+import { useOnline } from './useOnline';
 
 export interface SyncStatus {
   online: boolean;
@@ -42,20 +43,9 @@ async function countAllPending(): Promise<number> {
 
 /** Online state, the changes still waiting in the outbox, and the ones needing review. */
 export function useSyncStatus(): SyncStatus {
-  const [online, setOnline] = useState(() => navigator.onLine);
+  const online = useOnline();
   const [pendingCount, setPendingCount] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
-
-  useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   useEffect(() => {
     const subscription = liveQuery(countAllPending).subscribe({

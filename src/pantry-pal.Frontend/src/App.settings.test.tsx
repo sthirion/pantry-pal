@@ -11,6 +11,7 @@ import { installPushBrowser, removePushBrowser } from './test/pushBrowser';
 const ME = {
   user: { id: 'u1', name: 'Sam', email: 'sam@example.com' },
   household: { id: 'h1', name: 'The Smiths' },
+  sessionExpiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString(),
 };
 
 let signedIn: boolean;

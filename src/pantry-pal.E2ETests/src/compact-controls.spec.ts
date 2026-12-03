@@ -18,6 +18,9 @@ test.describe('Compact list controls @TEST', () => {
         json: {
           user: { id: 'user-1', name, email: 'sam@example.com' },
           household: { id: 'household-1', name: household },
+          sessionExpiresAt: new Date(
+            Date.now() + 90 * 86_400_000,
+          ).toISOString(),
         },
       }),
     );

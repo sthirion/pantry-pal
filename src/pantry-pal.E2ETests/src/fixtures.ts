@@ -152,6 +152,9 @@ export const test = base.extend<Fixtures>({
           ? json(200, {
               user: { id: 'user-1', name: 'Sam', email: 'sam@example.com' },
               household: { id: 'household-1', name: 'The Smiths' },
+              sessionExpiresAt: new Date(
+                Date.now() + 90 * 86_400_000,
+              ).toISOString(),
             })
           : json(401, { error: 'unauthorized' });
       }

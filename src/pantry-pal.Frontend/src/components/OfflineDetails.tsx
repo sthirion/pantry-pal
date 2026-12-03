@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OfflineNotice } from '../hooks/useOfflineNotice';
 import { OFFLINE_NOTICE_ID } from './SyncStatus';
@@ -14,14 +13,13 @@ function focusIsVisible(element: HTMLElement) {
 /** The offline symbol in the header. Pressing it shows the offline notice under the header again. */
 export function OfflineDetails({ notice }: { notice: OfflineNotice }) {
   const { t } = useTranslation();
-  const tipId = useId();
   return (
     <span className="status-icon">
       <button
         type="button"
         className="icon-button"
         aria-label={t('sync.offlineLabel')}
-        aria-describedby={`${OFFLINE_NOTICE_ID} ${tipId}`}
+        aria-describedby={OFFLINE_NOTICE_ID}
         onFocus={(event) => {
           // Keyboard focus holds the notice open; a mouse click leaves focus behind and must not.
           if (focusIsVisible(event.currentTarget)) notice.setPaused(true);
@@ -39,9 +37,6 @@ export function OfflineDetails({ notice }: { notice: OfflineNotice }) {
           />
         </svg>
       </button>
-      <span id={tipId} role="tooltip" className="status-icon__tip">
-        {t('sync.offlineLabel')}
-      </span>
     </span>
   );
 }

@@ -104,7 +104,16 @@ export async function loadImage(
     if (cached) return cached;
   }
   const isCurrent = trackAppearanceCache();
-  const image = await appearanceService.getImage(imageId);
-  void storeImage(userId, imageId, image, isCurrent);
+  let image: ImageBytes;
+  try {
+    image = await appearanceService.getImage(imageId);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      const cached = await readStoredImage(userId, imageId);
+      if (cached && isCurrent()) return cached;
+    }
+    throw error;
+  }
+  await storeImage(userId, imageId, image, isCurrent);
   return image;
 }
