@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,33 +39,49 @@ const seed = async (...names: string[]) => {
 const outbox = async () => (await db.outbox.toArray()).map((e) => e.mutation);
 
 describe('ListsPage', () => {
-  it('shows an empty state that invites creating a list', async () => {
+  it('shows an empty state with the inline add row always visible', async () => {
     renderPage();
 
     expect(await screen.findByText(/No lists yet/)).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Add new list' }),
-    ).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('New list name')).not.toBeVisible();
+    expect(screen.getByLabelText('Add a list')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add list' })).toBeVisible();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
-  it('reveals and focuses the form, preserving a draft when collapsed', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    const add = await screen.findByRole('button', { name: 'Add new list' });
+  it('has no plus button in the title bar and no dialog', async () => {
+    const { container } = renderPage();
+    await screen.findByLabelText('Add a list');
 
-    expect(add).toHaveAttribute('title', 'Add new list');
-    await user.click(add);
-    const input = screen.getByLabelText('New list name');
-    expect(add).toHaveAttribute('aria-expanded', 'true');
-    expect(input).toHaveFocus();
-    await user.type(input, 'Market');
-    await user.click(add);
-    expect(input).not.toBeVisible();
-    await user.click(add);
-    expect(input).toBeVisible();
-    expect(input).toHaveValue('Market');
+    expect(
+      container.querySelector('.lists-title-bar button'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Add new list' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the add row above the list rows', async () => {
+    await seed('Market');
+    renderPage();
+
+    const input = await screen.findByLabelText('Add a list');
+    const rows = screen.getByRole('list');
+
+    expect(
+      input.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('does not show the add row while loading or after a load error', async () => {
+    const spy = vi
+      .spyOn(db.lists, 'toArray')
+      .mockRejectedValue(new Error('boom'));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByLabelText('Add a list')).not.toBeInTheDocument();
+    spy.mockRestore();
   });
 
   it('orders lists case-insensitively and counts items not crossed off', async () => {
@@ -118,51 +134,60 @@ describe('ListsPage', () => {
     );
   });
 
-  it('links to the Manage items page', async () => {
+  it('has no link to the Manage items page', async () => {
     renderPage();
+    await screen.findByLabelText('Add a list');
 
     expect(
-      await screen.findByRole('link', { name: 'Manage items' }),
-    ).toHaveAttribute('href', '/manage-items');
+      screen.queryByRole('link', { name: 'Manage items' }),
+    ).not.toBeInTheDocument();
   });
 
-  it('creates a list at once, queues it, and clears the field', async () => {
+  it('creates a list at once, queues it, clears the field, keeps focus and announces it', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText(/No lists yet/);
 
-    await user.click(screen.getByRole('button', { name: 'Add new list' }));
-    await user.type(
-      screen.getByLabelText('New list name'),
-      '  Hardware   Store ',
-    );
-    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    await user.type(screen.getByLabelText('Add a list'), '  Hardware   Store ');
+    await user.click(screen.getByRole('button', { name: 'Add list' }));
 
     expect(
       await screen.findByRole('link', { name: /Hardware Store/ }),
     ).toBeVisible();
-    expect(screen.getByLabelText('New list name')).toHaveValue('');
+    expect(screen.getByLabelText('Add a list')).toHaveValue('');
+    expect(screen.getByLabelText('Add a list')).toHaveFocus();
+    expect(screen.getByText('List “Hardware Store” added')).toBeInTheDocument();
     expect(await outbox()).toMatchObject([
       { kind: 'putList', body: { name: 'Hardware Store' } },
     ]);
+  });
+
+  it('creates a list when Enter is pressed in the field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/No lists yet/);
+
+    await user.type(screen.getByLabelText('Add a list'), 'Market{Enter}');
+
+    expect(await screen.findByRole('link', { name: /Market/ })).toBeVisible();
+    expect(screen.getByLabelText('Add a list')).toHaveFocus();
   });
 
   it('keeps the draft and reports a local save failure', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText(/No lists yet/);
-    await user.click(screen.getByRole('button', { name: 'Add new list' }));
-    await user.type(screen.getByLabelText('New list name'), 'Market');
+    await user.type(screen.getByLabelText('Add a list'), 'Market');
     const save = vi
       .spyOn(db.lists, 'put')
       .mockRejectedValueOnce(new Error('save failed'));
 
-    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    await user.click(screen.getByRole('button', { name: 'Add list' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not save this list name. Please try again.',
     );
-    expect(screen.getByLabelText('New list name')).toHaveValue('Market');
+    expect(screen.getByLabelText('Add a list')).toHaveValue('Market');
     save.mockRestore();
   });
 
@@ -182,15 +207,15 @@ describe('ListsPage', () => {
       renderPage();
       await screen.findByRole('link', { name: /Market/ });
 
-      await user.click(screen.getByRole('button', { name: 'Add new list' }));
-      await user.type(screen.getByLabelText('New list name'), text);
-      await user.click(screen.getByRole('button', { name: 'Create list' }));
+      await user.type(screen.getByLabelText('Add a list'), text);
+      await user.click(screen.getByRole('button', { name: 'Add list' }));
 
-      expect(screen.getByRole('alert')).toHaveTextContent(message);
-      expect(screen.getByLabelText('New list name')).toHaveAttribute(
-        'aria-invalid',
-        'true',
-      );
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(message);
+      const input = screen.getByLabelText('Add a list');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAttribute('aria-describedby', alert.id);
+      expect(input).toHaveFocus();
       expect(await db.lists.count()).toBe(1);
       expect(await outbox()).toEqual([]);
     },
@@ -201,11 +226,10 @@ describe('ListsPage', () => {
     renderPage();
     await screen.findByText(/No lists yet/);
 
-    await user.click(screen.getByRole('button', { name: 'Add new list' }));
-    await user.type(screen.getByLabelText('New list name'), 'a'.repeat(100));
-    await user.click(screen.getByRole('button', { name: 'Create list' }));
+    await user.type(screen.getByLabelText('Add a list'), 'a'.repeat(100));
+    await user.click(screen.getByRole('button', { name: 'Add list' }));
 
-    expect(await db.lists.count()).toBe(1);
+    await waitFor(async () => expect(await db.lists.count()).toBe(1));
   });
 
   it('shows no rename or delete controls on list rows', async () => {

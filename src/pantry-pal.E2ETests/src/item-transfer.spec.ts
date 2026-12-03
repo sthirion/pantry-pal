@@ -31,7 +31,7 @@ const OFFLINE_DRAIN_TIMEOUT_MS = 30_000;
 const label = (action: Action): string => (action === 'copy' ? 'Copy' : 'Move');
 
 const offlineDetails = (page: Page): Locator =>
-  page.getByRole('button', { name: 'Offline details' });
+  page.getByRole('button', { name: 'Offline', exact: true });
 
 const itemRow = (page: Page, name: string): Locator =>
   page.getByRole('listitem').filter({ has: itemActionsButton(page, name) });
@@ -40,7 +40,7 @@ const rowToggle = (page: Page, name: string): Locator =>
   itemRow(page, name).getByRole('button', { name: /^(Cross off|Restore) / });
 
 const transferButton = (page: Page, name: string, action: Action): Locator =>
-  page.getByRole('button', {
+  page.getByRole('menuitem', {
     name: `${label(action)} to list: ${name}`,
     exact: true,
   });
@@ -173,7 +173,7 @@ async function seedCrossedOffFavourite(
   await expect(restoreButton(page, name)).toBeVisible();
   await itemActionsButton(page, name).click();
   await page
-    .getByRole('button', { name: 'Mark as favourite', exact: true })
+    .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
     .click();
   await expect(rowToggle(page, name)).toHaveAccessibleDescription(/Favourite/);
   await expect
@@ -373,7 +373,7 @@ test.describe('Copy and move items between lists @TEST', () => {
     await expect(crossOffButton(page, name)).toBeVisible();
     await itemActionsButton(page, name).click();
     await page
-      .getByRole('button', { name: 'Mark as favourite', exact: true })
+      .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
       .click();
     await expect(rowToggle(page, name)).toHaveAccessibleDescription(
       /Favourite/,
@@ -547,10 +547,10 @@ test.describe('Copy and move items between lists: offline @TEST', () => {
         await expect(crossOffButton(page, name)).toBeVisible();
         await itemActionsButton(page, name).click();
         await expect(
-          page.getByRole('button', { name: 'Rename' }),
+          page.getByRole('menuitem', { name: 'Rename' }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: `Copy to list: ${name}` }),
+          page.getByRole('menuitem', { name: `Copy to list: ${name}` }),
         ).toHaveCount(0);
         await itemActionsButton(page, name).click();
       } else {

@@ -36,7 +36,7 @@ const reviewPanel = (page: Page): Locator =>
   page.getByRole('region', { name: 'Changes to review' });
 
 const offlineDetails = (page: Page): Locator =>
-  page.getByRole('button', { name: 'Offline details' });
+  page.getByRole('button', { name: 'Offline', exact: true });
 
 const itemRow = (page: Page, name: string): Locator =>
   page.getByRole('listitem').filter({ has: itemActionsButton(page, name) });
@@ -69,7 +69,7 @@ async function setFavourite(
 ): Promise<void> {
   await itemActionsButton(page, name).click();
   await page
-    .getByRole('button', {
+    .getByRole('menuitem', {
       name: favourite ? 'Mark as favourite' : 'Remove favourite',
       exact: true,
     })
@@ -139,10 +139,10 @@ async function chooseFavouriteWithKeyboard(
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Tab');
+  // Opening the menu moves focus to Rename; Mark as favourite is the next item.
   await page.keyboard.press('Tab');
   await expect(
-    page.getByRole('button', { name: action, exact: true }),
+    page.getByRole('menuitem', { name: action, exact: true }),
   ).toBeFocused();
   await page.keyboard.press(key);
 }
@@ -232,7 +232,7 @@ test.describe('Favourite items: menu @TEST', () => {
     // When
     await itemActionsButton(page, 'milk').click();
     await page
-      .getByRole('button', { name: 'Mark as favourite', exact: true })
+      .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
       .click();
 
     // Then
@@ -267,10 +267,10 @@ test.describe('Favourite items: menu @TEST', () => {
     // When
     await itemActionsButton(page, 'milk').click();
     await expect(
-      page.getByRole('button', { name: 'Mark as favourite', exact: true }),
+      page.getByRole('menuitem', { name: 'Mark as favourite', exact: true }),
     ).toHaveCount(0);
     await page
-      .getByRole('button', { name: 'Remove favourite', exact: true })
+      .getByRole('menuitem', { name: 'Remove favourite', exact: true })
       .click();
 
     // Then
@@ -763,7 +763,7 @@ test.describe('Favourite items: keyboard @TEST', () => {
     // When
     await itemActionsButton(page, 'milk').click();
     await expect(
-      page.getByRole('button', { name: 'Mark as favourite', exact: true }),
+      page.getByRole('menuitem', { name: 'Mark as favourite', exact: true }),
     ).toBeVisible();
 
     // Then
@@ -771,7 +771,7 @@ test.describe('Favourite items: keyboard @TEST', () => {
 
     // When
     await page
-      .getByRole('button', { name: 'Mark as favourite', exact: true })
+      .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
       .click();
     await expectFavourite(page, 'milk', true);
 
@@ -781,7 +781,7 @@ test.describe('Favourite items: keyboard @TEST', () => {
     // When
     await itemActionsButton(page, 'milk').click();
     await expect(
-      page.getByRole('button', { name: 'Remove favourite', exact: true }),
+      page.getByRole('menuitem', { name: 'Remove favourite', exact: true }),
     ).toBeVisible();
 
     // Then
@@ -789,7 +789,7 @@ test.describe('Favourite items: keyboard @TEST', () => {
 
     // When
     await page
-      .getByRole('button', { name: 'Remove favourite', exact: true })
+      .getByRole('menuitem', { name: 'Remove favourite', exact: true })
       .click();
     await expectFavourite(page, 'milk', false);
 

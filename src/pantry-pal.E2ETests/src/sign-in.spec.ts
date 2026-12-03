@@ -1,4 +1,4 @@
-import { alex, expect, jo, sam, seed, signIn, test } from './journeys.js';
+import { alex, expect, jo, sam, signIn, test } from './journeys.js';
 
 test.describe('Sign in and out @TEST', () => {
   test('sam can sign in and sign out', async ({ page }) => {
@@ -10,13 +10,11 @@ test.describe('Sign in and out @TEST', () => {
 
     // Then
     await expect(
-      page.getByRole('button', { name: `Sam (${seed.households.a})` }),
+      page.getByRole('button', { name: 'Account menu for Sam' }),
     ).toBeVisible();
 
     // When
-    await page
-      .getByRole('button', { name: `Sam (${seed.households.a})` })
-      .click();
+    await page.getByRole('button', { name: 'Account menu for Sam' }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
 
     // Then
@@ -61,7 +59,7 @@ test.describe('Sign in and out @TEST', () => {
       // Then
       await expect(
         page.getByRole('button', {
-          name: `${persona.name} (${seed.households[persona.household]})`,
+          name: `Account menu for ${persona.name}`,
         }),
       ).toBeVisible();
     });

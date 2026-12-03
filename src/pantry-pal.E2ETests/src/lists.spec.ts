@@ -82,9 +82,8 @@ test.describe('List management @TEST', () => {
     await createList(page, name);
 
     // When
-    await page.getByRole('button', { name: 'Add new list' }).click();
-    await page.getByLabel('New list name').fill(name);
-    await page.getByRole('button', { name: 'Create list' }).click();
+    await page.getByLabel('Add a list', { exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Add list', exact: true }).click();
 
     // Then
     await expect(
@@ -195,7 +194,7 @@ test.describe('List management @TEST', () => {
     await expect(page.getByRole('heading', { name })).toBeVisible();
     await page.context().setOffline(true);
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toBeVisible();
     await addItem(page, item);
     await chooseListAction(page, name, 'Delete');
@@ -261,7 +260,7 @@ test.describe('List management @TEST', () => {
     await expect(alexPage.getByRole('link', { name })).toBeVisible();
     await page.context().setOffline(true);
     await expect(
-      page.getByRole('button', { name: 'Offline details' }),
+      page.getByRole('button', { name: 'Offline', exact: true }),
     ).toBeVisible();
     await addItem(page, item);
     await expect(waitingToSync(page)).toBeVisible();

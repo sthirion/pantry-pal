@@ -4,6 +4,8 @@
    text/background pair below is checked against WCAG AA in theme.test.ts. */
 :root {
   color-scheme: dark light;
+  --color-accent: var(--color-primary);
+  --color-on-accent: var(--color-on-primary);
   --color-bg: #121212;
   --color-surface: #1e1e1e;
   --color-row: #262626;
@@ -11,6 +13,7 @@
   --color-text-muted: #b3b3b3;
   --color-primary: #8ab4f8;
   --color-on-primary: #0b1220;
+  --color-warning: #ffb74d;
   --color-error: #ff9a9a;
   --color-border: #8c8c8c;
   --color-focus: #ffd166;
@@ -26,6 +29,8 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    --color-accent: var(--color-primary);
+    --color-on-accent: var(--color-on-primary);
     --color-bg: #ffffff;
     --color-surface: #f4f4f4;
     --color-row: #e8e8e8;
@@ -33,6 +38,7 @@
     --color-text-muted: #595959;
     --color-primary: #1a56c4;
     --color-on-primary: #ffffff;
+    --color-warning: #b45309;
     --color-error: #b00020;
     --color-border: #767676;
     --color-focus: #0b3d91;
@@ -49,6 +55,8 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --color-accent: var(--color-primary);
+  --color-on-accent: var(--color-on-primary);
   --color-bg: #121212;
   --color-surface: #1e1e1e;
   --color-row: #262626;
@@ -56,6 +64,7 @@
   --color-text-muted: #b3b3b3;
   --color-primary: #8ab4f8;
   --color-on-primary: #0b1220;
+  --color-warning: #ffb74d;
   --color-error: #ff9a9a;
   --color-border: #8c8c8c;
   --color-focus: #ffd166;
@@ -71,6 +80,8 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
+  --color-accent: var(--color-primary);
+  --color-on-accent: var(--color-on-primary);
   --color-bg: #ffffff;
   --color-surface: #f4f4f4;
   --color-row: #e8e8e8;
@@ -78,6 +89,7 @@
   --color-text-muted: #595959;
   --color-primary: #1a56c4;
   --color-on-primary: #ffffff;
+  --color-warning: #b45309;
   --color-error: #b00020;
   --color-border: #767676;
   --color-focus: #0b3d91;
@@ -96,6 +108,8 @@
   :root,
   :root[data-theme='dark'],
   :root[data-theme='light'] {
+    --color-accent: var(--color-primary);
+    --color-on-accent: var(--color-on-primary);
     --tint-red: Canvas;
     --tint-orange: Canvas;
     --tint-green: Canvas;

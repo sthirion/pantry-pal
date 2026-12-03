@@ -20,7 +20,7 @@ import {
 } from './journeys.js';
 
 const renameButton = (page: Page): Locator =>
-  page.getByRole('button', { name: 'Rename', exact: true });
+  page.getByRole('menuitem', { name: 'Rename', exact: true });
 
 const saveButton = (page: Page): Locator =>
   page.getByRole('button', { name: 'Save', exact: true });
@@ -37,7 +37,7 @@ async function openRenameWithKeyboard(page: Page, name: string): Promise<void> {
   await tabTo(page, actions);
   await page.keyboard.press('Enter');
   await expect(actions).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Tab');
+  // Opening the menu moves focus to its first item, Rename.
   await expect(renameButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
 }
@@ -523,7 +523,7 @@ test.describe('Rename an item from its menu: accessibility and layout @TEST', ()
       // Then
       await withinViewport(renameButton(page));
       await withinViewport(
-        page.getByRole('button', { name: 'Delete', exact: true }),
+        page.getByRole('menuitem', { name: 'Delete', exact: true }),
       );
       expect(await hasNoHorizontalOverflow()).toBe(true);
 

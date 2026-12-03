@@ -1,7 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useOutletContext, useParams } from 'react-router';
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router';
+import { nameKey } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
 import { AddItemForm } from '../components/AddItemForm';
 import { ClearCrossedOff } from '../components/ClearCrossedOff';
@@ -60,6 +66,12 @@ export function OpenList({
   const headingRef = useRef<HTMLHeadingElement>(null);
   useWakeLock();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  // Set when the highlight came from a Manage items link rather than from adding a duplicate.
+  const [highlightFromLink, setHighlightFromLink] = useState(false);
+  const location = useLocation();
+  const highlightName = (location.state as { highlightName?: unknown } | null)
+    ?.highlightName;
+  const handledHighlight = useRef<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [favoriteError, setFavoriteError] = useState('');
   const { active, crossedOff } = useMemo(() => splitItems(items), [items]);
@@ -94,6 +106,22 @@ export function OpenList({
       headingRef.current?.focus();
     };
 
+  // Arriving from Manage items highlights the item that keeps its name from being deleted.
+  useEffect(() => {
+    if (!loaded || error || typeof highlightName !== 'string') return;
+    const handled = `${listId}:${highlightName}`;
+    if (handledHighlight.current === handled) return;
+    const wanted = nameKey(highlightName);
+    const match = items.find((item) => nameKey(item.name) === wanted);
+    if (match === undefined) return;
+    handledHighlight.current = handled;
+    setHighlightFromLink(true);
+    setHighlightedId(match.id);
+    document
+      .querySelector(`[data-item-id="${match.id}"]`)
+      ?.scrollIntoView?.({ block: 'center' });
+  }, [loaded, error, highlightName, listId, items]);
+
   const toggle = (item: ListItem) => {
     setHighlightedId(null);
     editing.dismiss();
@@ -125,6 +153,7 @@ export function OpenList({
       item={item}
       allItems={items}
       highlighted={item.id === highlightedId}
+      highlightNote={!highlightFromLink}
       onToggle={toggle}
       onRename={rename}
       onFavorite={favorite}
@@ -253,7 +282,10 @@ export function OpenList({
                 ? Promise.resolve()
                 : actions.update(item.id, item.name, false)
             }
-            onHighlight={setHighlightedId}
+            onHighlight={(id) => {
+              setHighlightFromLink(false);
+              setHighlightedId(id);
+            }}
           />
           {active.length === 0 && crossedOff.length === 0 && (
             <p>{t('items.empty')}</p>
@@ -265,19 +297,18 @@ export function OpenList({
           )}
           {crossedOff.length > 0 && (
             <section aria-labelledby="crossed-off-heading">
-              <h2 id="crossed-off-heading">{t('items.crossedOffSection')}</h2>
+              <ClearCrossedOff
+                count={clearable.length}
+                headingId="crossed-off-heading"
+                title={t('items.crossedOffSection')}
+                onConfirm={actions.clearCrossedOff}
+              />
               <ul
                 className="list-rows"
                 aria-label={t('items.crossedOffSection')}
               >
                 {crossedOff.map((item) => renderRow(item, false))}
               </ul>
-              {clearable.length > 0 && (
-                <ClearCrossedOff
-                  count={clearable.length}
-                  onConfirm={actions.clearCrossedOff}
-                />
-              )}
             </section>
           )}
         </>

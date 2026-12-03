@@ -33,11 +33,15 @@ export interface KnownNames {
 
 /** Reads every name the device knows for the current household from the local store. */
 export async function readKnownNames(): Promise<KnownNames> {
-  const [stored, items, household] = await Promise.all([
+  const [stored, items, lists, household] = await Promise.all([
     db.suggestions.toArray(),
     db.items.toArray(),
+    db.lists.toArray(),
     db.meta.get('householdId'),
   ]);
+  const deletedListIds = new Set(
+    lists.filter((list) => list.deletedAt !== null).map((list) => list.id),
+  );
   const retained =
     typeof household?.value === 'string'
       ? await db.preservedNames
@@ -54,23 +58,26 @@ export async function readKnownNames(): Promise<KnownNames> {
       lastUsedAt: entry.createdAt,
     }));
   return {
-    names: buildPool([...stored, ...localNames], items),
+    names: buildPool([...stored, ...localNames], items, deletedListIds),
     cachedCount: stored.length,
   };
 }
 
 /**
  * Candidates to suggest: the cached server suggestions plus names that exist only
- * in local items (for example added offline and not yet synced).
+ * in live local items (for example added offline and not yet synced). Removed items
+ * and items of deleted lists add nothing, so a deleted name cannot come back from them.
  */
 export function buildPool(
   stored: readonly Suggestion[],
   items: readonly ListItem[],
+  deletedListIds: ReadonlySet<string> = new Set(),
 ): Suggestion[] {
   const pool = new Map<string, Suggestion>();
   for (const s of stored) pool.set(nameKey(s.name), s);
   const local = new Map<string, Suggestion>();
   for (const item of items) {
+    if (item.deletedAt !== null || deletedListIds.has(item.listId)) continue;
     const key = nameKey(item.name);
     if (pool.has(key)) continue;
     const seen = local.get(key);

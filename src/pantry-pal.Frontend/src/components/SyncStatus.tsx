@@ -6,29 +6,83 @@ import {
   reportSyncFailure,
 } from '../services/syncNotices';
 import { syncEngine } from '../services/sync-engine';
+import type { OfflineNotice } from '../hooks/useOfflineNotice';
 import type { SyncStatus as Status } from '../hooks/useSyncStatus';
 
-export function SyncStatus({ status }: { status: Status }) {
+/** The id of the offline message, so the offline button can be described by it. */
+export const OFFLINE_NOTICE_ID = 'offline-notice';
+
+export function SyncStatus({
+  status,
+  offlineNotice,
+}: {
+  status: Status;
+  offlineNotice: OfflineNotice;
+}) {
   const { t } = useTranslation();
   const { online, pendingCount, reviewCount } = status;
+  const showOffline = !online && offlineNotice.shown;
+
+  // The live region stays mounted so announcements work; the bar only takes room while it has something to show.
+  const hasCounts = pendingCount > 0 || reviewCount > 0;
+  const visible = hasCounts || showOffline;
 
   return (
-    <div className="sync-status">
-      <p role="status" className="muted sync-status__summary">
+    <div
+      className={visible ? 'sync-status sync-status--visible' : 'sync-status'}
+    >
+      <div
+        className="sync-status__inner"
+        onPointerEnter={() => offlineNotice.setPaused(true)}
+        onPointerLeave={() => offlineNotice.setPaused(false)}
+        onFocus={() => offlineNotice.setPaused(true)}
+        onBlur={() => offlineNotice.setPaused(false)}
+      >
+        <p role="status" className="muted sync-status__summary">
+          {showOffline && (
+            <span key={offlineNotice.round} className="visually-hidden">
+              {t('sync.offline')}{' '}
+            </span>
+          )}
+          {pendingCount > 0 && (
+            <span>{t('sync.pending', { count: pendingCount })}</span>
+          )}
+          {reviewCount > 0 && (
+            <span> {t('sync.reviewSummary', { count: reviewCount })}</span>
+          )}
+        </p>
         {!online && (
-          <span className="visually-hidden">{t('sync.offline')} </span>
+          <p
+            id={OFFLINE_NOTICE_ID}
+            className={
+              !showOffline && hasCounts
+                ? 'sync-status__offline sync-status__offline--away'
+                : 'sync-status__offline'
+            }
+            aria-hidden="true"
+          >
+            <svg
+              className="sync-status__offline-icon"
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+            >
+              <path
+                d="M3 9a15 15 0 0 1 16-2M6 12a10 10 0 0 1 9-2M9 15a5 5 0 0 1 4-1M12 19h.01M3 3l18 18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+            {t('sync.offline')}
+          </p>
         )}
-        {pendingCount > 0 && (
-          <span>{t('sync.pending', { count: pendingCount })}</span>
-        )}
-        {reviewCount > 0 && (
-          <span> {t('sync.reviewSummary', { count: reviewCount })}</span>
-        )}
-      </p>
+      </div>
     </div>
   );
 }
-
 export function SyncAlerts() {
   const { t } = useTranslation();
   const { droppedStatus, authRequired, syncError, transferSuccess } =

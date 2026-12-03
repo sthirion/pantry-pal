@@ -22,6 +22,7 @@ export type ApiErrorCode =
   | 'item_on_other_list'
   | 'transfer_id_reused'
   | 'transfer_conflict'
+  | 'name_in_use'
   | MoveRejectionCode
   | 'rate_limited'
   | 'internal_error';
@@ -29,6 +30,27 @@ export type ApiErrorCode =
 export interface ApiErrorDetail {
   path: string;
   message: string;
+}
+
+/** A live list that still contains a saved item name. */
+export interface NameInUseList {
+  id: string;
+  name: string;
+}
+
+/** Typed details of a `409 name_in_use`: the live lists (sorted by name) that hold the saved name. */
+export interface NameInUseDetails {
+  code: 'nameInUse';
+  lists: NameInUseList[];
+}
+
+/** `409` body of `DELETE /api/suggestions/:nameKey` when a live list still contains the name. */
+export interface NameInUseError {
+  error: {
+    code: 'name_in_use';
+    message: string;
+    details: NameInUseDetails;
+  };
 }
 
 export interface ApiError {

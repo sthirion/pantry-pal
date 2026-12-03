@@ -63,7 +63,7 @@ async function offlineRenameAgainstOnlineRename(
   await expect(crossOffButton(page, original)).toBeVisible();
   await page.context().setOffline(true);
   await expect(
-    page.getByRole('button', { name: 'Offline details' }),
+    page.getByRole('button', { name: 'Offline', exact: true }),
   ).toBeVisible();
 
   await renameItem(page, original, samName);
@@ -94,7 +94,7 @@ async function offlineEditWithFutureBase(page: Page, testInfo: TestInfo) {
   await expect(crossOffButton(page, original)).toBeVisible();
   await page.context().setOffline(true);
   await expect(
-    page.getByRole('button', { name: 'Offline details' }),
+    page.getByRole('button', { name: 'Offline', exact: true }),
   ).toBeVisible();
 
   await renameItem(page, original, attempted);

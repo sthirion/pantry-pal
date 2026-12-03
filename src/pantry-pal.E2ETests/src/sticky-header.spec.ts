@@ -163,7 +163,7 @@ test.describe('Sticky list header @TEST', () => {
     await expect(page.getByRole('link', { name: /List 29/ })).toBeInViewport();
     expect((await header.boundingBox())?.y).toBeCloseTo(before!.y);
     await page.context().setOffline(true);
-    const offline = page.getByRole('button', { name: 'Offline details' });
+    const offline = page.getByRole('button', { name: 'Offline', exact: true });
     await expect(offline).toBeVisible();
     const offlineBox = await offline.boundingBox();
     expect(offlineBox!.width).toBeGreaterThanOrEqual(44);
@@ -224,7 +224,7 @@ test.describe('Sticky list header @TEST', () => {
     await openLongList(page);
 
     const back = page.getByRole('link', { name: 'Back to lists' });
-    await page.getByRole('button', { name: 'Sam (The Smiths)' }).focus();
+    await page.getByRole('button', { name: 'Account menu for Sam' }).focus();
     await page.keyboard.press('Tab');
     await expect(back).toBeFocused();
 

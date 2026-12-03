@@ -78,10 +78,10 @@ describe('ItemRow controls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Actions for Milk' }));
 
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Copy Milk/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Move Milk/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: /Copy Milk/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Move Milk/ })).toBeNull();
   });
 
   it('holds a review-required row until the member resolves the transfer', async () => {
@@ -163,7 +163,7 @@ const openRename = async (
   name: string,
 ) => {
   await user.click(screen.getByRole('button', { name: `Actions for ${name}` }));
-  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
   return screen.getByLabelText(`New name for ${name}`) as HTMLInputElement;
 };
 
@@ -186,11 +186,11 @@ describe('ItemRow rename from the menu', () => {
         menu.getAttribute('aria-controls')!,
       );
       expect(controlled).toContainElement(
-        screen.getByRole('button', { name: 'Rename' }),
+        screen.getByRole('menuitem', { name: 'Rename' }),
       );
-      expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
 
-      await user.click(screen.getByRole('button', { name: 'Rename' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
 
       const input = screen.getByLabelText(`New name for ${row.name}`);
       expect(input).toHaveFocus();
@@ -198,7 +198,7 @@ describe('ItemRow rename from the menu', () => {
       expect((input as HTMLInputElement).selectionStart).toBe(0);
       expect((input as HTMLInputElement).selectionEnd).toBe(row.name.length);
       expect(
-        screen.queryByRole('button', { name: 'Delete' }),
+        screen.queryByRole('menuitem', { name: 'Delete' }),
       ).not.toBeInTheDocument();
     },
   );
@@ -213,7 +213,7 @@ describe('ItemRow rename from the menu', () => {
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     expect(menu).not.toHaveAttribute('aria-controls');
     expect(
-      screen.queryByRole('button', { name: 'Rename' }),
+      screen.queryByRole('menuitem', { name: 'Rename' }),
     ).not.toBeInTheDocument();
   });
 
@@ -224,8 +224,7 @@ describe('ItemRow rename from the menu', () => {
       screen.getByRole('button', { name: 'Actions for Milk' }).focus();
 
       await user.keyboard('{Enter}');
-      await user.tab();
-      expect(screen.getByRole('button', { name: 'Rename' })).toHaveFocus();
+      expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus();
       await user.keyboard(key);
 
       const input =
@@ -374,7 +373,7 @@ describe('ItemRow rename from the menu', () => {
     await user.click(screen.getByRole('button', { name: 'Cross off Milk' }));
     expect(onToggle).toHaveBeenCalledWith(item);
     await user.click(screen.getByRole('button', { name: 'Actions for Milk' }));
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
     expect(onDelete).toHaveBeenCalledWith(item);
   });
@@ -413,7 +412,9 @@ describe('ItemRow favourite', () => {
   it('offers to mark a plain item as favourite from its menu', async () => {
     const { user, onFavorite } = setup();
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Mark as favourite' }),
+    );
     expect(onFavorite).toHaveBeenCalledTimes(1);
     expect(onFavorite).toHaveBeenCalledWith(item, true);
   });
@@ -422,9 +423,11 @@ describe('ItemRow favourite', () => {
     const { user, onFavorite } = setup(favourite);
     await openMenu(user);
     expect(
-      screen.queryByRole('button', { name: 'Mark as favourite' }),
+      screen.queryByRole('menuitem', { name: 'Mark as favourite' }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Remove favourite' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Remove favourite' }),
+    );
     expect(onFavorite).toHaveBeenCalledWith(favourite, false);
   });
 
@@ -432,16 +435,15 @@ describe('ItemRow favourite', () => {
     const { user, onFavorite } = setup();
     screen.getByRole('button', { name: 'Actions for Milk' }).focus();
     await user.keyboard('{Enter}');
-    await user.tab(); // Rename
     await user.tab(); // Favourite
     expect(
-      screen.getByRole('button', { name: 'Mark as favourite' }),
+      screen.getByRole('menuitem', { name: 'Mark as favourite' }),
     ).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(onFavorite).toHaveBeenCalledTimes(1);
 
     await openMenu(user);
-    screen.getByRole('button', { name: 'Mark as favourite' }).focus();
+    screen.getByRole('menuitem', { name: 'Mark as favourite' }).focus();
     await user.keyboard(' ');
     expect(onFavorite).toHaveBeenCalledTimes(2);
   });
@@ -476,9 +478,11 @@ describe('ItemRow favourite', () => {
   it('closes the menu and keeps focus on the menu trigger after the toggle', async () => {
     const { user } = setup();
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Mark as favourite' }),
+    );
     expect(
-      screen.queryByRole('button', { name: 'Mark as favourite' }),
+      screen.queryByRole('menuitem', { name: 'Mark as favourite' }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Actions for Milk' }),
@@ -488,7 +492,9 @@ describe('ItemRow favourite', () => {
   it('puts focus back on the menu trigger when the favourite value arrives and the row re-renders', async () => {
     const { user, view, rerender } = setup();
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Mark as favourite' }),
+    );
     // The page moves the row: focus is lost before the new state renders.
     (document.activeElement as HTMLElement).blur();
     rerender(view(favourite));
@@ -501,7 +507,9 @@ describe('ItemRow favourite', () => {
     const { user, view, rerender, onFavorite } = setup();
     onFavorite.mockRejectedValueOnce(new Error('failed'));
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Mark as favourite' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Mark as favourite' }),
+    );
     const toggle = screen.getByRole('button', { name: 'Cross off Milk' });
     toggle.focus();
     rerender(view(favourite)); // arrives later through a sync, not through this tap
@@ -514,7 +522,7 @@ describe('ItemRow favourite', () => {
   it('keeps the favourite state when the item is renamed', async () => {
     const { user, onRename } = setup(favourite);
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const input = screen.getByRole('textbox');
     await user.clear(input);
     await user.type(input, 'Oat milk{Enter}');
@@ -568,8 +576,8 @@ describe('ItemRow reordering', () => {
 
     await openMenu(user);
 
-    expect(screen.getByRole('button', { name: 'Move up' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Move down' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeEnabled();
   });
 
   it('offers no move controls and is not draggable without them', async () => {
@@ -579,8 +587,8 @@ describe('ItemRow reordering', () => {
       screen.getByRole('button', { name: 'Actions for Oat milk' }),
     );
 
-    expect(screen.queryByRole('button', { name: 'Move up' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Move down' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Move up' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Move down' })).toBeNull();
     expect(screen.getByRole('listitem')).not.toHaveAttribute('draggable');
   });
 
@@ -592,8 +600,8 @@ describe('ItemRow reordering', () => {
 
     await openMenu(user);
 
-    expect(screen.getByRole('button', { name: edge })).toBeDisabled();
-    expect(screen.getByRole('button', { name: other })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: edge })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: other })).toBeEnabled();
   });
 
   it.each([
@@ -605,10 +613,10 @@ describe('ItemRow reordering', () => {
       const { user, onStep } = setupMove();
       await openMenu(user);
 
-      await user.click(screen.getByRole('button', { name: label }));
+      await user.click(screen.getByRole('menuitem', { name: label }));
 
       expect(onStep).toHaveBeenCalledExactlyOnceWith(item, direction);
-      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: label })).toBeNull();
       expect(
         screen.getByRole('button', { name: 'Actions for Milk' }),
       ).toHaveFocus();
@@ -619,7 +627,7 @@ describe('ItemRow reordering', () => {
     const { user, onStep } = setupMove();
     await openMenu(user);
 
-    screen.getByRole('button', { name: 'Move down' }).focus();
+    screen.getByRole('menuitem', { name: 'Move down' }).focus();
     await user.keyboard('{Enter}');
 
     expect(onStep).toHaveBeenCalledExactlyOnceWith(item, 'down');
@@ -628,7 +636,7 @@ describe('ItemRow reordering', () => {
   it('takes focus back to the menu button when the row renders at its new place', async () => {
     const { user, view, rerender } = setupMove();
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Move up' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
     screen.getByRole('button', { name: 'Cross off Milk' }).focus();
 
     rerender(view({ ...item, position: 'A1' }));
@@ -642,7 +650,7 @@ describe('ItemRow reordering', () => {
     const { user, view, rerender, onStep } = setupMove();
     onStep.mockResolvedValueOnce(false);
     await openMenu(user);
-    await user.click(screen.getByRole('button', { name: 'Move up' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
     screen.getByRole('button', { name: 'Cross off Milk' }).focus();
 
     rerender(view({ ...item, position: 'A1' })); // arrives later through a sync
@@ -682,7 +690,7 @@ describe('ItemRow reordering', () => {
     const { user } = setupMove();
     await openMenu(user);
 
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
 
     expect(screen.getByRole('listitem')).not.toHaveAttribute('draggable');
   });

@@ -21,6 +21,7 @@ import {
 } from '../test/appearanceBrowser';
 import { useAppearance } from './useAppearance';
 import { useBackground } from './useBackground';
+import { BACKGROUND_ASSET_URLS } from '../services/backgroundAssets';
 
 let server: AppearanceServer;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -110,7 +111,7 @@ describe('Seasonal mode', () => {
     renderProbe();
 
     await waitFor(() => expect(kind()).toBe('ready'));
-    expect(url()).toBe('/backgrounds/spring.svg');
+    expect(url()).toBe(BACKGROUND_ASSET_URLS.spring);
   });
 
   it('shows the reversed season for the Southern Hemisphere, without changing the shared mode', async () => {
@@ -121,7 +122,7 @@ describe('Seasonal mode', () => {
     reloadDevicePreferences();
     renderProbe();
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/autumn.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.autumn));
     expect(server.mode).toBe('seasonal');
   });
 
@@ -129,55 +130,55 @@ describe('Seasonal mode', () => {
     at(2026, 10, 28);
     renderProbe();
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/halloween.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.halloween));
   });
 
-  it('shows the Christmas JPEG during its window', async () => {
+  it('shows the Christmas image during its window', async () => {
     at(2026, 11, 28);
     renderProbe();
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/christmas.jpg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.christmas));
   });
 
   it('moves from one shopping window straight to the next at local midnight', async () => {
     at(2026, 10, 31, 23, 59);
     renderProbe();
-    await waitFor(() => expect(url()).toBe('/backgrounds/halloween.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.halloween));
 
     await act(() => vi.advanceTimersByTimeAsync(61_000));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/thanksgiving.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.thanksgiving));
   });
 
   it('returns to the climate background after a window with no successor', async () => {
     at(2026, 2, 14, 23, 59);
     renderProbe();
-    await waitFor(() => expect(url()).toBe('/backgrounds/valentines.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.valentines));
 
     await act(() => vi.advanceTimersByTimeAsync(61_000));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/winter.jpg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.winter));
   });
 
   it('changes at the astronomical instant while the app stays open', async () => {
     vi.setSystemTime(Date.UTC(2026, 5, 21, 8, 24, 30));
     renderProbe();
-    await waitFor(() => expect(url()).toBe('/backgrounds/spring.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.spring));
 
     await act(() => vi.advanceTimersByTimeAsync(31_000));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/summer.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.summer));
   });
 
   it('catches up on a boundary that passed while the app was hidden', async () => {
     at(2026, 10, 31);
     renderProbe();
-    await waitFor(() => expect(url()).toBe('/backgrounds/halloween.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.halloween));
 
     at(2026, 11, 2);
     act(() => document.dispatchEvent(new Event('visibilitychange')));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/thanksgiving.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.thanksgiving));
   });
 
   it('keeps working offline: seasonal images are bundled, so no image request is made', async () => {
@@ -190,7 +191,7 @@ describe('Seasonal mode', () => {
     renderProbe();
 
     await waitFor(() => expect(kind()).toBe('ready'));
-    expect(url()).toBe('/backgrounds/spring.svg');
+    expect(url()).toBe(BACKGROUND_ASSET_URLS.spring);
   });
 
   it('is unavailable, not loaded, when the installed asset is missing', async () => {
@@ -213,12 +214,12 @@ describe('Seasonal mode', () => {
     reloadDevicePreferences();
     at(2101, 6, 10);
     renderProbe();
-    await waitFor(() => expect(url()).toBe('/backgrounds/autumn.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.autumn));
 
     at(2026, 6, 10);
     act(() => document.dispatchEvent(new Event('visibilitychange')));
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/spring.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.spring));
   });
 });
 
@@ -340,7 +341,7 @@ describe('wide layout', () => {
 
     await viewport.resizeTo(600);
 
-    await waitFor(() => expect(url()).toBe('/backgrounds/spring.svg'));
+    await waitFor(() => expect(url()).toBe(BACKGROUND_ASSET_URLS.spring));
     await viewport.resizeTo(1024);
     expect(kind()).toBe('suppressed');
   });

@@ -51,12 +51,10 @@ test.describe('Keyboard-only journey @TEST', () => {
     // Then
     await expect(page.getByRole('heading', { name: 'Lists' })).toBeVisible();
 
-    // When: create a list (Space on the button)
-    await tabTo(page, page.getByRole('button', { name: 'Add new list' }));
-    await page.keyboard.press('Enter');
-    await expect(page.getByLabel('New list name')).toBeFocused();
+    // When: create a list (type in the field, Space on the button)
+    await tabTo(page, page.getByLabel('Add a list', { exact: true }));
     await page.keyboard.type(name);
-    await tabTo(page, page.getByRole('button', { name: 'Create list' }));
+    await tabTo(page, page.getByRole('button', { name: 'Add list' }));
     await page.keyboard.press('Space');
 
     // Then
@@ -125,10 +123,10 @@ test.describe('Keyboard-only journey @TEST', () => {
     // When: open the prompt again and confirm it (Space)
     await tabTo(page, clear);
     await page.keyboard.press('Enter');
-    await tabTo(
-      page,
+    // The prompt moves focus to its confirm button.
+    await expect(
       prompt.getByRole('button', { name: 'Clear crossed off', exact: true }),
-    );
+    ).toBeFocused();
     await page.keyboard.press('Space');
 
     // Then

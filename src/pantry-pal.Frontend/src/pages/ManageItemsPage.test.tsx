@@ -1,9 +1,22 @@
 import 'fake-indexeddb/auto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Suggestion } from '@pantry-pal/shared';
 import { ManageItemsPage } from './ManageItemsPage';
@@ -21,15 +34,33 @@ const saved = (name: string, useCount = 1, lastUsedAt = USED): Suggestion => ({
 const json = (status: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), { status });
 
+type Handler = (
+  path: string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
 let fetchMock: ReturnType<typeof vi.fn>;
 
-function respondWith(handler: () => Response | Promise<Response>) {
-  fetchMock = vi.fn(async () => handler());
+function respondWith(handler: Handler) {
+  fetchMock = vi.fn(async (path: string, init?: RequestInit) =>
+    handler(String(path), init),
+  );
   vi.stubGlobal('fetch', fetchMock);
 }
 
 const serverHas = (...suggestions: Suggestion[]) =>
   respondWith(() => json(200, { suggestions }));
+
+/** Serves the suggestions on GET and answers every DELETE with `onDelete`. */
+const serverDeletes = (
+  suggestions: Suggestion[],
+  onDelete: Handler = () => new Response(null, { status: 204 }),
+) =>
+  respondWith((path, init) =>
+    init?.method === 'DELETE'
+      ? onDelete(path, init)
+      : json(200, { suggestions }),
+  );
 
 const requests = () =>
   fetchMock.mock.calls.map(
@@ -51,6 +82,47 @@ const cache = (...suggestions: Suggestion[]) =>
     suggestions.map((s) => ({ ...s, nameKey: s.name.toLowerCase() })),
   );
 
+const putList = (id: string, name: string, deletedAt: string | null = null) =>
+  db.lists.add({
+    id,
+    name,
+    favorite: false,
+    color: null,
+    version: 1,
+    listRevision: 1,
+    updatedAt: '2026-02-01T00:00:00.000Z',
+    deletedAt,
+  });
+
+const putItem = (
+  id: string,
+  listId: string,
+  name: string,
+  overrides: { crossedOffAt?: string | null; deletedAt?: string | null } = {},
+) =>
+  db.items.add({
+    id,
+    listId,
+    name,
+    crossedOffAt: null,
+    favorite: false,
+    version: 1,
+    itemRevision: 1,
+    updatedAt: '2026-02-03T00:00:00.000Z',
+    deletedAt: null,
+    ...overrides,
+  });
+
+function OpenedList() {
+  const { listId } = useParams();
+  const state = useLocation().state as { highlightName?: string } | null;
+  return (
+    <p>
+      Opened list {listId} highlighting {state?.highlightName}
+    </p>
+  );
+}
+
 function renderPage() {
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
@@ -61,6 +133,7 @@ function renderPage() {
         <Routes>
           <Route path="/manage-items" element={<ManageItemsPage />} />
           <Route path="/lists" element={<p>Lists screen</p>} />
+          <Route path="/lists/:listId" element={<OpenedList />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -68,13 +141,18 @@ function renderPage() {
   return { user, invalidate, ...view };
 }
 
-const rowNames = () =>
-  within(screen.getByRole('table'))
-    .getAllByRole('rowheader')
-    .map((cell) => cell.textContent);
+const rows = () =>
+  within(screen.getByRole('list', { name: 'Items' })).getAllByRole('listitem');
+
+const rowNames = () => rows().map((row) => row.textContent);
+
+const trash = (name: string) =>
+  screen.getByRole('button', { name: `Delete ${name}` });
 
 const setOnline = (online: boolean) =>
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+
+const axeOptions = { rules: { 'color-contrast': { enabled: false } } };
 
 beforeEach(async () => {
   await clearAllStores();
@@ -87,25 +165,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('ManageItemsPage names', () => {
+describe('ManageItemsPage rows', () => {
   it('lists each distinct name once, sorted, from the server, deleted lists and local items', async () => {
     serverHas(saved('Milk', 3), saved('Crème', 2), saved('Zucchini'));
     await preserve('Apple');
     await preserve('milk');
-    await db.items.add({
-      id: 'i1',
-      listId: 'l1',
-      name: 'Bread',
-      crossedOffAt: null,
-      favorite: false,
-      version: 1,
-      itemRevision: 1,
-      updatedAt: '2026-02-03T00:00:00.000Z',
-      deletedAt: null,
-    });
+    await putItem('i1', 'l1', 'Bread');
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByRole('list', { name: 'Items' });
 
     await waitFor(() =>
       expect(rowNames()).toEqual([
@@ -118,46 +186,26 @@ describe('ManageItemsPage names', () => {
     );
   });
 
-  it('shows the use count and last-used date without a time for each name', async () => {
+  it('shows plain rows with no table, use counts or dates', async () => {
     serverHas(saved('Milk', 3, '2026-03-05T12:00:00.000Z'));
-    renderPage();
+    const { container } = renderPage();
 
-    const row = (
-      await screen.findByRole('rowheader', { name: 'Milk' })
-    ).closest('tr') as HTMLElement;
+    await screen.findByText('Milk');
 
-    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('3');
-    const date = row.querySelector('time') as HTMLTimeElement;
-    expect(date).toHaveAttribute('datetime', '2026-03-05T12:00:00.000Z');
-    expect(date.textContent).toMatch(/2026/);
-    expect(date.textContent).not.toMatch(/:/);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(container.querySelector('time')).toBeNull();
+    expect(screen.queryByText(/Times used|Last used/)).toBeNull();
+    expect(rows()[0]).toHaveTextContent(/^Milk$/);
   });
 
-  it('keeps the server count and date when a local name duplicates a server name', async () => {
+  it('keeps one row when a local name duplicates a server name', async () => {
     serverHas(saved('Milk', 7));
     await preserve('milk');
     renderPage();
 
-    const row = (
-      await screen.findByRole('rowheader', { name: 'Milk' })
-    ).closest('tr') as HTMLElement;
+    await screen.findByText('Milk');
 
-    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('7');
     expect(rowNames()).toEqual(['Milk']);
-  });
-
-  it('does not invent a date when the stored date is not valid', async () => {
-    serverHas(saved('Milk', 1, 'not a date'));
-    renderPage();
-
-    const row = (
-      await screen.findByRole('rowheader', { name: 'Milk' })
-    ).closest('tr') as HTMLElement;
-
-    expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(
-      'Not available',
-    );
-    expect(row.querySelector('time')).toBeNull();
   });
 
   it("leaves out another household's preserved names", async () => {
@@ -165,7 +213,7 @@ describe('ManageItemsPage names', () => {
     await preserve('Tea', 'h2');
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
     expect(rowNames()).toEqual(['Milk']);
   });
@@ -179,34 +227,33 @@ describe('ManageItemsPage names', () => {
     await preserve('local one');
     await preserve('name-0001');
     await preserve('local two');
-    const { container } = renderPage();
+    renderPage();
 
     await waitFor(
-      () =>
-        expect(container.querySelectorAll('tbody tr')).toHaveLength(
-          SUGGESTIONS_SERVER_LIMIT + 2,
-        ),
-      { timeout: 20_000 },
+      () => expect(rows()).toHaveLength(SUGGESTIONS_SERVER_LIMIT + 2),
+      {
+        timeout: 20_000,
+      },
     );
 
     expect(
       screen.getByText(
-        'Shows up to 2,000 of the most recently used saved names. Older saved names may not appear.',
+        'Shows up to 2,000 of the most recently used saved items. Older saved items may not appear.',
       ),
     ).toBeVisible();
-    expect(screen.getByText('2,002 names')).toBeVisible();
+    expect(screen.getByText('2,002 items')).toBeVisible();
   }, 30_000);
 
   it('does not disclose a cap when the server returned fewer than the limit', async () => {
     serverHas(saved('Milk'));
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
-    expect(screen.queryByText(/Older saved names may not appear/)).toBeNull();
+    expect(screen.queryByText(/Older saved items may not appear/)).toBeNull();
   });
 
-  it('warns that counts and dates of names only on this device may be incomplete', async () => {
+  it('warns that the list may be incomplete when some items exist only on this device', async () => {
     serverHas(saved('Milk'));
     await preserve('Apple');
     renderPage();
@@ -218,22 +265,38 @@ describe('ManageItemsPage names', () => {
     serverHas(saved('Milk'));
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
     expect(screen.queryByText(/may be incomplete/)).toBeNull();
+  });
+
+  it('gives each row a delete button named for the item', async () => {
+    serverHas(saved('Milk'));
+    renderPage();
+
+    const button = await screen.findByRole('button', { name: 'Delete Milk' });
+
+    expect(button).toHaveAttribute('title', 'Delete Milk');
+    expect(button).toHaveClass('icon-button');
   });
 });
 
 describe('ManageItemsPage search', () => {
+  it('labels the search "Search items"', async () => {
+    serverHas(saved('Milk'));
+    renderPage();
+
+    expect(
+      await screen.findByRole('searchbox', { name: 'Search items' }),
+    ).toBeVisible();
+  });
+
   it('matches substrings ignoring case and accents and leaves stored names unchanged', async () => {
     serverHas(saved('Crème'), saved('Creme'), saved('Oat milk'));
     const { user } = renderPage();
-    await screen.findByRole('table');
+    await screen.findByText('Oat milk');
 
-    await user.type(
-      screen.getByRole('searchbox', { name: 'Search item names' }),
-      'CREM',
-    );
+    await user.type(screen.getByRole('searchbox'), 'CREM');
 
     expect(rowNames()).toEqual(['Creme', 'Crème']);
     expect(
@@ -241,30 +304,37 @@ describe('ManageItemsPage search', () => {
     ).toEqual(['Creme', 'Crème', 'Oat milk']);
   });
 
-  it('announces how many names match', async () => {
+  it('counts "3 items" and announces how many items match', async () => {
     serverHas(saved('Crème'), saved('Creme'), saved('Oat milk'));
     const { user } = renderPage();
-    await screen.findByRole('table');
-    expect(screen.getByText('3 names')).toBeVisible();
+    await screen.findByText('Oat milk');
+    expect(screen.getByText('3 items')).toBeVisible();
 
     await user.type(screen.getByRole('searchbox'), 'creme');
 
-    expect(screen.getByText('Showing 2 of 3 names')).toHaveAttribute(
+    expect(screen.getByText('Showing 2 of 3 items')).toHaveAttribute(
       'role',
       'status',
     );
   });
 
+  it('uses the singular for one item', async () => {
+    serverHas(saved('Milk'));
+    renderPage();
+
+    expect(await screen.findByText('1 item')).toBeVisible();
+  });
+
   it('shows a no-match state and clearing the search restores the names and focus', async () => {
     serverHas(saved('Milk'), saved('Tea'));
     const { user } = renderPage();
-    await screen.findByRole('table');
+    await screen.findByText('Tea');
     const search = screen.getByRole('searchbox');
 
     await user.type(search, 'zzz');
 
-    expect(screen.getByText('No item names match "zzz".')).toBeVisible();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('No items match "zzz".')).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Items' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(rowNames()).toEqual(['Milk', 'Tea']);
     expect(search).toHaveValue('');
@@ -275,7 +345,7 @@ describe('ManageItemsPage search', () => {
   it('sends no write while opening, searching and clearing', async () => {
     serverHas(saved('Milk'));
     const { user } = renderPage();
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
     await user.type(screen.getByRole('searchbox'), 'mi');
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
@@ -291,27 +361,26 @@ describe('ManageItemsPage offline', () => {
     await preserve('Apple');
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
     expect(rowNames()).toEqual(['Apple', 'Milk']);
     expect(
       screen.getByText(
-        'You are offline. Showing the item names saved on this device.',
+        'You are offline. Showing the items saved on this device.',
       ),
     ).toBeVisible();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows local names and explains that connecting loads saved names when the server cache is empty', async () => {
+  it('shows local names and explains that connecting loads saved items when the server cache is empty', async () => {
     setOnline(false);
     await preserve('Apple');
     renderPage();
 
-    await screen.findByRole('table');
+    await screen.findByText('Apple');
 
-    expect(rowNames()).toEqual(['Apple']);
     expect(
-      screen.getByText(/Connect to the internet to load saved item names/),
+      screen.getByText(/Connect to the internet to load saved items/),
     ).toBeVisible();
   });
 
@@ -320,9 +389,9 @@ describe('ManageItemsPage offline', () => {
     renderPage();
 
     expect(
-      await screen.findByText(/saved item names could not be loaded/),
+      await screen.findByText(/saved items could not be loaded/),
     ).toBeVisible();
-    expect(screen.queryByText(/No item names yet/)).toBeNull();
+    expect(screen.queryByText(/No items yet/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
@@ -330,15 +399,38 @@ describe('ManageItemsPage offline', () => {
     const online = setOnline(false);
     serverHas(saved('Milk'));
     renderPage();
-    await screen.findByText(/saved item names could not be loaded/);
+    await screen.findByText(/saved items could not be loaded/);
 
     online.mockReturnValue(true);
     act(() => window.dispatchEvent(new Event('online')));
 
-    expect(
-      await screen.findByRole('rowheader', { name: 'Milk' }),
-    ).toBeVisible();
+    expect(await screen.findByText('Milk')).toBeVisible();
     expect(screen.queryByText(/You are offline/)).toBeNull();
+  });
+
+  it('disables the delete buttons and says deleting needs a connection', async () => {
+    setOnline(false);
+    await cache(saved('Milk'));
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+
+    expect(
+      screen.getByText('Deleting items needs a connection.'),
+    ).toBeVisible();
+    expect(trash('Milk')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not mention connections for deleting while online', async () => {
+    serverHas(saved('Milk'));
+    renderPage();
+    await screen.findByText('Milk');
+
+    expect(screen.queryByText(/Deleting items needs/)).toBeNull();
+    expect(trash('Milk')).toHaveAttribute('aria-disabled', 'false');
   });
 });
 
@@ -349,16 +441,16 @@ describe('ManageItemsPage loading and empty', () => {
     renderPage();
 
     expect(await screen.findByRole('status')).toHaveTextContent('Loading…');
-    expect(screen.queryByText(/No item names yet/)).toBeNull();
+    expect(screen.queryByText(/No items yet/)).toBeNull();
     await act(async () => finish(json(200, { suggestions: [] })));
 
-    expect(await screen.findByText(/No item names yet/)).toBeVisible();
+    expect(await screen.findByText(/No items yet/)).toBeVisible();
   });
 
   it('shows the empty state after a successful refresh with no saved or local names', async () => {
     renderPage();
 
-    expect(await screen.findByText(/No item names yet/)).toBeVisible();
+    expect(await screen.findByText(/No items yet/)).toBeVisible();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
@@ -366,10 +458,8 @@ describe('ManageItemsPage loading and empty', () => {
     await preserve('Apple');
     renderPage();
 
-    expect(
-      await screen.findByRole('rowheader', { name: 'Apple' }),
-    ).toBeVisible();
-    expect(screen.queryByText(/No item names yet/)).toBeNull();
+    expect(await screen.findByText('Apple')).toBeVisible();
+    expect(screen.queryByText(/No items yet/)).toBeNull();
   });
 });
 
@@ -383,7 +473,7 @@ describe('ManageItemsPage refresh failures', () => {
     const { user } = renderPage();
 
     expect(
-      await screen.findByText(/The names shown may be out of date/),
+      await screen.findByText(/The items shown may be out of date/),
     ).toBeVisible();
     expect(rowNames()).toEqual(['Milk']);
     fail = false;
@@ -404,14 +494,12 @@ describe('ManageItemsPage refresh failures', () => {
     respondWith(() => (fail ? json(500) : json(200, { suggestions: [] })));
     const { user } = renderPage();
 
-    expect(
-      await screen.findByText(/Could not load saved item names/),
-    ).toBeVisible();
-    expect(screen.queryByText(/No item names yet/)).toBeNull();
+    expect(await screen.findByText(/Could not load saved items/)).toBeVisible();
+    expect(screen.queryByText(/No items yet/)).toBeNull();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText(/No item names yet/)).toBeVisible();
+    expect(await screen.findByText(/No items yet/)).toBeVisible();
   });
 
   it('treats a network failure like a failed refresh', async () => {
@@ -420,7 +508,7 @@ describe('ManageItemsPage refresh failures', () => {
     renderPage();
 
     expect(
-      await screen.findByText(/The names shown may be out of date/),
+      await screen.findByText(/The items shown may be out of date/),
     ).toBeVisible();
   });
 
@@ -429,11 +517,9 @@ describe('ManageItemsPage refresh failures', () => {
     renderPage();
 
     expect(
-      await screen.findByText(
-        /Could not read the item names saved on this device/,
-      ),
+      await screen.findByText(/Could not read the items saved on this device/),
     ).toBeVisible();
-    expect(screen.queryByText(/No item names yet/)).toBeNull();
+    expect(screen.queryByText(/No items yet/)).toBeNull();
   });
 });
 
@@ -447,7 +533,6 @@ describe('ManageItemsPage authorization', () => {
     expect(await screen.findByText(/Access denied/)).toBeVisible();
     expect(screen.queryByText('Milk')).toBeNull();
     expect(screen.queryByText('Apple')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
@@ -462,7 +547,6 @@ describe('ManageItemsPage authorization', () => {
       within(alert).getByRole('link', { name: 'Sign in' }),
     ).toHaveAttribute('href', '/sign-in');
     expect(screen.queryByText('Milk')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] });
   });
 
@@ -471,19 +555,331 @@ describe('ManageItemsPage authorization', () => {
     respondWith(() => json(status));
     await cache(saved('Milk'));
     const { user } = renderPage();
-    await screen.findByRole('rowheader', { name: 'Milk' });
+    await screen.findByText('Milk');
     status = 401;
 
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText(/Your session has expired/)).toBeVisible();
     expect(screen.queryByText('Milk')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('ManageItemsPage deleting a name', () => {
+  it('asks to confirm, then sends DELETE with the encoded name and household header and removes the row', async () => {
+    serverDeletes([saved('Milk'), saved('Oat / milk'), saved('Tea')]);
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+
+    await user.click(trash('Oat / milk'));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete “Oat / milk”?',
+    });
+    expect(
+      within(dialog).getByText(
+        'It will no longer be suggested when adding items.',
+      ),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(rowNames()).toEqual(['Milk', 'Tea']));
+    const call = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit).method === 'DELETE',
+    ) as [string, RequestInit];
+    expect(call[0]).toBe(
+      `/api/suggestions/${encodeURIComponent('Oat / milk')}`,
+    );
+    expect(call[1].headers).toMatchObject({ 'X-Pantry-Household': 'h1' });
+    expect(await db.suggestions.get('oat / milk')).toBeUndefined();
+  });
+
+  it('announces the deletion and moves focus to the next row', async () => {
+    serverDeletes([saved('Milk'), saved('Tea'), saved('Zucchini')]);
+    const { user } = renderPage();
+    await screen.findByText('Zucchini');
+
+    await user.click(trash('Tea'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('“Tea” deleted')).toBeInTheDocument();
+    await waitFor(() => expect(trash('Zucchini')).toHaveFocus());
+  });
+
+  it('moves focus to the previous row when the last row is deleted', async () => {
+    serverDeletes([saved('Milk'), saved('Tea')]);
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+
+    await user.click(trash('Tea'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(trash('Milk')).toHaveFocus());
+  });
+
+  it('moves focus to the search field when no row is left in the results', async () => {
+    serverDeletes([saved('Milk'), saved('Tea')]);
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+    await user.type(screen.getByRole('searchbox'), 'tea');
+
+    await user.click(trash('Tea'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.getByRole('searchbox')).toHaveFocus());
+  });
+
+  it('does nothing when the confirmation is cancelled and returns focus to the trash button', async () => {
+    serverDeletes([saved('Milk')]);
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(rowNames()).toEqual(['Milk']);
+    expect(requests()).toEqual(['GET /api/suggestions']);
+    expect(trash('Milk')).toHaveFocus();
+  });
+
+  it('closes the confirmation on Escape and returns focus to the trash button', async () => {
+    serverDeletes([saved('Milk')]);
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(trash('Milk')).toHaveFocus();
+  });
+
+  it('blocks deleting a name that is on a list, names the lists, and sends no request', async () => {
+    serverDeletes([saved('Milk')]);
+    await putList('a', 'Zoo party');
+    await putList('b', 'Market');
+    await putList('c', 'Gone', '2026-03-01T00:00:00.000Z');
+    await putItem('i1', 'a', 'Milk');
+    await putItem('i2', 'b', 'milk', { crossedOffAt: USED });
+    await putItem('i3', 'c', 'Milk');
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+
+    const dialog = await screen.findByRole('dialog', {
+      name: '“Milk” can’t be deleted',
+    });
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((entry) => entry.textContent),
+    ).toEqual(['Market', 'Zoo party']);
+    expect(
+      within(dialog)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/lists/b', '/lists/a']);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus();
+    expect(requests()).toEqual(['GET /api/suggestions']);
+  });
+
+  it('links each list the local check finds by its name and id, sorted by name', async () => {
+    serverDeletes([saved('jjj')]);
+    await putList('id-zeta', 'Zeta');
+    await putList('id-alpha', 'Alpha');
+    await putItem('i1', 'id-zeta', 'jjj');
+    await putItem('i2', 'id-alpha', 'jjj');
+    const { user } = renderPage();
+    await screen.findByText('jjj');
+
+    await user.click(trash('jjj'));
+
+    const dialog = await screen.findByRole('dialog');
+    const links = within(dialog).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(['Alpha', 'Zeta']);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/lists/id-alpha',
+      '/lists/id-zeta',
+    ]);
+  });
+
+  it('follows a list link: closes the dialog and opens the list with the item name in router state', async () => {
+    serverDeletes([saved('Milk')]);
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk');
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.click(within(dialog).getByRole('link', { name: 'Market' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Opened list a highlighting Milk')).toBeVisible();
+  });
+
+  it('keeps the list links reachable by keyboard after the Close button', async () => {
+    serverDeletes([saved('Milk')]);
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk');
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus();
+
+    await user.tab({ shift: true });
+
+    expect(within(dialog).getByRole('link', { name: 'Market' })).toHaveFocus();
+  });
+
+  it('closes the blocked dialog and returns focus to the trash button', async () => {
+    serverDeletes([saved('Milk')]);
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk');
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trash('Milk')).toHaveFocus();
+    expect(rowNames()).toEqual(['Milk']);
+  });
+
+  it('ignores removed items and deleted lists when checking', async () => {
+    serverDeletes([saved('Milk')]);
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk', { deletedAt: USED });
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Delete “Milk”?' }),
+    ).toBeVisible();
+  });
+
+  it('shows the server lists when the server answers 409', async () => {
+    serverDeletes([saved('Milk')], () =>
+      json(409, {
+        error: {
+          code: 'name_in_use',
+          message: 'in use',
+          details: {
+            code: 'nameInUse',
+            lists: [
+              { id: 'server-costco', name: 'Costco' },
+              { id: 'server-market', name: 'Market' },
+            ],
+          },
+        },
+      }),
+    );
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    const dialog = await screen.findByRole('dialog', {
+      name: '“Milk” can’t be deleted',
+    });
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((entry) => entry.textContent),
+    ).toEqual(['Costco', 'Market']);
+    expect(
+      within(dialog)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/lists/server-costco', '/lists/server-market']);
+    expect(rowNames()).toEqual(['Milk']);
+  });
+
+  it('treats 404 as already deleted', async () => {
+    serverDeletes([saved('Milk'), saved('Tea')], () =>
+      json(404, { error: { code: 'not_found' } }),
+    );
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(rowNames()).toEqual(['Tea']));
+    expect(screen.getByText('“Milk” deleted')).toBeInTheDocument();
+  });
+
+  it('shows an alert and keeps the row when the delete fails', async () => {
+    serverDeletes([saved('Milk')], () => json(500));
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    expect(
+      await screen.findByText('Could not delete “Milk”. Please try again.'),
+    ).toHaveAttribute('role', 'alert');
+    expect(rowNames()).toEqual(['Milk']);
+    expect(trash('Milk')).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('disables that row’s button while its delete is in flight', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    serverDeletes(
+      [saved('Milk'), saved('Tea')],
+      () => new Promise<Response>((resolve) => (finish = resolve)),
+    );
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(trash('Milk')).toHaveAttribute('aria-disabled', 'true'),
+    );
+    expect(trash('Tea')).toHaveAttribute('aria-disabled', 'false');
+    await act(async () => finish(new Response(null, { status: 204 })));
+    await waitFor(() => expect(rowNames()).toEqual(['Tea']));
+  });
+
+  it('does not bring a deleted name back from a removed item', async () => {
+    serverDeletes([saved('Milk'), saved('Tea')]);
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk', { deletedAt: USED });
+    const { user } = renderPage();
+    await screen.findByText('Tea');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(rowNames()).toEqual(['Tea']));
+    expect(screen.queryByText('Milk')).toBeNull();
+  });
+
+  it('also forgets the name preserved for this household', async () => {
+    serverDeletes([saved('Milk')]);
+    await preserve('milk');
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(trash('Milk'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(db.preservedNames.count()).resolves.toBe(0));
   });
 });
 
 describe('ManageItemsPage accessibility', () => {
-  it('has a level-one heading, a labelled search, a captioned table with headers and a way back', async () => {
+  it('has a level-one heading, a labelled search, a named list and a way back', async () => {
     serverHas(saved('Milk'));
     renderPage();
 
@@ -491,58 +887,46 @@ describe('ManageItemsPage accessibility', () => {
       await screen.findByRole('heading', { level: 1, name: 'Manage items' }),
     ).toBeVisible();
     expect(
-      await screen.findByRole('searchbox', { name: 'Search item names' }),
+      await screen.findByRole('searchbox', { name: 'Search items' }),
     ).toBeVisible();
-    const table = screen.getByRole('table', {
-      name: 'Item names with how often and when each was last used',
-    });
-    expect(
-      within(table)
-        .getAllByRole('columnheader')
-        .map((header) => header.textContent),
-    ).toEqual(['Name', 'Times used', 'Last used']);
-    expect(screen.getByRole('link', { name: 'Back to lists' })).toHaveAttribute(
-      'href',
-      '/lists',
-    );
+    expect(screen.getByRole('list', { name: 'Items' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
   });
 
-  it('returns to the lists screen from the back link', async () => {
+  it('returns to the lists screen from the back button', async () => {
     const { user } = renderPage();
     await screen.findByRole('heading', { name: 'Manage items' });
 
-    await user.click(screen.getByRole('link', { name: 'Back to lists' }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(screen.getByText('Lists screen')).toBeVisible();
   });
 
-  it('can be used by keyboard alone: back link, then search, then clear', async () => {
+  it('can be used by keyboard alone: back, search, clear, then a delete button', async () => {
     serverHas(saved('Milk'));
     const { user } = renderPage();
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
 
     await user.tab();
-    expect(screen.getByRole('link', { name: 'Back to lists' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('searchbox')).toHaveFocus();
     await user.keyboard('mi');
     await user.tab();
     expect(screen.getByRole('button', { name: 'Clear search' })).toHaveFocus();
     await user.keyboard('{Enter}');
-
-    expect(screen.getByRole('searchbox')).toHaveValue('');
     expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.tab();
+    expect(trash('Milk')).toHaveFocus();
   });
 
   it('has no axe violations with names and a search term', async () => {
     serverHas(saved('Crème'), saved('Creme'), saved('Milk'));
     const { user, container } = renderPage();
-    await screen.findByRole('table');
+    await screen.findByText('Milk');
     await user.type(screen.getByRole('searchbox'), 'cre');
 
-    const results = await axe.run(container, {
-      rules: { 'color-contrast': { enabled: false } },
-    });
+    const results = await axe.run(container, axeOptions);
 
     expect(results.violations).toEqual([]);
   });
@@ -553,9 +937,33 @@ describe('ManageItemsPage accessibility', () => {
     const { container } = renderPage();
     await screen.findByText(/may be out of date/);
 
-    const results = await axe.run(container, {
-      rules: { 'color-contrast': { enabled: false } },
-    });
+    const results = await axe.run(container, axeOptions);
+
+    expect(results.violations).toEqual([]);
+  });
+
+  it('has no axe violations with the confirmation open', async () => {
+    serverHas(saved('Milk'));
+    const { user, container } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+    await screen.findByRole('dialog');
+
+    const results = await axe.run(container, axeOptions);
+
+    expect(results.violations).toEqual([]);
+  });
+
+  it('has no axe violations with the blocked dialog open', async () => {
+    serverHas(saved('Milk'));
+    await putList('a', 'Market');
+    await putItem('i1', 'a', 'Milk');
+    const { user, container } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(trash('Milk'));
+    await screen.findByRole('dialog');
+
+    const results = await axe.run(container, axeOptions);
 
     expect(results.violations).toEqual([]);
   });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { THEME_SURFACES } from '../services/colorMath';
 
 const css = readFileSync(join(import.meta.dirname, 'theme.css'), 'utf8');
 
@@ -52,6 +53,9 @@ const PAIRS: ReadonlyArray<[string, string, number]> = [
   ['color-on-primary', 'color-primary', 4.5],
   ['color-primary', 'color-surface', 3],
   ['color-error', 'color-surface', 4.5],
+  ['color-warning', 'color-bg', 3],
+  ['color-warning', 'color-surface', 3],
+  ['color-warning', 'color-row', 3],
   ['color-error', 'color-bg', 4.5],
   ['color-border', 'color-bg', 3],
   ['color-focus', 'color-bg', 3],
@@ -101,6 +105,33 @@ describe('theme tokens', () => {
       /:root,\s*:root\[data-theme='dark'\],\s*:root\[data-theme='light'\]\s*\{[^}]*--tint-red:\s*Canvas/,
     );
   });
+
+  it.each([
+    ['the default block', css.slice(0, lightStart)],
+    ['the light preference', css.slice(lightStart, explicitDarkStart)],
+    [
+      'an explicit Dark choice',
+      css.slice(explicitDarkStart, explicitLightStart),
+    ],
+    ['an explicit Light choice', css.slice(explicitLightStart, forcedStart)],
+    ['forced-colours mode', css.slice(forcedStart)],
+  ])('defaults the accent to the primary colours in %s', (_name, block) => {
+    expect(block).toContain('--color-accent: var(--color-primary);');
+    expect(block).toContain('--color-on-accent: var(--color-on-primary);');
+  });
+
+  it.each([
+    ['dark', dark],
+    ['light', light],
+  ] as const)(
+    'matches the %s surfaces the accent contrast check assumes',
+    (name, tokens) => {
+      expect(THEME_SURFACES[name]).toEqual({
+        bg: tokens['color-bg'],
+        row: tokens['color-row'],
+      });
+    },
+  );
 
   describe.each([
     ['dark', dark],

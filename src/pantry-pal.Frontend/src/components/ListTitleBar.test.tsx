@@ -235,7 +235,7 @@ describe('ListTitleBar colour', () => {
     'tints the title bar with the %s palette key',
     (color) => {
       const { container } = renderActions({ color });
-      expect(container.firstElementChild).toHaveClass(
+      expect(container.querySelector('.items-title-bar')).toHaveClass(
         'items-title-bar',
         'tint',
         `tint--${color}`,
@@ -250,7 +250,9 @@ describe('ListTitleBar colour', () => {
     const { container } = renderActions({
       color: color as ShoppingList['color'],
     });
-    expect(container.firstElementChild?.className).toBe('items-title-bar');
+    expect(container.querySelector('.items-title-bar')?.className).toBe(
+      'items-title-bar',
+    );
   });
 
   it('lists the six colours and no colour as radios and checks only the current one', async () => {

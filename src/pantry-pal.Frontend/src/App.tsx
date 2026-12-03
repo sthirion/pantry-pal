@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -7,10 +8,18 @@ import { ListsLayout } from './pages/ListsLayout';
 import { ListsPage } from './pages/ListsPage';
 import { ManageItemsPage } from './pages/ManageItemsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { SettingsPage } from './pages/SettingsPage';
+import {
+  NotificationsPage,
+  PlaceholderPage,
+  ThemesPage,
+} from './pages/SettingsPages';
 import { SignInPage } from './pages/SignInPage';
 
 export function App() {
+  const { t } = useTranslation();
+  const placeholder = (path: string, key: string) => (
+    <Route path={path} element={<PlaceholderPage title={t(key)} />} />
+  );
   return (
     <ErrorBoundary>
       <Routes>
@@ -22,7 +31,20 @@ export function App() {
               <Route path="/lists" element={<ListsPage />} />
               <Route path="/lists/:listId" element={<ItemsPage />} />
             </Route>
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route
+              path="/settings"
+              element={<Navigate to="/settings/themes" replace />}
+            />
+            <Route path="/settings/themes" element={<ThemesPage />} />
+            <Route
+              path="/settings/notifications"
+              element={<NotificationsPage />}
+            />
+            {placeholder('/settings/font-size', 'nav.fontSize')}
+            {placeholder('/settings/scanner', 'nav.scanner')}
+            {placeholder('/account/profile', 'nav.profile')}
+            {placeholder('/account/credentials', 'nav.credentials')}
+            {placeholder('/manage/lists', 'nav.lists')}
             <Route path="/manage-items" element={<ManageItemsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

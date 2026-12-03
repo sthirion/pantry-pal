@@ -85,13 +85,17 @@ describe('routing and session guard', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     renderApp('/lists');
     expect(
-      await screen.findByRole('button', { name: 'Offline details' }),
+      await screen.findByRole('button', { name: 'Offline', exact: true }),
     ).toBeVisible();
+    expect(
+      screen.queryByRole('img', { name: 'Online' }),
+    ).not.toBeInTheDocument();
     online.mockReturnValue(true);
     act(() => window.dispatchEvent(new Event('online')));
     expect(
-      screen.queryByRole('button', { name: 'Offline details' }),
+      screen.queryByRole('button', { name: 'Offline', exact: true }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Online' })).toBeVisible();
   });
 
   it('shows a loading state while the session is checked', () => {
@@ -116,21 +120,24 @@ describe('routing and session guard', () => {
       await screen.findByRole('heading', { name: 'Lists' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Sam (The Smiths)' }),
+      screen.getByRole('button', { name: 'Account menu for Sam' }),
     ).toBeVisible();
   });
 
-  it('opens Manage items from the Lists screen link for a signed-in user', async () => {
+  it('opens Manage items from the account menu for a signed-in user', async () => {
     server.signedIn = true;
     server.suggestionsStatus = 200;
     const user = renderApp('/lists');
 
-    await user.click(await screen.findByRole('link', { name: 'Manage items' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Account menu for Sam' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Items' }));
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Manage items' }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/No item names yet/)).toBeVisible();
+    expect(await screen.findByText(/No items yet/)).toBeVisible();
   });
 
   it('sends a signed-out visitor from Manage items to the sign-in screen without showing it', async () => {
@@ -276,13 +283,13 @@ describe('sign out', () => {
     server.signedIn = true;
     const user = renderApp('/lists');
     const account = await screen.findByRole('button', {
-      name: 'Sam (The Smiths)',
+      name: 'Account menu for Sam',
     });
 
     expect(account).toHaveAttribute('aria-expanded', 'false');
     await user.click(account);
     expect(account).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'Profile' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(account).toHaveFocus();
     expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
@@ -293,7 +300,7 @@ describe('sign out', () => {
     const clear = vi.spyOn(localData, 'clearLocalData').mockResolvedValue();
     const user = renderApp('/lists');
     await user.click(
-      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+      await screen.findByRole('button', { name: 'Account menu for Sam' }),
     );
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(
@@ -307,7 +314,7 @@ describe('sign out', () => {
     vi.spyOn(localData, 'clearLocalData').mockRejectedValue(new Error('boom'));
     const user = renderApp('/lists');
     await user.click(
-      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+      await screen.findByRole('button', { name: 'Account menu for Sam' }),
     );
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -322,7 +329,7 @@ describe('sign out', () => {
     const clear = vi.spyOn(localData, 'clearLocalData').mockResolvedValue();
     const user = renderApp('/lists');
     await user.click(
-      await screen.findByRole('button', { name: 'Sam (The Smiths)' }),
+      await screen.findByRole('button', { name: 'Account menu for Sam' }),
     );
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('alert')).toBeVisible();

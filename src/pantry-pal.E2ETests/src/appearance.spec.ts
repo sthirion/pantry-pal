@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import {
@@ -11,22 +13,14 @@ import {
 
 const BREAKPOINT = 1024;
 const NARROW_WIDTH = BREAKPOINT - 1;
-const BACKGROUND_ASSET_URLS = [
-  '/backgrounds/spring.svg',
-  '/backgrounds/summer.svg',
-  '/backgrounds/autumn.svg',
-  '/backgrounds/winter.svg',
-  '/backgrounds/valentines.svg',
-  '/backgrounds/easter.svg',
-  '/backgrounds/memorial-day.svg',
-  '/backgrounds/independence-day.svg',
-  '/backgrounds/friends-day.svg',
-  '/backgrounds/labor-day.svg',
-  '/backgrounds/halloween.svg',
-  '/backgrounds/thanksgiving.svg',
-  '/backgrounds/christmas.svg',
-  '/backgrounds/new-year.svg',
-] as const;
+// The seasonal pictures are replaced over time, so their names and types are read from the files the app ships.
+const BACKGROUNDS_DIR = fileURLToPath(
+  new URL('../../pantry-pal.Frontend/public/backgrounds/', import.meta.url),
+);
+const BACKGROUND_ASSET_URLS = readdirSync(BACKGROUNDS_DIR)
+  .filter((file) => /\.(svg|jpe?g|png|webp|avif)$/i.test(file))
+  .sort()
+  .map((file) => `/backgrounds/${file}`);
 const wideContext = {
   viewport: { width: 1280, height: 800 },
   isMobile: false,
@@ -67,13 +61,16 @@ const offlineProblem = (page: Page): Locator =>
 const backgroundImage = (page: Page): Locator =>
   page.locator('.app-background__image');
 
-async function openSettings(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+async function openSettings(
+  page: Page,
+  screen: 'Themes' | 'Notifications' = 'Themes',
+): Promise<void> {
+  await page.getByRole('button', { name: /^Account menu for / }).click();
+  await page.getByRole('menuitem', { name: screen, exact: true }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Settings' }),
+    page.getByRole('heading', { level: 1, name: screen }),
   ).toBeVisible();
 }
-
 async function readAppearance(page: Page): Promise<ServerAppearance> {
   const response = await page.request.get('/api/appearance');
   expect(response.status()).toBe(200);
@@ -161,40 +158,43 @@ test.describe('Appearance settings @TEST', () => {
   test('all bundled background images decode in the browser', async ({
     page,
   }) => {
+    expect(BACKGROUND_ASSET_URLS.length).toBeGreaterThan(0);
     for (const url of BACKGROUND_ASSET_URLS) {
       expect(await imageLoadsInBrowser(page, url), url).not.toBeNull();
     }
   });
 
-  test('member sees the notification and appearance sections on the Settings page', async ({
+  test('member sees the notification switch on the Notifications screen', async ({
     page,
   }) => {
-    // Given
+    // When
+    await openSettings(page, 'Notifications');
+
+    // Then
+    await expect(
+      page.getByRole('switch', { name: 'Notify me about list changes' }),
+    ).toBeVisible();
+  });
+
+  test('member sees the appearance settings on the Themes screen', async ({
+    page,
+  }) => {
     // When
     await openSettings(page);
 
     // Then
     await expect(
-      page.getByRole('region', { name: 'Notifications' }),
+      page.getByRole('group', { name: 'Color theme on this device' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('switch', { name: 'Notify me about list changes' }),
-    ).toBeVisible();
-    const appearance = page.getByRole('region', { name: 'Appearance' });
-    await expect(appearance).toBeVisible();
-    await expect(
-      appearance.getByRole('group', { name: 'Color theme on this device' }),
+      page.getByRole('group', { name: 'Household background' }),
     ).toBeVisible();
     await expect(
-      appearance.getByRole('group', { name: 'Household background' }),
-    ).toBeVisible();
-    await expect(
-      appearance.getByRole('group', {
+      page.getByRole('group', {
         name: 'Hemisphere for seasonal backgrounds',
       }),
     ).toBeVisible();
   });
-
   test('member chooses a device theme that applies at once and persists across reloads without touching the household', async ({
     page,
   }) => {
@@ -472,7 +472,7 @@ test.describe('Appearance settings @TEST', () => {
         const imageId = saved.background.imageId;
         if (mode === 'seasonal') {
           expect(
-            await imageLoadsInBrowser(page, '/backgrounds/spring.svg'),
+            await imageLoadsInBrowser(page, BACKGROUND_ASSET_URLS[0]!),
           ).not.toBeNull();
         } else if (imageId !== null) {
           await expectUploadedImageLoadsInBrowser(page, imageId);
@@ -539,7 +539,7 @@ test.describe('Appearance settings @TEST', () => {
         const imageId = saved.background.imageId;
         if (mode === 'seasonal') {
           expect(
-            await imageLoadsInBrowser(page, '/backgrounds/spring.svg'),
+            await imageLoadsInBrowser(page, BACKGROUND_ASSET_URLS[0]!),
           ).not.toBeNull();
         } else if (imageId !== null) {
           await expectUploadedImageLoadsInBrowser(page, imageId);

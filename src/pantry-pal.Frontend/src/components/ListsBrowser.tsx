@@ -1,11 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { RefObject } from 'react';
-import * as addIcon from '@fortawesome/free-solid-svg-icons/faPlus';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import type { RefObject } from 'react';
 import { useListActions } from '../hooks/useListActions';
 import type { ListsState } from '../hooks/useLists';
 import { useRowReorder } from '../hooks/useRowReorder';
+import { useStuck } from '../hooks/useStuck';
 import { CreateListForm } from './CreateListForm';
 import { ListRow } from './ListRow';
 
@@ -26,15 +24,7 @@ export function ListsBrowser({
   const { t } = useTranslation();
   const { loaded, error, summaries } = state;
   const actions = useListActions();
-  const [creating, setCreating] = useState(false);
-  const [mobile, setMobile] = useState(
-    () => window.matchMedia?.('(max-width: 600px)').matches ?? false,
-  );
-  const formId = useId();
-  const dialogTitleId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const addRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const { sentinelRef, stuck } = useStuck<HTMLDivElement>();
   const lists = summaries.map((s) => s.list);
   const reorder = useRowReorder(lists, actions.move, {
     moved: (list, place, count) =>
@@ -42,42 +32,14 @@ export function ListsBrowser({
     failed: (list) => t('lists.move.failed', { name: list.name }),
   });
 
-  useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 600px)');
-    if (!query) return;
-    const update = () => setMobile(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-
-  useEffect(() => {
-    if (!creating || !loaded || error) return;
-    const dialog = mobile ? dialogRef.current : null;
-    dialog?.showModal();
-    inputRef.current?.focus();
-    return () => dialog?.close();
-  }, [creating, loaded, error, mobile]);
-
-  const closeForm = () => {
-    dialogRef.current?.close();
-    setCreating(false);
-    addRef.current?.focus();
-  };
-
-  const form = (
-    <CreateListForm
-      lists={lists}
-      onCreate={actions.create}
-      inputRef={inputRef}
-      onCreated={mobile ? closeForm : undefined}
-      onCancel={mobile ? closeForm : undefined}
-    />
-  );
-
   return (
     <>
-      <div className="lists-title-bar">
+      <div ref={sentinelRef} className="stuck-sentinel" aria-hidden="true" />
+      <div
+        className={
+          stuck ? 'lists-title-bar lists-title-bar--stuck' : 'lists-title-bar'
+        }
+      >
         <h1
           id={headingId}
           ref={headingRef}
@@ -85,35 +47,7 @@ export function ListsBrowser({
         >
           {t('lists.title')}
         </h1>
-        {loaded && !error && (
-          <button
-            ref={addRef}
-            type="button"
-            className="icon-button"
-            aria-label={t('lists.create.open')}
-            title={t('lists.create.open')}
-            aria-expanded={creating}
-            aria-controls={formId}
-            aria-haspopup={mobile ? 'dialog' : undefined}
-            onClick={() => setCreating((open) => !open)}
-          >
-            <svg
-              viewBox={`0 0 ${addIcon.width} ${addIcon.height}`}
-              width="20"
-              height="20"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <path d={addIcon.svgPathData} />
-            </svg>
-          </button>
-        )}
       </div>
-      <p className="manage-link">
-        <Link to="/manage-items" tabIndex={0}>
-          {t('lists.manage')}
-        </Link>
-      </p>
       {!loaded && (
         <p role="status" aria-busy="true">
           {t('common.loading')}
@@ -126,25 +60,7 @@ export function ListsBrowser({
       )}
       {loaded && !error && (
         <>
-          {mobile ? (
-            <dialog
-              ref={dialogRef}
-              id={formId}
-              className="create-list-dialog"
-              aria-labelledby={dialogTitleId}
-              onCancel={(event) => {
-                event.preventDefault();
-                closeForm();
-              }}
-            >
-              <h2 id={dialogTitleId}>{t('lists.create.open')}</h2>
-              {form}
-            </dialog>
-          ) : (
-            <div id={formId} hidden={!creating}>
-              {form}
-            </div>
-          )}
+          <CreateListForm lists={lists} onCreate={actions.create} />
           {summaries.length === 0 ? (
             <p>{t('lists.empty')}</p>
           ) : (

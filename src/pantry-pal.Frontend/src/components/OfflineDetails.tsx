@@ -1,27 +1,33 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
+import type { OfflineNotice } from '../hooks/useOfflineNotice';
+import { OFFLINE_NOTICE_ID } from './SyncStatus';
 
-export function OfflineDetails() {
+function focusIsVisible(element: HTMLElement) {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
+/** The offline symbol in the header. Pressing it shows the offline notice under the header again. */
+export function OfflineDetails({ notice }: { notice: OfflineNotice }) {
   const { t } = useTranslation();
-  const id = useId();
-  const popup = useDismissiblePopup();
-
+  const tipId = useId();
   return (
-    <div
-      className="offline-details"
-      onBlur={popup.onBlur}
-      onKeyDown={popup.onKeyDown}
-    >
+    <span className="status-icon">
       <button
-        ref={popup.triggerRef}
         type="button"
         className="icon-button"
-        aria-label={t('sync.offlineDetails')}
-        aria-expanded={popup.open}
-        aria-controls={popup.open ? id : undefined}
-        onPointerDown={popup.onTriggerPointerDown}
-        onClick={() => (popup.open ? popup.close(true) : popup.setOpen(true))}
+        aria-label={t('sync.offlineLabel')}
+        aria-describedby={`${OFFLINE_NOTICE_ID} ${tipId}`}
+        onFocus={(event) => {
+          // Keyboard focus holds the notice open; a mouse click leaves focus behind and must not.
+          if (focusIsVisible(event.currentTarget)) notice.setPaused(true);
+        }}
+        onBlur={() => notice.setPaused(false)}
+        onClick={notice.show}
       >
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <path
@@ -33,25 +39,9 @@ export function OfflineDetails() {
           />
         </svg>
       </button>
-      {popup.open && (
-        <div
-          id={id}
-          ref={popup.panelRef}
-          role="dialog"
-          aria-label={t('sync.offlineDetails')}
-          className="popup offline-details__panel"
-        >
-          <p>{t('sync.offline')}</p>
-          <button
-            ref={popup.closeRef}
-            type="button"
-            className="button button--secondary"
-            onClick={() => popup.close(true)}
-          >
-            {t('sync.close')}
-          </button>
-        </div>
-      )}
-    </div>
+      <span id={tipId} role="tooltip" className="status-icon__tip">
+        {t('sync.offlineLabel')}
+      </span>
+    </span>
   );
 }

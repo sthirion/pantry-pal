@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { displayName } from '@pantry-pal/shared';
 import type { ItemTransferAction, ListItem } from '@pantry-pal/shared';
 import type { DestinationList, ItemLock } from '../hooks/useTransfers';
+import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
 import { useRowDrag } from '../hooks/useRowDrag';
 import { ITEM_NAME_MAX, validateItemRename } from '../services/itemsView';
 import type { MoveDirection, RowControls } from '../services/ordering';
+import { FlyoutMenu } from './FlyoutMenu';
 import { TransferChooser } from './TransferChooser';
 
 /** Copy and move to another list; omitted where an item cannot be transferred. */
@@ -27,6 +29,8 @@ interface Props {
   item: ListItem;
   allItems: readonly ListItem[];
   highlighted: boolean;
+  /** False when the highlight only marks where the member landed, so the "already on the list" note is left out. */
+  highlightNote?: boolean;
   onToggle: (item: ListItem) => Promise<unknown>;
   onRename: (item: ListItem, name: string) => Promise<unknown>;
   /** Sets the favourite flag the member chose in the menu (the opposite of the row's current state). */
@@ -45,6 +49,7 @@ export function ItemRow({
   item,
   allItems,
   highlighted,
+  highlightNote = true,
   onToggle,
   onRename,
   onFavorite,
@@ -55,18 +60,16 @@ export function ItemRow({
 }: Props) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>('view');
-  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useDismissiblePopup();
   const [chooser, setChooser] = useState<ItemTransferAction | null>(null);
   const [name, setName] = useState(item.name);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
   const errorId = useId();
-  const menuId = useId();
   const stateId = useId();
   const favoriteId = useId();
   const lockId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   // The favourite value the member asked for while the menu trigger still has to get its focus back.
   const focusAfterFavorite = useRef<boolean | null>(null);
@@ -108,31 +111,29 @@ export function ItemRow({
   useEffect(() => {
     if (focusAfterFavorite.current === item.favorite) {
       focusAfterFavorite.current = null;
-      menuTriggerRef.current?.focus();
+      menu.triggerRef.current?.focus();
     }
-  }, [item.favorite]);
+  }, [item.favorite, menu.triggerRef]);
 
   // Re-sorting moves the row's DOM node, which drops focus, so the menu trigger takes it back.
   useEffect(() => {
     if (focusAfterMove.current) {
       focusAfterMove.current = false;
-      menuTriggerRef.current?.focus();
+      menu.triggerRef.current?.focus();
     }
-  }, [item.position]);
+  }, [item.position, menu.triggerRef]);
 
   const step = async (direction: MoveDirection) => {
     if (!move) return;
     focusAfterMove.current = true;
-    setMenuOpen(false);
-    menuTriggerRef.current?.focus();
+    menu.close(true);
     if (!(await move.onStep(item, direction))) focusAfterMove.current = false;
   };
 
   const toggleFavorite = async () => {
     const favorite = !item.favorite;
     focusAfterFavorite.current = favorite;
-    setMenuOpen(false);
-    menuTriggerRef.current?.focus();
+    menu.close(true);
     try {
       await onFavorite(item, favorite);
     } catch {
@@ -147,19 +148,19 @@ export function ItemRow({
   };
 
   const openChooser = (action: ItemTransferAction) => {
-    setMenuOpen(false);
+    menu.close(false);
     setChooser(action);
   };
 
   const closeChooser = () => {
     setChooser(null);
-    menuTriggerRef.current?.focus();
+    menu.triggerRef.current?.focus();
   };
 
   const startRename = () => {
     setName(item.name);
     setError(null);
-    setMenuOpen(false);
+    menu.close(false);
     setMode('rename');
   };
 
@@ -280,28 +281,90 @@ export function ItemRow({
             {t('items.favoriteState')}
           </span>
         )}
-        {highlighted && (
+        {highlighted && highlightNote && (
           <span role="status" className="muted">
             {t('items.alreadyOnList')}
           </span>
         )}
       </button>
-      <button
-        type="button"
-        ref={menuTriggerRef}
-        className="button button--secondary"
-        aria-haspopup="true"
-        aria-expanded={menuOpen}
-        aria-controls={menuOpen ? menuId : undefined}
-        aria-disabled={recoveryLocked || undefined}
-        aria-describedby={transferLocked ? lockId : undefined}
-        aria-label={t('items.menu.button', { name: item.name })}
-        onClick={() => {
-          if (!recoveryLocked) setMenuOpen((open) => !open);
-        }}
+      <FlyoutMenu
+        menu={menu}
+        triggerClassName="icon-button"
+        label={t('items.menu.button', { name: item.name })}
+        trigger={<span aria-hidden="true">{'\u22EF'}</span>}
+        inert={recoveryLocked}
+        describedBy={transferLocked ? lockId : undefined}
       >
-        ⋯
-      </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="flyout__item"
+          onClick={startRename}
+        >
+          {t('items.rename.short')}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="flyout__item"
+          onClick={() => void toggleFavorite()}
+        >
+          {t(item.favorite ? 'items.favorite.remove' : 'items.favorite.add')}
+        </button>
+        {move && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              className="flyout__item"
+              disabled={!move.canMoveUp}
+              onClick={() => void step('up')}
+            >
+              {t('items.move.up')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flyout__item"
+              disabled={!move.canMoveDown}
+              onClick={() => void step('down')}
+            >
+              {t('items.move.down')}
+            </button>
+          </>
+        )}
+        {transfer && !transferLocked && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              className="flyout__item"
+              aria-label={t('items.transfer.copy.label', { name: item.name })}
+              onClick={() => openChooser('copy')}
+            >
+              {t('items.transfer.copy.short')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flyout__item"
+              aria-label={t('items.transfer.move.label', { name: item.name })}
+              onClick={() => openChooser('move')}
+            >
+              {t('items.transfer.move.short')}
+            </button>
+          </>
+        )}
+        <div role="separator" className="flyout__separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className="flyout__item flyout__item--danger"
+          onClick={() => void onDelete(item)}
+        >
+          {t('items.delete.short')}
+        </button>
+      </FlyoutMenu>
       {lock && (
         <p id={lockId} role="status" className="muted item-row__lock">
           {t(
@@ -311,71 +374,6 @@ export function ItemRow({
             { list: lock.listName ?? t('items.transfer.unnamedList') },
           )}
         </p>
-      )}
-      {menuOpen && !recoveryLocked && (
-        <div id={menuId} className="list-row__actions">
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={startRename}
-          >
-            {t('items.rename.short')}
-          </button>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => void toggleFavorite()}
-          >
-            {t(item.favorite ? 'items.favorite.remove' : 'items.favorite.add')}
-          </button>
-          {move && (
-            <>
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={!move.canMoveUp}
-                onClick={() => void step('up')}
-              >
-                {t('items.move.up')}
-              </button>
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={!move.canMoveDown}
-                onClick={() => void step('down')}
-              >
-                {t('items.move.down')}
-              </button>
-            </>
-          )}
-          {transfer && !transferLocked && (
-            <>
-              <button
-                type="button"
-                className="button button--secondary"
-                aria-label={t('items.transfer.copy.label', { name: item.name })}
-                onClick={() => openChooser('copy')}
-              >
-                {t('items.transfer.copy.short')}
-              </button>
-              <button
-                type="button"
-                className="button button--secondary"
-                aria-label={t('items.transfer.move.label', { name: item.name })}
-                onClick={() => openChooser('move')}
-              >
-                {t('items.transfer.move.short')}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => void onDelete(item)}
-          >
-            {t('items.delete.short')}
-          </button>
-        </div>
       )}
       {chooser && transfer && !transferLocked && (
         <TransferChooser

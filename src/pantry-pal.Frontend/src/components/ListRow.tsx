@@ -1,10 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { ShoppingList } from '@pantry-pal/shared';
+import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
 import { useRowDrag } from '../hooks/useRowDrag';
 import { tintClasses } from '../services/listsView';
 import type { MoveDirection, RowControls } from '../services/ordering';
+import { FlyoutMenu } from './FlyoutMenu';
 
 interface Props {
   readonly list: ShoppingList;
@@ -17,9 +19,7 @@ interface Props {
 export function ListRow({ list, remaining, selected = false, move }: Props) {
   const { t } = useTranslation();
   const tint = tintClasses(list.color);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuId = useId();
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menu = useDismissiblePopup();
   // Set while a Move up / Move down waits for the row to render at its new place.
   const focusAfterMove = useRef(false);
   const {
@@ -38,15 +38,14 @@ export function ListRow({ list, remaining, selected = false, move }: Props) {
   useEffect(() => {
     if (focusAfterMove.current) {
       focusAfterMove.current = false;
-      menuTriggerRef.current?.focus();
+      menu.triggerRef.current?.focus();
     }
-  }, [list.position]);
+  }, [list.position, menu.triggerRef]);
 
   const step = async (direction: MoveDirection) => {
     if (!move) return;
     focusAfterMove.current = true;
-    setMenuOpen(false);
-    menuTriggerRef.current?.focus();
+    menu.close(true);
     if (!(await move.onStep(list, direction))) focusAfterMove.current = false;
   };
 
@@ -67,6 +66,8 @@ export function ListRow({ list, remaining, selected = false, move }: Props) {
         className="list-row__link"
         aria-current={selected ? 'page' : undefined}
         tabIndex={0}
+        // A link drags its URL; the row is dragged instead, as for items.
+        draggable={move ? false : undefined}
       >
         <span className="list-row__name">{list.name}</span>{' '}
         {list.favorite && (
@@ -91,40 +92,31 @@ export function ListRow({ list, remaining, selected = false, move }: Props) {
         </span>
       </Link>
       {move && (
-        <>
+        <FlyoutMenu
+          menu={menu}
+          triggerClassName="icon-button"
+          label={t('lists.move.button', { name: list.name })}
+          trigger={<span aria-hidden="true">⋯</span>}
+        >
           <button
             type="button"
-            ref={menuTriggerRef}
-            className="icon-button"
-            aria-haspopup="true"
-            aria-expanded={menuOpen}
-            aria-controls={menuOpen ? menuId : undefined}
-            aria-label={t('lists.move.button', { name: list.name })}
-            onClick={() => setMenuOpen((open) => !open)}
+            role="menuitem"
+            className="flyout__item"
+            disabled={!move.canMoveUp}
+            onClick={() => void step('up')}
           >
-            <span aria-hidden="true">⋯</span>
+            {t('lists.move.up')}
           </button>
-          {menuOpen && (
-            <div id={menuId} className="list-row__actions">
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={!move.canMoveUp}
-                onClick={() => void step('up')}
-              >
-                {t('lists.move.up')}
-              </button>
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={!move.canMoveDown}
-                onClick={() => void step('down')}
-              >
-                {t('lists.move.down')}
-              </button>
-            </div>
-          )}
-        </>
+          <button
+            type="button"
+            role="menuitem"
+            className="flyout__item"
+            disabled={!move.canMoveDown}
+            onClick={() => void step('down')}
+          >
+            {t('lists.move.down')}
+          </button>
+        </FlyoutMenu>
       )}
     </li>
   );
