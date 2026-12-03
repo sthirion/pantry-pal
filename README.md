@@ -143,6 +143,9 @@ clean checkout it may select no tests.
 
 The E2E server uses a disposable SQLite database and local ports. Do not run
 multiple local E2E suites concurrently.
+CI uploads `e2e-diagnostics` with the runner's progress log, JSON results when
+available, and failure traces from `.github/memorybank/test-runs/e2e/`. The
+progress log is retained even if the suite reaches its timeout.
 
 ## Development data and production
 

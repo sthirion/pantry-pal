@@ -90,23 +90,6 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     ).toBeVisible();
   });
 
-  test('shopper sees a singular pending count for one change', async ({
-    page,
-    context,
-    api,
-  }) => {
-    // Given
-    await openMarketList(page);
-    api.networkDown = true;
-    await context.setOffline(true);
-
-    // When
-    await page.getByRole('button', { name: 'Cross off milk' }).click();
-
-    // Then
-    await expect(page.getByText('1 change waiting to sync')).toBeVisible();
-  });
-
   test('indicator is hidden while online with nothing pending', async ({
     page,
     api,

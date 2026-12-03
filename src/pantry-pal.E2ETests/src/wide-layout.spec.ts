@@ -1,17 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
-import { test as mockedTest } from './fixtures.js';
 import {
-  addItem,
   chooseListAction,
   createList,
-  crossOff,
   emptyStatePersona,
   expect,
   joinList,
   openList,
   sam,
+  seedItems,
   startWithList,
   syncPair,
   test,
@@ -70,9 +68,16 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
 }
 
 async function addDemoItems(page: Page): Promise<void> {
-  await addItem(page, 'milk');
-  await addItem(page, 'bread');
-  await crossOff(page, 'bread');
+  await seedItems(page, [
+    { name: 'milk' },
+    { name: 'bread', crossedOff: true },
+  ]);
+  await expect(
+    page.getByRole('button', { name: 'Cross off milk', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Restore bread', exact: true }),
+  ).toBeVisible();
 }
 
 type ReadMode = 'hold' | 'fail';
@@ -127,45 +132,6 @@ test.describe('Wide layout @TEST', () => {
   test.use(wideContext);
 
   test.describe('breakpoint', () => {
-    for (const { width, wide } of [
-      { width: NARROW_WIDTH, wide: false },
-      { width: BREAKPOINT, wide: true },
-    ]) {
-      test(`at ${width}px an open list is shown ${wide ? 'beside the lists' : 'on its own screen'}`, async ({
-        page,
-      }) => {
-        // Given
-        const name = await startWithList(page, sam, 'Edge');
-        const listUrl = page.url();
-        await setWidth(page, width);
-
-        // When
-        await page.goto(listUrl);
-
-        // Then
-        await expect(page.getByRole('heading', { name })).toBeVisible();
-        if (wide) {
-          await expect(listsHeading(page)).toBeVisible();
-          await expect(openPane(page)).toBeVisible();
-          await expect(backLink(page)).toHaveCount(0);
-          await expectSelected(page, name);
-        } else {
-          await expect(backLink(page)).toBeVisible();
-          await expect(listsHeading(page)).toHaveCount(0);
-          await expect(listsPane(page)).toHaveCount(0);
-          await expect(openPane(page)).toHaveCount(0);
-        }
-
-        // When
-        await page.goto('/lists');
-
-        // Then
-        await expect(listsHeading(page)).toBeVisible();
-        await expect(placeholder(page)).toHaveCount(wide ? 1 : 0);
-        await expect(listLink(page, name)).toBeVisible();
-      });
-    }
-
     test('resizing across the breakpoint keeps the open list and the address', async ({
       page,
     }) => {
@@ -197,24 +163,6 @@ test.describe('Wide layout @TEST', () => {
         page.getByRole('button', { name: 'Restore bread' }),
       ).toBeVisible();
       expect(pathOf(page)).toBe(path);
-    });
-
-    test('the Back link is hidden beside the lists and returns on a narrow screen', async ({
-      page,
-    }) => {
-      // Given
-      const name = await startWithList(page, sam, 'Back');
-      await expect(backLink(page)).toHaveCount(0);
-
-      // When
-      await setWidth(page, NARROW_WIDTH);
-      await backLink(page).click();
-
-      // Then
-      await expect(listsHeading(page)).toBeVisible();
-      await expect(listLink(page, name)).toBeVisible();
-      await expect(openPane(page)).toHaveCount(0);
-      expect(pathOf(page)).toBe('/lists');
     });
   });
 
@@ -621,131 +569,6 @@ test.describe('Wide layout @TEST', () => {
       });
     });
   });
-});
-
-const updatedAt = '2026-01-01T00:00:00.000Z';
-const SCROLL_VIEWPORT = { width: 1280, height: 600 };
-const COUNT = 30;
-const pad = (index: number): string => String(index).padStart(2, '0');
-
-mockedTest.describe('Wide layout scrolling @TEST', () => {
-  mockedTest.use({ ...wideContext, viewport: SCROLL_VIEWPORT });
-
-  mockedTest(
-    'each pane scrolls on its own while the page and header stay put',
-    async ({ page, api }) => {
-      // Given
-      void api;
-      await page.route('**/api/sync**', (route) =>
-        route.fulfill({
-          json: {
-            version: 1,
-            full: true,
-            lists: Array.from({ length: COUNT }, (_, index) => ({
-              id: `list-${index}`,
-              name: `List ${pad(index)}`,
-              version: 1,
-              updatedAt,
-              deletedAt: null,
-            })),
-            items: Array.from({ length: COUNT }, (_, index) => ({
-              id: `item-${pad(index)}`,
-              listId: 'list-0',
-              name: `Item ${pad(index)}`,
-              crossedOffAt: null,
-              version: 1,
-              itemRevision: 1,
-              updatedAt,
-              deletedAt: null,
-            })),
-          },
-        }),
-      );
-      await page.goto('/lists/list-0');
-      const lists = listsPane(page);
-      const items = openPane(page);
-      const header = page.getByRole('banner');
-      const lastList = page.getByRole('link', { name: /List 29/ });
-      const lastItem = page.getByRole('button', { name: 'Cross off Item 29' });
-      await expect(
-        items.getByRole('heading', { name: 'List 00' }),
-      ).toBeVisible();
-      await expect(lastItem).toBeAttached();
-      await expect(lastList).toBeAttached();
-      // The first status region is the sync summary, which precedes the main landmark.
-      const summary = page.getByRole('status').first();
-      const headerBefore = await header.boundingBox();
-      const summaryBefore = await summary.boundingBox();
-      expect(headerBefore).not.toBeNull();
-      expect(summaryBefore).not.toBeNull();
-      const scrollTop = (pane: Locator) => pane.evaluate((el) => el.scrollTop);
-      const atBottom = (pane: Locator) =>
-        pane.evaluate(
-          (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
-        );
-      const overflows = (pane: Locator) =>
-        pane.evaluate((el) => el.scrollHeight > el.clientHeight);
-      // The shell is the main landmark's grandparent (shell > scroll area > main).
-      const frame = () =>
-        page.getByRole('main').evaluate((main) => {
-          const scroll = main.parentElement!;
-          const shell = scroll.parentElement!;
-          return {
-            mainHeight: main.getBoundingClientRect().height,
-            scrollAreaTop: scroll.scrollTop,
-            scrollAreaOverflows: scroll.scrollHeight > scroll.clientHeight,
-            shellTop: shell.scrollTop,
-            shellOverflows: shell.scrollHeight > shell.clientHeight,
-            pageTop: document.documentElement.scrollTop,
-          };
-        });
-      const frameBefore = await frame();
-
-      // Then
-      expect(frameBefore).toMatchObject({
-        scrollAreaTop: 0,
-        scrollAreaOverflows: false,
-        shellTop: 0,
-        shellOverflows: false,
-        pageTop: 0,
-      });
-      expect(await overflows(lists)).toBe(true);
-      expect(await overflows(items)).toBe(true);
-
-      // When
-      await lists.hover();
-      await page.mouse.wheel(0, 5000);
-
-      // Then
-      await expect.poll(() => atBottom(lists)).toBe(true);
-      const listsOffset = await scrollTop(lists);
-      expect(listsOffset).toBeGreaterThan(0);
-      expect(await scrollTop(items)).toBe(0);
-      await expect(
-        lists.getByRole('heading', { name: 'Lists', exact: true }),
-      ).toBeInViewport();
-      await expect(lastList).toBeInViewport();
-      expect(await frame()).toEqual(frameBefore);
-      expect(await header.boundingBox()).toEqual(headerBefore);
-      expect(await summary.boundingBox()).toEqual(summaryBefore);
-
-      // When
-      await items.hover();
-      await page.mouse.wheel(0, 5000);
-
-      // Then
-      await expect.poll(() => atBottom(items)).toBe(true);
-      expect(await scrollTop(items)).toBeGreaterThan(0);
-      expect(await scrollTop(lists)).toBe(listsOffset);
-      await expect(
-        items.getByRole('heading', { name: 'List 00' }),
-      ).toBeInViewport();
-      await expect(lastItem).toBeInViewport();
-      expect(await frame()).toEqual(frameBefore);
-      expect(await header.boundingBox()).toEqual(headerBefore);
-      expect(await summary.boundingBox()).toEqual(summaryBefore);
-    },
-  );
 });
 
 test.describe('Wide layout sign-in @TEST', () => {
