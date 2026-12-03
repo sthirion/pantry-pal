@@ -29,7 +29,7 @@ export function buildCommand(ctx, suite, selection, opts) {
   const prefix = `${slash(suite.project).replace(/\/+$/, '')}/`;
   const files = (selection.files ?? []).map((f) => (slash(f).startsWith(prefix) ? slash(f).slice(prefix.length) : slash(f)));
   const results = slash(ctx.resultsDir);
-  const args = [slash(bin), 'test', ...files, '--reporter=json', `--output=${results}/artifacts`];
+  const args = [slash(bin), 'test', ...files, '--reporter=list,json', `--output=${results}/artifacts`];
   if (suite.playwrightProject) args.push(`--project=${suite.playwrightProject}`);
   // Retries would hide the flakiness a repeated run is meant to expose.
   if (opts.repeat) args.push(`--repeat-each=${opts.repeat}`, '--retries=0');

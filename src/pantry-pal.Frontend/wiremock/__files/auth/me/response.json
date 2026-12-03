@@ -7,5 +7,6 @@
   "household": {
     "id": "household-1",
     "name": "The Smiths"
-  }
+  },
+  "sessionExpiresAt": "2099-12-31T23:59:59.000Z"
 }

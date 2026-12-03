@@ -101,6 +101,7 @@ export interface PreserveSuggestionsResponse {
 export interface MeResponse {
   user: { id: string; name: string; email: string };
   household: { id: string; name: string };
+  sessionExpiresAt: string;
 }
 
 export interface ShoppingList {

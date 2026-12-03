@@ -63,6 +63,7 @@ export function useAppearance(userId: string | undefined): AppearanceState {
     queryKey: QUERY_KEYS.storedAppearance(userId),
     queryFn: async () => (await readStoredAppearance(userId!)) ?? null,
     enabled: userId !== undefined,
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: 0,
   });

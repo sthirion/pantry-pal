@@ -17,6 +17,10 @@ export function ProtectedRoute() {
       return (
         <ErrorScreen message={t('session.error')} onRetry={session.retry} />
       );
+    case 'expired':
+      return (
+        <ErrorScreen message={t('session.expired')} onRetry={session.retry} />
+      );
     case 'signedIn':
       return <Outlet />;
   }

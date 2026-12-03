@@ -11,8 +11,6 @@ import {
   test,
 } from './journeys.js';
 
-const BREAKPOINT = 1024;
-const NARROW_WIDTH = BREAKPOINT - 1;
 // The seasonal pictures are replaced over time, so their names and types are read from the files the app ships.
 const BACKGROUNDS_DIR = fileURLToPath(
   new URL('../../pantry-pal.Frontend/public/backgrounds/', import.meta.url),
@@ -21,11 +19,6 @@ const BACKGROUND_ASSET_URLS = readdirSync(BACKGROUNDS_DIR)
   .filter((file) => /\.(svg|jpe?g|png|webp|avif)$/i.test(file))
   .sort()
   .map((file) => `/backgrounds/${file}`);
-const wideContext = {
-  viewport: { width: 1280, height: 800 },
-  isMobile: false,
-  hasTouch: false,
-};
 
 const DEVICE_PREFERENCES_KEY = 'pantry-pal.device-preferences';
 
@@ -51,8 +44,6 @@ const themeRadio = (page: Page, label: 'System' | 'Light' | 'Dark'): Locator =>
   modeRadio(page, label);
 const uploadInput = (page: Page): Locator =>
   page.getByLabel(/^(Upload an image|Replace image)$/);
-const suppressedNotice = (page: Page): Locator =>
-  page.getByText(/^Wide screens do not show background images/);
 const offlineProblem = (page: Page): Locator =>
   page.getByText(
     'Changing the household background needs a connection. Nothing was changed.',
@@ -140,6 +131,60 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
     .analyze();
   expect(results.violations).toEqual([]);
 }
+
+test.describe('Offline background persistence @TEST', () => {
+  test.afterEach(async ({ page, baseURL }) => {
+    await page.context().setOffline(false);
+    await putMode(page, baseURL!, 'plain');
+  });
+
+  for (const mode of ['seasonal', 'uploaded'] as const) {
+    test(`saved ${mode} background remains visible after reopening offline`, async ({
+      page,
+      baseURL,
+    }, testInfo) => {
+      await signIn(page, syncPair(testInfo).sam);
+      await putMode(page, baseURL!, 'plain');
+      await openSettings(page);
+      if (mode === 'seasonal') {
+        await seasonal(page).click();
+        await expect(seasonal(page)).toBeChecked();
+      } else {
+        await uploadInput(page).setInputFiles({
+          name: 'background.png',
+          mimeType: 'image/png',
+          buffer: PNG_16X12,
+        });
+        await expect(uploaded(page)).toBeChecked();
+      }
+      await expect(backgroundImage(page)).toBeVisible();
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
+      await expect
+        .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+        .toBe(true);
+      await page.reload();
+      await expect(backgroundImage(page)).toBeVisible();
+
+      await page.context().setOffline(true);
+      await page.reload();
+
+      await expect(backgroundImage(page)).toBeVisible();
+      await expect
+        .poll(() =>
+          backgroundImage(page).evaluate(
+            (image: HTMLImageElement) =>
+              image.complete && image.naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+      await page.getByRole('button', { name: 'Offline', exact: true }).click();
+      await expect(page.locator('#offline-notice')).toBeVisible();
+      await expect(
+        page.locator('.app-header').getByRole('tooltip'),
+      ).toHaveCount(0);
+    });
+  }
+});
 
 test.describe('Appearance settings @TEST', () => {
   test.use({ serviceWorkers: 'block' });
@@ -445,137 +490,6 @@ test.describe('Appearance settings @TEST', () => {
     // Then
     await expectNoAxeViolations(page);
   });
-
-  for (const mode of ['uploaded', 'seasonal'] as const) {
-    test.describe(`wide layout with ${mode} background`, () => {
-      test.use({ ...wideContext, serviceWorkers: 'block' });
-
-      test('hides the image on the wide layout, keeps the household choice, and shows it again when narrow', async ({
-        page,
-      }) => {
-        // Given
-        await openSettings(page);
-        await expect(plain(page)).toBeEnabled();
-        if (mode === 'uploaded') {
-          await uploadInput(page).setInputFiles({
-            name: 'background.png',
-            mimeType: 'image/png',
-            buffer: PNG_16X12,
-          });
-        } else {
-          await seasonal(page).click();
-        }
-        const chosen = mode === 'uploaded' ? uploaded(page) : seasonal(page);
-        await expect(chosen).toBeChecked();
-        const saved = await readAppearance(page);
-        expect(saved.background.mode).toBe(mode);
-        const imageId = saved.background.imageId;
-        if (mode === 'seasonal') {
-          expect(
-            await imageLoadsInBrowser(page, BACKGROUND_ASSET_URLS[0]!),
-          ).not.toBeNull();
-        } else if (imageId !== null) {
-          await expectUploadedImageLoadsInBrowser(page, imageId);
-        }
-
-        // Then
-        await expect(suppressedNotice(page)).toBeVisible();
-        await expect(backgroundImage(page)).toHaveCount(0);
-
-        // When
-        const imageResponse =
-          mode === 'uploaded' && imageId !== null
-            ? page.waitForResponse(
-                (response) =>
-                  new URL(response.url()).pathname ===
-                  `/api/appearance/images/${imageId}`,
-              )
-            : undefined;
-        await page.setViewportSize({ width: NARROW_WIDTH, height: 800 });
-
-        // Then
-        expect(
-          await page.evaluate(() => matchMedia('(min-width: 1024px)').matches),
-        ).toBe(false);
-        await expect(suppressedNotice(page)).toHaveCount(0);
-        if (imageResponse) expect((await imageResponse).status()).toBe(200);
-        expect((await readAppearance(page)).background.mode).toBe(mode);
-        await expect(backgroundImage(page)).toHaveCount(1);
-        await expect(suppressedNotice(page)).toHaveCount(0);
-        await expect(chosen).toBeChecked();
-        await expect(page.locator('.app-shell')).toHaveClass(
-          /app-shell--decorated/,
-        );
-
-        // When
-        await page.setViewportSize({ width: BREAKPOINT, height: 800 });
-
-        // Then
-        await expect(suppressedNotice(page)).toBeVisible();
-        await expect(backgroundImage(page)).toHaveCount(0);
-        await expect(chosen).toBeChecked();
-        expect((await readAppearance(page)).background.mode).toBe(mode);
-      });
-
-      test('hides the image in the two-pane lists layout and restores it at narrow width', async ({
-        page,
-      }) => {
-        // Given
-        await openSettings(page);
-        await expect(plain(page)).toBeEnabled();
-        if (mode === 'uploaded') {
-          await uploadInput(page).setInputFiles({
-            name: 'background.png',
-            mimeType: 'image/png',
-            buffer: PNG_16X12,
-          });
-        } else {
-          await seasonal(page).click();
-        }
-        const chosen = mode === 'uploaded' ? uploaded(page) : seasonal(page);
-        await expect(chosen).toBeChecked();
-        const saved = await readAppearance(page);
-        expect(saved.background.mode).toBe(mode);
-        const imageId = saved.background.imageId;
-        if (mode === 'seasonal') {
-          expect(
-            await imageLoadsInBrowser(page, BACKGROUND_ASSET_URLS[0]!),
-          ).not.toBeNull();
-        } else if (imageId !== null) {
-          await expectUploadedImageLoadsInBrowser(page, imageId);
-        }
-
-        // When
-        await page.goto('/lists');
-
-        // Then
-        await expect(
-          page.getByRole('heading', { level: 1, name: 'Select a list' }),
-        ).toBeVisible();
-        await expect(backgroundImage(page)).toHaveCount(0);
-
-        // When
-        const imageResponse =
-          mode === 'uploaded' && imageId !== null
-            ? page.waitForResponse(
-                (response) =>
-                  new URL(response.url()).pathname ===
-                  `/api/appearance/images/${imageId}`,
-              )
-            : undefined;
-        await page.setViewportSize({ width: NARROW_WIDTH, height: 800 });
-
-        // Then
-        expect(
-          await page.evaluate(() => matchMedia('(min-width: 1024px)').matches),
-        ).toBe(false);
-        await expect(suppressedNotice(page)).toHaveCount(0);
-        if (imageResponse) expect((await imageResponse).status()).toBe(200);
-        await expect(backgroundImage(page)).toHaveCount(1);
-        expect((await readAppearance(page)).background.mode).toBe(mode);
-      });
-    });
-  }
 });
 
 test.describe('Appearance settings of a household with no uploaded image @TEST', () => {

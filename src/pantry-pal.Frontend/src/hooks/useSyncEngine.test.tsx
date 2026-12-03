@@ -1,13 +1,17 @@
+import 'fake-indexeddb/auto';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncEngine } from './useSyncEngine';
 import { syncEngine } from '../services/sync-engine';
+import { clearAllStores } from '../services/db';
+import type { MeResponse } from '../services/auth.types';
 
-const ME = {
+const ME: MeResponse = {
   user: { id: 'u1', name: 'Sam', email: 'sam@example.com' },
   household: { id: 'h1', name: 'The Smiths' },
+  sessionExpiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString(),
 };
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -17,7 +21,8 @@ function wrapper({ children }: { children: ReactNode }) {
 
 let status: number;
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearAllStores();
   status = 200;
   vi.stubGlobal(
     'fetch',

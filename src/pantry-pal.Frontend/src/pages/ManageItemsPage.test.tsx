@@ -22,6 +22,7 @@ import type { Suggestion } from '@pantry-pal/shared';
 import { ManageItemsPage } from './ManageItemsPage';
 import { clearAllStores, db, setMeta } from '../services/db';
 import { SUGGESTIONS_SERVER_LIMIT } from '../services/suggestions';
+import { reportServerReachable } from '../services/connectivity';
 
 const USED = '2026-03-05T12:00:00.000Z';
 
@@ -155,6 +156,7 @@ const setOnline = (online: boolean) =>
 const axeOptions = { rules: { 'color-contrast': { enabled: false } } };
 
 beforeEach(async () => {
+  reportServerReachable(true);
   await clearAllStores();
   await setMeta('householdId', 'h1');
   serverHas();
@@ -502,14 +504,17 @@ describe('ManageItemsPage refresh failures', () => {
     expect(await screen.findByText(/No items yet/)).toBeVisible();
   });
 
-  it('treats a network failure like a failed refresh', async () => {
+  it('keeps cached rows and shows the offline notice after a network failure', async () => {
     respondWith(() => Promise.reject(new TypeError('Failed to fetch')));
     await cache(saved('Milk'));
     renderPage();
 
     expect(
-      await screen.findByText(/The items shown may be out of date/),
+      await screen.findByText(
+        'You are offline. Showing the items saved on this device.',
+      ),
     ).toBeVisible();
+    expect(rowNames()).toEqual(['Milk']);
   });
 
   it('surfaces a local read failure instead of an empty state', async () => {

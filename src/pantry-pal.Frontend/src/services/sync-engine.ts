@@ -9,6 +9,7 @@ import type {
 } from '@pantry-pal/shared';
 import { MAX_PRESERVE_NAMES } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
+import { reportServerReachable } from './connectivity';
 import {
   clearUserStores,
   db,
@@ -293,11 +294,19 @@ export class SyncEngine {
     const source = this.deps.createEventSource('/api/events');
     // EventSource reconnects on its own; every (re)open pulls to catch up.
     if (source) {
-      source.onopen = onTrigger;
+      source.onopen = () => {
+        reportServerReachable(true);
+        onTrigger();
+      };
+      source.onerror = () => reportServerReachable(false);
       source.addEventListener('changed', (event) => {
         void this.onChanged((event as MessageEvent<string>).data);
       });
-      this.cleanups.push(() => source.close());
+      this.cleanups.push(() => {
+        source.onopen = null;
+        source.onerror = null;
+        source.close();
+      });
     }
 
     void this.sync().catch(reportSyncFailure);

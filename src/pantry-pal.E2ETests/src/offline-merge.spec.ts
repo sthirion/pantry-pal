@@ -155,6 +155,35 @@ async function offlineEditWithExpiredHistory(
   return setup;
 }
 
+test.describe('Offline reopening @TEST', () => {
+  test('shopper can reopen cached lists offline without a server sign-in check', async ({
+    page,
+    context,
+  }, testInfo) => {
+    await startWithList(page, syncPair(testInfo).sam, 'Offline reopen');
+    const item = 'offline-reopen-item';
+    await seedItems(page, [{ name: item }]);
+    await expect(crossOffButton(page, item)).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
+    await expect
+      .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+      .toBe(true);
+    // Warm the asset cache under worker control, as on a subsequent online opening.
+    await page.reload();
+    await expect(crossOffButton(page, item)).toBeVisible();
+
+    await context.setOffline(true);
+    await page.reload();
+
+    await expect(crossOffButton(page, item)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Offline', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('#offline-notice')).toBeVisible();
+    await expect(page.getByText(/could not check your sign-in/)).toHaveCount(0);
+  });
+});
+
 test.describe('Same-field conflict after an offline edit @TEST', () => {
   test("sam's offline rename loses to alex's online rename, stays recoverable after a reload, and his cross-off is kept", async ({
     page,

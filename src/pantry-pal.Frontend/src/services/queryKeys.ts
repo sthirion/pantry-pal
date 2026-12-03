@@ -1,5 +1,6 @@
 export const QUERY_KEYS = {
   me: ['me'] as const,
+  storedSession: ['stored-session'] as const,
   manageNamesRefresh: ['manage-names-refresh'] as const,
   appearance: (userId: string | undefined) =>
     ['appearance', userId ?? null] as const,

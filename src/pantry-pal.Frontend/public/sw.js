@@ -6,7 +6,7 @@ const SHELL_CACHE = 'pantry-pal-shell-v1';
 const BACKGROUND_URLS = [
   '/backgrounds/spring.svg',
   '/backgrounds/summer.svg',
-  '/backgrounds/autumn.svg',
+  '/backgrounds/fall.jpg',
   '/backgrounds/winter.jpg',
   '/backgrounds/valentines.svg',
   '/backgrounds/easter.svg',
@@ -168,10 +168,22 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    // Network first so a new deploy is picked up; fall back to the cached shell offline.
+    // Keep the offline shell current even when a deploy does not change this worker.
     event.respondWith(
-      fetch(request).catch(() =>
-        caches.match('/').then((cached) => cached ?? Response.error()),
+      fetch(request).then(
+        (response) => {
+          if (
+            response.ok &&
+            response.headers.get('Content-Type')?.includes('text/html')
+          ) {
+            const shell = response.clone();
+            event.waitUntil(
+              caches.open(SHELL_CACHE).then((cache) => cache.put('/', shell)),
+            );
+          }
+          return response;
+        },
+        () => caches.match('/').then((cached) => cached ?? Response.error()),
       ),
     );
     return;

@@ -15,6 +15,7 @@ declare module 'hono' {
   interface ContextVariableMap {
     user: SessionUser;
     householdId: string;
+    session: { expiresAt: Date };
   }
 }
 
@@ -29,6 +30,7 @@ export function requireSession(auth: Auth): MiddlewareHandler {
     if (!session) return unauthenticatedResponse(c);
     const { id, name, email } = session.user;
     c.set('user', { id, name, email });
+    c.set('session', session.session);
     for (const cookie of result.headers.getSetCookie()) {
       c.header('Set-Cookie', cookie, { append: true });
     }

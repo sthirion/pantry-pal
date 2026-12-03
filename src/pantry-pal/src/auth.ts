@@ -7,7 +7,7 @@ import * as schema from './db/schema.js';
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
-const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 30;
+const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 90;
 const SESSION_REFRESH_SECONDS = 60 * 60 * 24;
 const SIGN_IN_PATH = '/sign-in/email';
 const SIGN_IN_WINDOW_SECONDS = 60;

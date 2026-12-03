@@ -1,6 +1,48 @@
 import { expect, openMarketList, test } from './fixtures.js';
 
 test.describe('Offline indicator and sync errors @TEST', () => {
+  test('live connection loss updates the icon and notice without reopening the app', async ({
+    page,
+    api,
+  }) => {
+    await openMarketList(page);
+    await expect(page.getByRole('img', { name: 'Online' })).toBeVisible();
+
+    api.networkDown = true;
+    await page.getByRole('button', { name: 'Cross off milk' }).click();
+
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect(
+      page.getByRole('button', { name: 'Offline', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('#offline-notice')).toBeVisible();
+    await expect(page.getByText('1 change waiting to sync')).toBeVisible();
+    api.networkDown = false;
+    await expect(page.getByRole('img', { name: 'Online' })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(/waiting to sync/)).toHaveCount(0);
+  });
+
+  test('shopper can reopen cached lists when requests fail but the browser reports online', async ({
+    page,
+    api,
+  }) => {
+    await openMarketList(page);
+
+    api.networkDown = true;
+    await page.reload();
+
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect(
+      page.getByRole('button', { name: 'Cross off milk' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Offline', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/could not check your sign-in/)).toHaveCount(0);
+  });
+
   test('shopper offline sees the offline notice and the pending change count', async ({
     page,
     context,
@@ -46,23 +88,6 @@ test.describe('Offline indicator and sync errors @TEST', () => {
     await expect(
       page.getByRole('button', { name: 'Cross off pears' }),
     ).toBeVisible();
-  });
-
-  test('shopper sees a singular pending count for one change', async ({
-    page,
-    context,
-    api,
-  }) => {
-    // Given
-    await openMarketList(page);
-    api.networkDown = true;
-    await context.setOffline(true);
-
-    // When
-    await page.getByRole('button', { name: 'Cross off milk' }).click();
-
-    // Then
-    await expect(page.getByText('1 change waiting to sync')).toBeVisible();
   });
 
   test('indicator is hidden while online with nothing pending', async ({

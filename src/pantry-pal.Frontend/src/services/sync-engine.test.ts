@@ -9,6 +9,7 @@ import type {
   SyncResponse,
 } from '@pantry-pal/shared';
 import { ApiError } from './apiClient';
+import { isOnline, reportServerReachable } from './connectivity';
 import {
   clearAllStores,
   clearUserStores,
@@ -32,6 +33,7 @@ import { SyncEngine } from './sync-engine';
 import { resetNotices, useSyncNotices } from './syncNotices';
 
 beforeEach(async () => {
+  reportServerReachable(true);
   await clearAllStores();
   resetNotices();
 });
@@ -1197,6 +1199,7 @@ describe('triggers', () => {
     const listeners: Record<string, (e: MessageEvent<string>) => void> = {};
     const source = {
       onopen: null as null | (() => void),
+      onerror: null as null | (() => void),
       addEventListener: (
         type: string,
         fn: (e: MessageEvent<string>) => void,
@@ -1286,6 +1289,20 @@ describe('triggers', () => {
     await settle();
     expect(request).not.toHaveBeenCalled();
     engine.stop();
+  });
+
+  it('reports a disconnected stream as offline and its reopening as recovery', async () => {
+    const { engine, source, request } = start();
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+
+    source.onerror!();
+    expect(isOnline()).toBe(false);
+    source.onopen!();
+
+    expect(isOnline()).toBe(true);
+    engine.stop();
+    expect(source.onerror).toBeNull();
+    expect(source.onopen).toBeNull();
   });
 
   it('pulls when the event stream (re)opens', async () => {

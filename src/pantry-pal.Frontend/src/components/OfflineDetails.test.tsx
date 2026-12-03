@@ -28,14 +28,14 @@ beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 afterEach(() => vi.useRealTimers());
 
 describe('OfflineDetails', () => {
-  it('is a plain button named Offline, described by the message and its tooltip, with no popup or Close', () => {
+  it('is a plain button named Offline, described only by the message, with no popup or Close', () => {
     render(<Harness online={false} />);
     const button = screen.getByRole('button', { name: 'Offline' });
 
     expect(button).not.toHaveAttribute('aria-haspopup');
     expect(button).not.toHaveAttribute('aria-expanded');
     expect(button).toHaveAccessibleDescription(
-      /You are offline\. Changes are saved on this device\..*Offline/,
+      'You are offline. Changes are saved on this device.',
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(
@@ -43,16 +43,13 @@ describe('OfflineDetails', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('has a tooltip with the same text, linked to the button', () => {
+  it('shows only the offline notice when clicked, without a duplicate tooltip', () => {
     render(<Harness online={false} />);
 
-    const tip = screen.getByRole('tooltip');
-    expect(tip).toHaveTextContent('Offline');
-    expect(
-      screen
-        .getByRole('button', { name: 'Offline' })
-        .getAttribute('aria-describedby'),
-    ).toContain(tip.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(visible()).toBe(true);
   });
 });
 

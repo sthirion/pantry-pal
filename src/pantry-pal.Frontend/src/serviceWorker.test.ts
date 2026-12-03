@@ -27,8 +27,11 @@ class FakeCache {
       this.entries.get(typeof request === 'string' ? request : request.url),
     ),
   );
-  put = vi.fn((request: { url: string }, response: unknown) => {
-    this.entries.set(request.url, response);
+  put = vi.fn((request: string | { url: string }, response: unknown) => {
+    this.entries.set(
+      typeof request === 'string' ? request : request.url,
+      response,
+    );
     return Promise.resolve();
   });
 }
@@ -103,11 +106,16 @@ async function dispatchFetch(
   request: { method?: string; url: string; mode?: string },
 ) {
   let response: Promise<unknown> | undefined;
+  const pending: Promise<unknown>[] = [];
   harness.listeners['fetch']!({
     request: { method: 'GET', ...request },
     respondWith: (p) => (response = p),
+    waitUntil: (p) => pending.push(p),
   });
-  return response === undefined ? undefined : { value: await response };
+  if (response === undefined) return undefined;
+  const value = await response;
+  await Promise.all(pending);
+  return { value };
 }
 
 let harness: Harness;
@@ -177,6 +185,49 @@ describe('service worker fetch handling', () => {
     expect(result?.value).toBe('cached:/');
   });
 
+  it('refreshes the offline shell after an online navigation to a new deployment', async () => {
+    await lifecycle(harness, 'install');
+    harness.fetch.mockResolvedValue(
+      new Response('<html>new deployment</html>', {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }),
+    );
+    await dispatchFetch(harness, {
+      url: 'https://pantry.example/lists',
+      mode: 'navigate',
+    });
+    harness.fetch.mockRejectedValue(new TypeError('offline'));
+
+    const offline = await dispatchFetch(harness, {
+      url: 'https://pantry.example/lists',
+      mode: 'navigate',
+    });
+
+    expect(await (offline?.value as Response).text()).toBe(
+      '<html>new deployment</html>',
+    );
+  });
+
+  it.each([
+    [503, 'text/html'],
+    [200, 'image/jpeg'],
+  ])('does not replace the offline shell with %i %s', async (status, type) => {
+    await lifecycle(harness, 'install');
+    harness.fetch.mockResolvedValue(
+      new Response('not the app shell', {
+        status,
+        headers: { 'Content-Type': type },
+      }),
+    );
+
+    await dispatchFetch(harness, {
+      url: 'https://pantry.example/lists',
+      mode: 'navigate',
+    });
+
+    expect(await harness.caches.match('/')).toBe('cached:/');
+  });
+
   it('returns a network error for navigations when offline and nothing is cached', async () => {
     harness.fetch.mockRejectedValue(new TypeError('offline'));
 
@@ -201,7 +252,9 @@ describe('service worker fetch handling', () => {
 
     expect(result?.value).toBe('old');
     const [putRequest, putResponse] = cache.put.mock.calls[0]!;
-    expect(putRequest.url).toBe('https://pantry.example/assets/app.js');
+    expect(putRequest).toMatchObject({
+      url: 'https://pantry.example/assets/app.js',
+    });
     expect(await (putResponse as Response).text()).toBe('new');
   });
 

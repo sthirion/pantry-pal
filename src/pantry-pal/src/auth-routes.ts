@@ -46,7 +46,11 @@ export function registerAuthRoutes(
       .where(eq(household.id, c.get('householdId')))
       .get();
     if (!row) return errorResponseForStatus(c, 500);
-    const body: MeResponse = { user: c.get('user'), household: row };
+    const body: MeResponse = {
+      user: c.get('user'),
+      household: row,
+      sessionExpiresAt: c.get('session').expiresAt.toISOString(),
+    };
     return c.json(body);
   });
 }

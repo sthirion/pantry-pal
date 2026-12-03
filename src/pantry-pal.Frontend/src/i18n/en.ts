@@ -518,6 +518,7 @@ export const en = {
   },
   session: {
     error: 'We could not check your sign-in status. Please try again.',
+    expired: 'Session expired. Please go online to renew your session.',
   },
   sync: {
     online: 'Online',
