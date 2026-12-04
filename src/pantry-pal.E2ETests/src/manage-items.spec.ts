@@ -118,4 +118,39 @@ test.describe('Manage items @TEST', () => {
     await expect(page.locator('.item-row--highlight')).toBeVisible();
     await expect(page.getByText('Already on the list')).toHaveCount(0);
   });
+
+  test('sam renames an item and the list shows the new name', async ({
+    page,
+  }) => {
+    // Given
+    const item = uniqueName('Mispelt');
+    const renamed = uniqueName('Corrected');
+    const listName = await startWithList(page, sam, 'Renaming');
+    await addItem(page, item);
+    await expect.poll(() => savedSuggestionNames(page)).toContain(item);
+    await openManageItems(page);
+
+    // When
+    const name = page.getByRole('button', {
+      name: `Rename ${item}`,
+      exact: true,
+    });
+    await name.tap();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await name.tap();
+    const field = page.getByRole('textbox', { name: `New name for ${item}` });
+    await expect(field).toBeFocused();
+    await expectNoAxeViolations(page);
+    await field.fill(renamed);
+    await page.getByRole('button', { name: 'Save', exact: true }).tap();
+
+    // Then
+    await expect(
+      page.getByRole('button', { name: `Rename ${renamed}`, exact: true }),
+    ).toBeFocused();
+    await page.goto('/lists');
+    await page.getByRole('link', { name: listName }).click();
+    await expect(page.getByText(renamed, { exact: true })).toBeVisible();
+    await expect(page.getByText(item, { exact: true })).toHaveCount(0);
+  });
 });

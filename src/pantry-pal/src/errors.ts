@@ -11,6 +11,7 @@ import type {
   MoveRejectionCode,
   NameInUseError,
   NameInUseList,
+  NameOnListError,
   ShoppingList,
 } from '@pantry-pal/shared';
 
@@ -172,6 +173,21 @@ export function nameInUseResponse(
       code: 'name_in_use',
       message: 'The name is on a list.',
       details: { code: 'nameInUse', lists },
+    },
+  };
+  return c.json(body, 409);
+}
+
+/** `409` for a rename that would put the same name on a list twice: lists those lists. */
+export function nameOnListResponse(
+  c: Context,
+  lists: NameInUseList[],
+): Response {
+  const body: NameOnListError = {
+    error: {
+      code: 'name_on_list',
+      message: 'The new name is already on a list.',
+      details: { code: 'nameOnList', lists },
     },
   };
   return c.json(body, 409);

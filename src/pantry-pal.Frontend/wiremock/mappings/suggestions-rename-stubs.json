@@ -1,0 +1,22 @@
+{
+  "mappings": [
+    {
+      "name": "Suggestions - rename",
+      "request": {
+        "urlPathPattern": "/api/suggestions/[^/]+",
+        "method": "PATCH"
+      },
+      "response": {
+        "status": 200,
+        "jsonBody": {
+          "suggestion": {
+            "name": "Renamed item",
+            "useCount": 1,
+            "lastUsedAt": "2026-03-05T12:00:00.000Z"
+          }
+        },
+        "headers": { "Content-Type": "application/json" }
+      }
+    }
+  ]
+}

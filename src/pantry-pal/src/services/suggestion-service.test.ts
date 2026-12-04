@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { nameKey } from '@pantry-pal/shared';
 import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
-import { itemSuggestion, listItem, shoppingList } from '../db/schema.js';
+import {
+  barcodePairing,
+  itemSuggestion,
+  listItem,
+  shoppingList,
+} from '../db/schema.js';
 import { MAX_SUGGESTIONS, SuggestionService } from './suggestion-service.js';
 
 let db: AppDatabase;
@@ -215,5 +220,126 @@ describe('SuggestionService.delete', () => {
     addItem('i3', 'l3', 'milk', { householdId: 'h2' });
 
     expect(service.delete('h1', 'milk')).toEqual({ status: 'deleted' });
+  });
+});
+
+describe('SuggestionService.rename', () => {
+  function addList(id: string, householdId = 'h1') {
+    db.insert(shoppingList)
+      .values({
+        id,
+        householdId,
+        name: id,
+        nameKey: id,
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+  }
+
+  function addItem(
+    id: string,
+    listId: string,
+    name: string,
+    householdId = 'h1',
+  ) {
+    db.insert(listItem)
+      .values({
+        id,
+        householdId,
+        listId,
+        name,
+        nameKey: nameKey(name),
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+  }
+
+  const itemNames = () =>
+    db
+      .select({ id: listItem.id, name: listItem.name })
+      .from(listItem)
+      .orderBy(listItem.id)
+      .all();
+
+  beforeEach(() => {
+    service = new SuggestionService(db, () => 5000);
+    add('h1', 'mlik', 1000, 2, 'Mlik');
+    addList('a');
+  });
+
+  it("renames the saved name and the household's items only", () => {
+    add('h2', 'mlik', 1000, 1, 'Mlik');
+    addList('b', 'h2');
+    addItem('i1', 'a', 'Mlik');
+    addItem('i2', 'b', 'Mlik', 'h2');
+
+    expect(service.rename('h1', 'mlik', 'Milk')).toMatchObject({
+      status: 'renamed',
+      suggestion: { name: 'Milk', useCount: 2 },
+    });
+    expect(itemNames()).toEqual([
+      { id: 'i1', name: 'Milk' },
+      { id: 'i2', name: 'Mlik' },
+    ]);
+    expect(service.list('h1').map((s) => s.name)).toEqual(['Milk']);
+    expect(service.list('h2').map((s) => s.name)).toEqual(['Mlik']);
+  });
+
+  it('changes only the casing of a name', () => {
+    addItem('i1', 'a', 'Mlik');
+
+    service.rename('h1', 'mlik', 'MLIK');
+
+    expect(itemNames()).toEqual([{ id: 'i1', name: 'MLIK' }]);
+    expect(service.list('h1')).toMatchObject([{ name: 'MLIK', useCount: 2 }]);
+  });
+
+  it('merges usage into a saved name that shares no list', () => {
+    add('h1', 'milk', 3000, 5, 'Milk');
+
+    service.rename('h1', 'mlik', 'Milk');
+
+    expect(service.list('h1')).toEqual([
+      { name: 'Milk', useCount: 7, lastUsedAt: new Date(3000).toISOString() },
+    ]);
+  });
+
+  it('changes nothing when a list already holds the new name', () => {
+    addItem('i1', 'a', 'Mlik');
+    addItem('i2', 'a', 'Milk');
+
+    expect(service.rename('h1', 'mlik', 'Milk')).toEqual({
+      status: 'onList',
+      lists: [{ id: 'a', name: 'a' }],
+    });
+    expect(itemNames()[0]).toEqual({ id: 'i1', name: 'Mlik' });
+    expect(service.list('h1').map((s) => s.name)).toEqual(['Mlik']);
+  });
+
+  it('renames live barcode pairings of the name', () => {
+    db.insert(barcodePairing)
+      .values({
+        householdId: 'h1',
+        barcode: '4006381333931',
+        name: 'Mlik',
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+
+    service.rename('h1', 'mlik', 'Milk');
+
+    expect(db.select().from(barcodePairing).get()?.name).toBe('Milk');
+  });
+
+  it('reports a name saved only in another household as not found', () => {
+    expect(service.rename('h2', 'mlik', 'Milk')).toEqual({
+      status: 'notFound',
+    });
   });
 });

@@ -1410,10 +1410,23 @@ body::before {
 
 .name-row__name {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  min-height: 44px;
   padding-block: 0.5rem;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-weight: 600;
+  text-align: start;
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.name-row__name[aria-disabled='true'] {
+  cursor: not-allowed;
 }
 
 .name-row .icon-button[aria-disabled='true'] {
