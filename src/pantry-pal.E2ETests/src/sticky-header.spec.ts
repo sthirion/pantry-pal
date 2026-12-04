@@ -31,6 +31,7 @@ async function openLongList(page: Page) {
           updatedAt,
           deletedAt: null,
         })),
+        barcodes: [],
       },
     }),
   );
@@ -86,6 +87,7 @@ test.describe('Sticky list header @TEST', () => {
             deletedAt: null,
           })),
           items: [],
+          barcodes: [],
         },
       }),
     );

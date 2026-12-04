@@ -164,6 +164,7 @@ export const test = base.extend<Fixtures>({
           full: true,
           lists: mockLists,
           items,
+          barcodes: [],
         });
       }
       if (pathname === '/api/suggestions')

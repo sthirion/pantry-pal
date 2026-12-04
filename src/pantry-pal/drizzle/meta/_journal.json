@@ -71,12 +71,19 @@
       "when": 1796156839625,
       "tag": "0009_item_transfers",
       "breakpoints": true
-        },
-        {
+    },
+    {
       "idx": 10,
       "version": "6",
       "when": 1796157324718,
       "tag": "0010_household_appearance",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796331535509,
+      "tag": "0011_barcode_pairings",
       "breakpoints": true
     }
   ]

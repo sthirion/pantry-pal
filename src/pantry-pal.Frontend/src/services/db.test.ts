@@ -101,13 +101,54 @@ const legacyMeta = () => [
 ];
 
 describe('PantryDb schema versions', () => {
-  it('ends at version 9 with a persistent offline session store', async () => {
+  it('ends at version 10 with a barcode pairing store', async () => {
     const current = new PantryDb(NAME);
     await current.open();
     const verno = current.verno;
     current.close();
 
-    expect(verno).toBe(9);
+    expect(verno).toBe(10);
+  });
+});
+
+describe('PantryDb version 10', () => {
+  it('deletes the stored sync cursor so the next pull is a full snapshot, and keeps the session', async () => {
+    await seedVersion3({ meta: legacyMeta() });
+    const upgraded = new PantryDb(NAME);
+    const cursor = await upgraded.meta.get('cursor');
+    const household = await upgraded.meta.get('householdId');
+    const barcodes = await upgraded.barcodes.count();
+    upgraded.close();
+
+    expect(cursor).toBeUndefined();
+    expect(household?.value).toBe('h1');
+    expect(barcodes).toBe(0);
+  });
+});
+
+describe('clearing barcode pairings', () => {
+  const pairing = {
+    barcode: '96385074',
+    name: 'Passata',
+    version: 3,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    deletedAt: null,
+  };
+
+  it('removes them when the signed-in user changes', async () => {
+    await db.barcodes.put(pairing);
+
+    await clearUserStores();
+
+    expect(await db.barcodes.count()).toBe(0);
+  });
+
+  it('removes them when every store is emptied', async () => {
+    await db.barcodes.put(pairing);
+
+    await clearAllStores();
+
+    expect(await db.barcodes.count()).toBe(0);
   });
 });
 

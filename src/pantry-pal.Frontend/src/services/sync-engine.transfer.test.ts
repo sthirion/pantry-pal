@@ -40,6 +40,7 @@ const SNAPSHOT = async () => ({
   full: true,
   lists: await db.lists.toArray(),
   items: await db.items.toArray(),
+  barcodes: [],
 });
 
 const transfers = (request: ReturnType<typeof vi.fn>) =>
@@ -174,6 +175,7 @@ describe('retry policy', () => {
         full: true,
         lists: [listRow('a', 'Market'), listRow('b', 'Pantry')],
         items: [itemRow('milk', 'a', 'Milk', { favorite: true })],
+        barcodes: [],
       };
     });
 

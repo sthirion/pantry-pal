@@ -61,6 +61,7 @@ const snapshot = (over: Partial<SyncResponse> = {}): SyncResponse => ({
   full: false,
   lists: [],
   items: [],
+  barcodes: [],
   ...over,
 });
 
@@ -395,6 +396,78 @@ describe('pull', () => {
     expect(await db.lists.get(id)).toBeDefined(); // pending local row survives
     expect(await db.outbox.count()).toBe(1);
     expect(await getMeta('cursor')).toBe(2);
+  });
+
+  it('stores live pairings from a delta and removes tombstoned ones', async () => {
+    const pairing = (
+      barcode: string,
+      name: string,
+      deletedAt: string | null = null,
+    ) => ({
+      barcode,
+      name,
+      version: 2,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt,
+    });
+    await db.barcodes.bulkPut([
+      pairing('96385074', 'Old'),
+      pairing('0036000291452', 'Keep'),
+    ]);
+    const { engine } = makeEngine(() =>
+      snapshot({
+        barcodes: [
+          pairing('4006381333931', 'New'),
+          pairing('96385074', 'Old', '2026-01-02T00:00:00.000Z'),
+        ],
+      }),
+    );
+    await engine.pull();
+    const names = (await db.barcodes.orderBy('barcode').toArray()).map(
+      (row) => row.name,
+    );
+    expect(names).toEqual(['Keep', 'New']);
+  });
+
+  it('clears local pairings before storing a full snapshot', async () => {
+    await db.barcodes.put({
+      barcode: '96385074',
+      name: 'Stale',
+      version: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+    });
+    const { engine } = makeEngine(() =>
+      snapshot({
+        full: true,
+        barcodes: [
+          {
+            barcode: '4006381333931',
+            name: 'Fresh',
+            version: 4,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            deletedAt: null,
+          },
+        ],
+      }),
+    );
+    await engine.pull();
+    expect((await db.barcodes.toArray()).map((row) => row.name)).toEqual([
+      'Fresh',
+    ]);
+  });
+
+  it('clears local pairings on a replace pull', async () => {
+    await db.barcodes.put({
+      barcode: '96385074',
+      name: 'Stale',
+      version: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+    });
+    const { engine } = makeEngine(() => snapshot());
+    await engine.pull({ replace: true });
+    expect(await db.barcodes.count()).toBe(0);
   });
 
   it('does not overwrite a row that has queued local changes', async () => {

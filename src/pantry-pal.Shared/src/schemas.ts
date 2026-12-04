@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidBarcode, normalizeBarcode } from './barcode.js';
 import { displayName, nameKey } from './names.js';
 import { MAX_POSITION_INPUT_LENGTH } from './positions.js';
 
@@ -81,6 +82,20 @@ export const MAX_PRESERVE_NAMES = 100;
 export const deleteSuggestionParamsSchema = z.strictObject({
   nameKey: boundedName(200).transform(nameKey),
 });
+
+/** A supported barcode (EAN-13, EAN-8, UPC-A, UPC-E), transformed to its canonical form. */
+export const barcodeSchema = z
+  .string({ error: 'Must be a valid EAN-13, EAN-8, UPC-A or UPC-E barcode.' })
+  .refine(isValidBarcode, {
+    error: 'Must be a valid EAN-13, EAN-8, UPC-A or UPC-E barcode.',
+  })
+  .transform((value) => normalizeBarcode(value) as string);
+
+/** Path params of `GET`, `PUT` and `DELETE /api/barcodes/:barcode`. */
+export const barcodeParamsSchema = z.strictObject({ barcode: barcodeSchema });
+
+/** Body of `PUT /api/barcodes/:barcode`: the item name the barcode stands for. */
+export const putBarcodeBodySchema = z.strictObject({ name: boundedName(200) });
 
 export const preserveSuggestionsBodySchema = z
   .strictObject({
