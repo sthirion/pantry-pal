@@ -101,13 +101,13 @@ const legacyMeta = () => [
 ];
 
 describe('PantryDb schema versions', () => {
-  it('ends at version 10 with a barcode pairing store', async () => {
+  it('ends at version 11 with a barcode pairing store and a pairing rejection store', async () => {
     const current = new PantryDb(NAME);
     await current.open();
     const verno = current.verno;
     current.close();
 
-    expect(verno).toBe(10);
+    expect(verno).toBe(11);
   });
 });
 
@@ -324,5 +324,35 @@ describe('PantryDb version 4', () => {
     expect((await reopened.items.get('fav'))?.favorite).toBe(true);
     expect((await reopened.meta.get('cursor'))?.value).toBe(7);
     reopened.close();
+  });
+});
+
+describe('pairing rejections', () => {
+  const rejection = {
+    barcode: '4006381333931',
+    name: 'Milk',
+    status: 400,
+    recordedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  it('keeps one row per barcode', async () => {
+    await db.pairingRejections.put(rejection);
+    await db.pairingRejections.put({ ...rejection, status: 403 });
+
+    expect(await db.pairingRejections.toArray()).toEqual([
+      { ...rejection, status: 403 },
+    ]);
+    await clearAllStores();
+  });
+
+  it.each([
+    ['clearUserStores', clearUserStores],
+    ['clearAllStores', clearAllStores],
+  ])('is emptied by %s', async (_name, clear) => {
+    await db.pairingRejections.put(rejection);
+
+    await clear();
+
+    expect(await db.pairingRejections.count()).toBe(0);
   });
 });

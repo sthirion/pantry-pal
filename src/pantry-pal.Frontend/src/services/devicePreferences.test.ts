@@ -3,6 +3,7 @@ import {
   DEVICE_PREFERENCES_KEY,
   getDevicePreferences,
   reloadDevicePreferences,
+  setScannerEnabled,
   subscribeDevicePreferences,
   updateDevicePreferences,
 } from './devicePreferences';
@@ -12,6 +13,7 @@ const DEFAULTS = {
   hemisphere: 'northern',
   hemisphereSource: 'default',
   manualSeason: null,
+  scannerEnabled: false,
 };
 
 function loadStored(value: unknown) {
@@ -80,6 +82,7 @@ describe('getDevicePreferences', () => {
       hemisphere: 'southern',
       hemisphereSource: 'location',
       manualSeason: 'winter',
+      scannerEnabled: false,
     });
   });
 
@@ -117,6 +120,7 @@ describe('updateDevicePreferences', () => {
       hemisphere: 'southern',
       hemisphereSource: 'manual',
       manualSeason: null,
+      scannerEnabled: false,
     });
   });
 
@@ -130,7 +134,7 @@ describe('updateDevicePreferences', () => {
     expect(getDevicePreferences().theme).toBe('dark');
   });
 
-  it('stores nothing but the four preferences', () => {
+  it('stores nothing but the five preferences', () => {
     updateDevicePreferences({
       hemisphere: 'southern',
       hemisphereSource: 'location',
@@ -140,7 +144,13 @@ describe('updateDevicePreferences', () => {
       Object.keys(
         JSON.parse(localStorage.getItem(DEVICE_PREFERENCES_KEY)!),
       ).sort(),
-    ).toEqual(['hemisphere', 'hemisphereSource', 'manualSeason', 'theme']);
+    ).toEqual([
+      'hemisphere',
+      'hemisphereSource',
+      'manualSeason',
+      'scannerEnabled',
+      'theme',
+    ]);
   });
 });
 
@@ -183,5 +193,90 @@ describe('subscribeDevicePreferences', () => {
     unsubscribe();
 
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('scannerEnabled', () => {
+  it('is off by default', () => {
+    expect(getDevicePreferences().scannerEnabled).toBe(false);
+  });
+
+  it.each([
+    ['a string', '{"scannerEnabled":"true"}'],
+    ['a number', '{"scannerEnabled":1}'],
+    ['null', 'null'],
+    ['corrupt text', '{nope'],
+  ])('reads %s in storage as off', (_name, stored) => {
+    loadStored(stored);
+
+    expect(getDevicePreferences().scannerEnabled).toBe(false);
+  });
+
+  it('reads a stored true as on and keeps other preferences', () => {
+    loadStored({ theme: 'dark', scannerEnabled: true });
+
+    expect(getDevicePreferences()).toMatchObject({
+      theme: 'dark',
+      scannerEnabled: true,
+    });
+  });
+
+  it('is saved on this device so a freshly loaded app sees it', async () => {
+    expect(setScannerEnabled(true)).toBe(true);
+    vi.resetModules();
+
+    const fresh = await import('./devicePreferences');
+
+    expect(fresh.getDevicePreferences().scannerEnabled).toBe(true);
+  });
+
+  it('stays off and reports failure when turning it on cannot be stored', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeDevicePreferences(listener);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+
+    expect(setScannerEnabled(true)).toBe(false);
+    unsubscribe();
+
+    expect(getDevicePreferences().scannerEnabled).toBe(false);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('turns off even when storage is blocked', () => {
+    loadStored({ scannerEnabled: true });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+
+    expect(setScannerEnabled(false)).toBe(true);
+
+    expect(getDevicePreferences().scannerEnabled).toBe(false);
+  });
+
+  it('follows a change made in another tab without a reload', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeDevicePreferences(listener);
+    localStorage.setItem(
+      DEVICE_PREFERENCES_KEY,
+      JSON.stringify({ ...DEFAULTS, scannerEnabled: true }),
+    );
+
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: DEVICE_PREFERENCES_KEY }),
+    );
+    unsubscribe();
+
+    expect(getDevicePreferences().scannerEnabled).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept when another preference changes', () => {
+    setScannerEnabled(true);
+
+    updateDevicePreferences({ theme: 'dark' });
+
+    expect(getDevicePreferences().scannerEnabled).toBe(true);
   });
 });

@@ -18,7 +18,9 @@ import { AppLogo } from './AppLogo';
 import { Avatar } from './Avatar';
 import { FlyoutGroup, FlyoutMenu } from './FlyoutMenu';
 import { OfflineDetails } from './OfflineDetails';
+import { PairingRejections } from './PairingRejections';
 import { PreservedNames } from './PreservedNames';
+import { ScannerButton } from './ScannerButton';
 
 const NAV_GROUPS = [
   {
@@ -73,6 +75,7 @@ export function AppShell() {
         </p>
       )}
       <SyncAlerts />
+      <PairingRejections />
       <PreservedNames />
     </>
   );
@@ -127,47 +130,50 @@ export function AppShell() {
           )}
         </div>
         {user && (
-          <FlyoutMenu
-            menu={menu}
-            className="app-header__account"
-            panelClassName="app-header__menu"
-            triggerClassName="app-header__avatar-button"
-            label={t('account.menuLabel', { name: user.user.name })}
-            title={user.user.name}
-            trigger={<Avatar name={user.user.name} />}
-          >
-            <div className="flyout__header">
-              <span className="flyout__header-name">{user.user.name}</span>
-              <span className="flyout__header-detail muted">
-                {user.household.name}
-              </span>
-            </div>{' '}
-            {NAV_GROUPS.map((group) => (
-              <FlyoutGroup key={group.label} label={t(group.label)}>
-                {group.links.map((link) => (
-                  <NavLink
-                    key={link.to}
-                    to={link.to}
-                    role="menuitem"
-                    className="flyout__item"
-                    onClick={() => menu.close(true)}
-                  >
-                    {t(link.label)}
-                  </NavLink>
-                ))}
-              </FlyoutGroup>
-            ))}
-            <div role="separator" className="flyout__separator" />
-            <button
-              type="button"
-              role="menuitem"
-              className="flyout__item"
-              disabled={signOut.isPending}
-              onClick={() => signOut.mutate()}
+          <div className="app-header__actions">
+            <ScannerButton />
+            <FlyoutMenu
+              menu={menu}
+              className="app-header__account"
+              panelClassName="app-header__menu"
+              triggerClassName="app-header__avatar-button"
+              label={t('account.menuLabel', { name: user.user.name })}
+              title={user.user.name}
+              trigger={<Avatar name={user.user.name} />}
             >
-              {signOut.isPending ? t('signOut.pending') : t('signOut.button')}
-            </button>
-          </FlyoutMenu>
+              <div className="flyout__header">
+                <span className="flyout__header-name">{user.user.name}</span>
+                <span className="flyout__header-detail muted">
+                  {user.household.name}
+                </span>
+              </div>{' '}
+              {NAV_GROUPS.map((group) => (
+                <FlyoutGroup key={group.label} label={t(group.label)}>
+                  {group.links.map((link) => (
+                    <NavLink
+                      key={link.to}
+                      to={link.to}
+                      role="menuitem"
+                      className="flyout__item"
+                      onClick={() => menu.close(true)}
+                    >
+                      {t(link.label)}
+                    </NavLink>
+                  ))}
+                </FlyoutGroup>
+              ))}
+              <div role="separator" className="flyout__separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="flyout__item"
+                disabled={signOut.isPending}
+                onClick={() => signOut.mutate()}
+              >
+                {signOut.isPending ? t('signOut.pending') : t('signOut.button')}
+              </button>
+            </FlyoutMenu>
+          </div>
         )}{' '}
       </header>
       <SyncStatus status={status} offlineNotice={offlineNotice} />

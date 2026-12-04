@@ -344,3 +344,23 @@ describe('AddItemForm keyboard and combobox semantics', () => {
     expect(await screen.findByRole('listbox')).toBeVisible();
   });
 });
+
+describe('AddItemForm with the scanner on', () => {
+  it('has no scanner control, and typing an item still adds it', async () => {
+    localStorage.setItem(
+      'pantry-pal.device-preferences',
+      JSON.stringify({ scannerEnabled: true }),
+    );
+    const user = userEvent.setup();
+    renderForm();
+
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).not.toContain('Scan a product');
+    expect(screen.queryByRole('button', { name: /scan/i })).toBeNull();
+    await user.type(field(), 'Milk{Enter}');
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith('Milk'));
+    localStorage.clear();
+  });
+});
