@@ -7,6 +7,7 @@ import { useSyncEngine } from './useSyncEngine';
 import { syncEngine } from '../services/sync-engine';
 import { clearAllStores } from '../services/db';
 import type { MeResponse } from '../services/auth.types';
+import { QUERY_KEYS } from '../services/queryKeys';
 
 const ME: MeResponse = {
   user: { id: 'u1', name: 'Sam', email: 'sam@example.com' },
@@ -52,6 +53,23 @@ describe('useSyncEngine', () => {
     expect(start).toHaveBeenCalledOnce();
     unmount();
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('stops the engine when a later session check is rejected with 403', async () => {
+    vi.spyOn(syncEngine, 'start').mockImplementation(() => {});
+    const stop = vi.spyOn(syncEngine, 'stop').mockImplementation(() => {});
+    const resume = vi.spyOn(syncEngine, 'resume').mockResolvedValue();
+    const client = new QueryClient();
+    const clientWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    renderHook(() => useSyncEngine(), { wrapper: clientWrapper });
+    await waitFor(() => expect(resume).toHaveBeenCalledOnce());
+
+    status = 403;
+    await client.refetchQueries({ queryKey: QUERY_KEYS.me });
+
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
   it('does not start the engine when nobody is signed in', async () => {

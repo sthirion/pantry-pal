@@ -129,11 +129,111 @@ describe('authService', () => {
     },
   );
 
-  it('does not hide an online server error behind a cached session', async () => {
-    await db.sessions.put({ id: 'current', me: ME });
-    fetchMock.mockResolvedValue(new Response('{}', { status: 500 }));
+  it.each([404, 408, 429, 500, 502, 503, 504, 511])(
+    'keeps the cached session when the server answers %i',
+    async (status) => {
+      await db.sessions.put({ id: 'current', me: ME });
+      fetchMock.mockResolvedValue(new Response('down', { status }));
 
-    await expect(authService.getMe()).rejects.toMatchObject({ status: 500 });
+      const me = await authService.getMe();
+
+      expect(me).toEqual(ME);
+      expect((await db.sessions.get('current'))?.me).toEqual(ME);
+    },
+  );
+
+  it('keeps the cached session when the network fails while the browser reports online', async () => {
+    await db.sessions.put({ id: 'current', me: ME });
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    expect(await authService.getMe()).toEqual(ME);
+    expect((await db.sessions.get('current'))?.me).toEqual(ME);
+  });
+
+  it.each([
+    ['an HTML portal page', '<html>Log in to Wi-Fi</html>'],
+    ['JSON without a user id', JSON.stringify({ ...ME, user: {} })],
+    ['JSON with an empty user id', JSON.stringify({ ...ME, user: { id: '' } })],
+    ['JSON without a household id', JSON.stringify({ ...ME, household: {} })],
+    [
+      'JSON with an empty household id',
+      JSON.stringify({ ...ME, household: { id: '' } }),
+    ],
+    [
+      'JSON with an unparseable expiry',
+      JSON.stringify({ ...ME, sessionExpiresAt: 'soon' }),
+    ],
+    ['JSON null', 'null'],
+  ])(
+    'falls back to the cached session and never caches %s',
+    async (_label, body) => {
+      const cached = {
+        ...ME,
+        user: { ...ME.user, name: 'Cached' },
+      };
+      await db.sessions.put({ id: 'current', me: cached });
+      fetchMock.mockResolvedValue(new Response(body, { status: 200 }));
+
+      expect(await authService.getMe()).toEqual(cached);
+      expect((await db.sessions.get('current'))?.me).toEqual(cached);
+    },
+  );
+
+  it.each([
+    ['a 503', () => new Response('down', { status: 503 })],
+    [
+      'a portal page',
+      () => new Response('<html>Wi-Fi</html>', { status: 200 }),
+    ],
+  ])(
+    'verifying the session never falls back to the previous user cache on %s',
+    async (_label, respond) => {
+      await db.sessions.put({
+        id: 'current',
+        me: { ...ME, user: { ...ME.user, id: 'other' } },
+      });
+      fetchMock.mockImplementation(() => Promise.resolve(respond()));
+
+      await expect(authService.getVerifiedMe()).rejects.toBeDefined();
+    },
+  );
+
+  it('verifying the session returns and caches the fresh payload', async () => {
+    fetchMock.mockReturnValue(ok(ME));
+
+    expect(await authService.getVerifiedMe()).toEqual(ME);
+    expect((await db.sessions.get('current'))?.me).toEqual(ME);
+  });
+
+  it('verifying the session clears the cache on a 401', async () => {
+    await db.sessions.put({ id: 'current', me: ME });
+    fetchMock.mockResolvedValue(new Response('{}', { status: 401 }));
+
+    await expect(authService.getVerifiedMe()).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(await db.sessions.count()).toBe(0);
+  });
+
+  it('reports the connection as unavailable when the server is down and nothing is cached', async () => {
+    fetchMock.mockResolvedValue(new Response('down', { status: 503 }));
+
+    await expect(authService.getMe()).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it('reports an expired cached session when the server is down', async () => {
+    await db.sessions.put({
+      id: 'current',
+      me: {
+        ...ME,
+        sessionExpiresAt: new Date(Date.now() - 1000).toISOString(),
+      },
+    });
+    fetchMock.mockResolvedValue(new Response('down', { status: 502 }));
+
+    await expect(authService.getMe()).rejects.toThrow(
+      'Session expired. Please go online to renew your session.',
+    );
   });
 
   it.each([clearUserStores, clearAllStores])(

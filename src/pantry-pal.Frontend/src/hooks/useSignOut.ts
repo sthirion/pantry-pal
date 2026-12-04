@@ -8,6 +8,8 @@ export function useSignOut() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return useMutation({
+    // Run while offline so a refused sign-out surfaces as an error instead of pausing.
+    networkMode: 'always',
     mutationFn: async () => {
       await authService.signOut();
       await clearLocalData();
