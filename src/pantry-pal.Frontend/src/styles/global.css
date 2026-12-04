@@ -988,6 +988,68 @@ body::before {
   overflow-wrap: anywhere;
 }
 
+.scanner__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.scanner__view {
+  position: relative;
+  height: min(18rem, 40dvh);
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
+.scanner__view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Where to hold the barcode; the whole frame is decoded. */
+.scanner__target {
+  position: absolute;
+  inset: 25% 10%;
+  border: 3px solid #fff;
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 2px #000;
+  pointer-events: none;
+}
+
+.scanner__progress {
+  margin: 0.5rem 0;
+}
+
+.scanner__manual {
+  align-items: flex-start;
+}
+
+.scanner__manual .button {
+  margin-top: 1.75rem;
+}
+
+.scanner__manual .error-text {
+  margin: 0;
+}
+
+/* Phones: the scanner takes the whole screen. */
+@media (max-width: 40rem) {
+  .name-dialog.scanner {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem
+      max(1rem, env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 .list-form--item {
   flex-wrap: nowrap;
   align-items: flex-start;

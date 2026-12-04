@@ -15,13 +15,15 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@pantry-pal/shared": "^0.0.0",
     "@tanstack/react-query": "^5.108.0",
+    "barcode-detector": "^3.2.5",
     "dexie": "^4.4.7",
     "i18next": "^27.1.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.2",
     "react-router": "^8.5.1",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "zxing-wasm": "3.1.8"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",

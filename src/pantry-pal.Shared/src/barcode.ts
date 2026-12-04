@@ -34,6 +34,35 @@ function isValidUpcE(code: string): boolean {
 }
 
 /**
+ * The inverse of the UPC-E expansion: the 8-digit UPC-E form of a UPC-A number given as 12 digits, or as 13 with a
+ * leading `0`. `null` when the number is invalid or has no UPC-E form.
+ */
+export function compressToUpcE(input: unknown): string | null {
+  const canonical = normalizeBarcode(input);
+  if (canonical?.length !== EAN13_LENGTH || !canonical.startsWith('0')) {
+    return null;
+  }
+  const upcA = canonical.slice(1);
+  const system = upcA[0]!;
+  if (system !== '0' && system !== '1') return null;
+  const [m1, m2, m3, m4, m5] = upcA.slice(1, 6);
+  const [, , p3, p4, p5] = upcA.slice(6, 11);
+  // One candidate per expansion pattern, in the order the GS1 zero suppression rules apply them. Only a candidate
+  // that expands back to the same data digits is a UPC-E form of this number.
+  const middles = [
+    `${m1}${m2}${p3}${p4}${p5}${m3}`,
+    `${m1}${m2}${m3}${p4}${p5}3`,
+    `${m1}${m2}${m3}${m4}${p5}4`,
+    `${m1}${m2}${m3}${m4}${m5}${p5}`,
+  ];
+  const data = upcA.slice(0, -1);
+  const middle = middles.find(
+    (candidate) => expandUpcE(`${system}${candidate}`) === data,
+  );
+  return middle === undefined ? null : `${system}${middle}${upcA.at(-1)}`;
+}
+
+/**
  * Validates an EAN-13, EAN-8, UPC-A or UPC-E barcode and returns its canonical form, or `null` when it is
  * invalid. EAN-13 and UPC-A are 13 digits (UPC-A gets a leading `0`); EAN-8 and UPC-E stay 8 digits as given.
  * Only ASCII digits are accepted: nothing is trimmed.

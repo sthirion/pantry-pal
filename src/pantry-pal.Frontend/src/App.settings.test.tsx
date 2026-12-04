@@ -6,7 +6,14 @@ import axe from 'axe-core';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { i18n } from './i18n';
 import { installPushBrowser, removePushBrowser } from './test/pushBrowser';
+
+vi.mock('./services/barcode-decoder', () => ({
+  createWasmDetector: () => Promise.resolve({ detect: async () => [] }),
+}));
+
+const SOURCE_KEY = 'settings.scanner.source.manual';
 
 const ME = {
   user: { id: 'u1', name: 'Sam', email: 'sam@example.com' },
@@ -100,7 +107,6 @@ describe('settings routes', () => {
     ['/account/credentials', 'Credentials'],
     ['/manage/lists', 'Lists'],
     ['/settings/font-size', 'Font size'],
-    ['/settings/scanner', 'Scanner'],
   ])('shows a coming-soon screen at %s', async (path, title) => {
     renderApp(path);
 
@@ -145,6 +151,121 @@ describe('settings routes', () => {
     installPushBrowser({ permission: 'granted' });
     const { container } = renderApp('/settings/notifications');
     await screen.findByRole('switch', { name: 'Notify me about list changes' });
+
+    const results = await axe.run(container);
+
+    expect(results.violations).toEqual([]);
+  });
+});
+
+describe('scanner settings screen', () => {
+  const english = structuredClone(i18n.getResourceBundle('en', 'translation'));
+
+  afterEach(() => {
+    i18n.addResourceBundle('en', 'translation', english, true, true);
+  });
+
+  it('takes the description, button and result text from the translations', async () => {
+    const override = (key: string, value: string) =>
+      i18n.addResource('en', 'translation', `settings.scanner.${key}`, value);
+    override('description', 'Other description');
+    override('test', 'Other button');
+    override('lastScanned', 'Other result {{value}}');
+    const { user } = renderApp('/settings/scanner');
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Other button' }),
+    );
+    await user.type(screen.getByLabelText('Barcode number'), '96385074{Enter}');
+
+    expect(screen.getByText('Other description')).toBeVisible();
+    expect(screen.getByTestId('scanner-last')).toHaveTextContent(
+      'Other result 96385074',
+    );
+  });
+
+  async function openScreen() {
+    const view = renderApp('/settings/scanner');
+    const button = await screen.findByRole('button', {
+      name: 'Test the scanner',
+    });
+    return { ...view, button, last: screen.getByTestId('scanner-last') };
+  }
+
+  async function typeNumber(
+    user: ReturnType<typeof userEvent.setup>,
+    value: string,
+  ) {
+    await user.click(screen.getByRole('button', { name: 'Test the scanner' }));
+    await user.type(screen.getByLabelText('Barcode number'), `${value}{Enter}`);
+  }
+
+  it('describes the test and starts with an empty live region', async () => {
+    const { last } = await openScreen();
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Scanner' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Try the barcode scanner on this device/),
+    ).toBeVisible();
+    expect(
+      screen.queryByText('This screen is coming soon.'),
+    ).not.toBeInTheDocument();
+    expect(last).toHaveAttribute('role', 'status');
+    expect(last).toBeEmptyDOMElement();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes the scanner after a result, shows it in the same live region and returns focus', async () => {
+    const { user, button, last } = await openScreen();
+    button.focus();
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    await user.type(
+      screen.getByLabelText('Barcode number'),
+      '4006381333931{Enter}',
+    );
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('scanner-last')).toBe(last);
+    expect(last).toHaveTextContent('Last scanned: 4006381333931 (manual)');
+    expect(button).toHaveFocus();
+  });
+
+  it('shows the translated name of the source, not its code', async () => {
+    i18n.addResource('en', 'translation', SOURCE_KEY, 'typed in');
+    const { user, last } = await openScreen();
+
+    await typeNumber(user, '96385074');
+
+    expect(last).toHaveTextContent('Last scanned: 96385074 (typed in)');
+  });
+
+  it('stays empty when the scanner is closed without a result', async () => {
+    const { user, button, last } = await openScreen();
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(last).toBeEmptyDOMElement();
+  });
+
+  it('keeps the previous result when the scanner is closed without a new one', async () => {
+    const { user, button, last } = await openScreen();
+    await typeNumber(user, '96385074');
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(last).toHaveTextContent('Last scanned: 96385074 (manual)');
+  });
+
+  it('has no accessibility violations after a result', async () => {
+    const { user, container } = await openScreen();
+    await typeNumber(user, '96385074');
 
     const results = await axe.run(container);
 

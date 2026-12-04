@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ASSET_BODY,
   MANIFEST_BODY,
@@ -10,6 +12,8 @@ import {
 } from './api.harness.js';
 
 const NOT_FOUND = '{"error":{"code":"not_found","message":"Not found."}}';
+/** The smallest valid module: the `\0asm` magic number and version 1. */
+const EMPTY_WASM = Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
 describe('AC-12 static PWA serving and caching', () => {
   const ctx = useHarness();
@@ -58,18 +62,53 @@ describe('AC-12 static PWA serving and caching', () => {
     expect(await res.text()).toBe(ASSET_BODY);
   });
 
-  it('Get_MissingAsset_Returns404JsonNotIndexHtmlAndNeverImmutable', async () => {
-    // Given an asset that does not exist
-    // When requested
-    const res = await ctx.get('/assets/missing-zzz.js');
-    const text = await res.text();
+  describe('hashed WebAssembly asset', () => {
+    const wasmPath = '/assets/reader-abc123.wasm';
 
-    // Then exact JSON 404 without an immutable cache policy
-    expect(res.status).toBe(404);
-    expect(res.headers.get('content-type')).toContain('application/json');
-    expect(text).toBe(NOT_FOUND);
-    expect(res.headers.get('cache-control') ?? '').not.toContain('immutable');
+    beforeEach(() => {
+      fs.writeFileSync(path.join(ctx.h.staticDir, wasmPath), EMPTY_WASM);
+    });
+
+    it('Get_WasmAsset_ServesExactBytesAsImmutableApplicationWasm', async () => {
+      // Given a hashed .wasm file under /assets/
+      // When requested
+      const res = await ctx.get(wasmPath);
+      const body = Buffer.from(await res.arrayBuffer());
+
+      // Then the unaltered bytes are served as immutable application/wasm
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('application/wasm');
+      expect(res.headers.get('cache-control')).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(body).toEqual(EMPTY_WASM);
+    });
+
+    it('Get_WasmAsset_CanBeInstantiatedByStreaming', async () => {
+      // Given a valid hashed .wasm module under /assets/
+      // When the response is compiled by streaming, which checks the content type
+      const result = WebAssembly.instantiateStreaming(ctx.get(wasmPath));
+
+      // Then it is accepted
+      await expect(result).resolves.toHaveProperty('instance');
+    });
   });
+
+  it.each(['/assets/missing-zzz.js', '/assets/missing.wasm'])(
+    'Get_MissingAsset_Returns404JsonNotIndexHtmlAndNeverImmutable %s',
+    async (p) => {
+      // Given an asset that does not exist
+      // When requested
+      const res = await ctx.get(p);
+      const text = await res.text();
+
+      // Then exact JSON 404 without an immutable cache policy
+      expect(res.status).toBe(404);
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(text).toBe(NOT_FOUND);
+      expect(res.headers.get('cache-control') ?? '').not.toContain('immutable');
+    },
+  );
 
   it.each([
     '/assets/..%2f..%2fsecret.txt',
