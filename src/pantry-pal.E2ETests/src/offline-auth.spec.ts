@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page, Route } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 import type { Credentials } from './journeys.js';
 import {
   addItem,
@@ -7,6 +7,7 @@ import {
   crossOffButton,
   expect,
   jo,
+  openList,
   startWithList,
   seedItems,
   syncPair,
@@ -508,6 +509,90 @@ test.describe('Reconnecting @TEST', () => {
     expect(await serverListItems(samElsewhere, listId)).toEqual([
       { name: 'milk', crossedOff: false },
     ]);
+  });
+});
+
+test.describe('Live updates after an outage @TEST', () => {
+  // Request interception does not see requests of a page a service worker controls in every browser.
+  test.use({ serviceWorkers: 'block' });
+
+  test('live updates resume through the event stream after the device comes back online', async ({
+    page,
+    openPersonaPage,
+  }, testInfo) => {
+    // Given
+    const sam = syncPair(testInfo).sam;
+    // Playwright cannot close a stream that is already open, so the stream is routed from the start:
+    // it ends at once while the page loads (the browser keeps retrying), fails during the outage,
+    // and is passed through to the server once the device is back.
+    let stream: 'ending' | 'failing' | 'live' = 'ending';
+    await page.route('**/api/events', (route) => {
+      if (stream === 'live') return route.continue();
+      if (stream === 'failing') return route.abort('failed');
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'retry: 200\n\n',
+      });
+    });
+    const { listName, listId } = await startWithMilk(page, sam, 'Live updates');
+    const housemate = await openPersonaPage(sam);
+    await openList(housemate, listName);
+    await expect(crossOffButton(housemate, 'milk')).toBeVisible();
+    const isEvents = (url: string) => new URL(url).pathname === '/api/events';
+    const isSync = (url: string) => new URL(url).pathname === '/api/sync';
+
+    // When the stream breaks while the device is offline
+    stream = 'failing';
+    const streamFailed = page.waitForEvent('requestfailed', (request) =>
+      isEvents(request.url()),
+    );
+    await page.context().setOffline(true);
+    await expect(offlineIcon(page)).toBeVisible();
+
+    // Then the app's stream is down, and its retries fail
+    await streamFailed;
+
+    // When the device comes back online
+    stream = 'live';
+    let streamRequests = 0;
+    let syncsInFlight = 0;
+    let syncsStarted = 0;
+    // WebKit reports no response for an open stream, so the new stream is recognised by its request.
+    page.on('request', (request) => {
+      if (isEvents(request.url())) streamRequests += 1;
+      if (isSync(request.url())) {
+        syncsInFlight += 1;
+        syncsStarted += 1;
+      }
+    });
+    const syncEnded = (request: Request) => {
+      if (isSync(request.url())) syncsInFlight -= 1;
+    };
+    page.on('requestfinished', syncEnded);
+    page.on('requestfailed', syncEnded);
+    await page.context().setOffline(false);
+
+    // Then a new stream request is opened and the reconnect pulls have finished
+    await expect.poll(() => streamRequests).toBeGreaterThan(0);
+    await expect.poll(() => syncsStarted).toBeGreaterThan(0);
+    await expect.poll(() => syncsInFlight).toBe(0);
+    await expect(offlineIcon(page)).toHaveCount(0);
+    await expect(waitingToSync(page)).toHaveCount(0);
+
+    // When a housemate changes the list, and this page is neither reloaded nor reconnected again
+    let reloaded = false;
+    page.on('framenavigated', () => (reloaded = true));
+    const startedBeforePush = syncsStarted;
+    await addItem(housemate, 'eggs');
+    await expect
+      .poll(() => serverListItems(housemate, listId))
+      .toContainEqual({ name: 'eggs', crossedOff: false });
+
+    // Then a pull that started after the push, which only the stream can trigger, shows the change
+    await expect.poll(() => syncsStarted).toBeGreaterThan(startedBeforePush);
+    await expect(crossOffButton(page, 'eggs')).toBeVisible();
+    expect(reloaded).toBe(false);
   });
 });
 
