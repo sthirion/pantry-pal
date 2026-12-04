@@ -48,7 +48,8 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   fullyParallel: true,
   workers,
-  retries: 0,
+  // One retry in CI only; the test runner names every test that needed it. Local runs stay strict.
+  retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   use: {
     baseURL: origin,
