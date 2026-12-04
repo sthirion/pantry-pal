@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { appVersionDefine } from './src/pantry-pal.Frontend/app-version.ts';
 
 export default defineConfig({
+  define: appVersionDefine,
   test: {
     include: [
       'src/pantry-pal.Frontend/**/*.test.ts',

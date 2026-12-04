@@ -132,6 +132,20 @@ C:\Users\xbox\dev\hetzner-deploy\bin\status.ps1
 
 Then run the health, redirect, and header checks below.
 
+## Versioning
+
+The app has one version: the `version` field of the root `package.json` (and the two matching lines in `package-lock.json`). The API, frontend, and Shared workspaces ship together and keep `0.0.0`. The frontend inlines the version at build time and shows it at the foot of the account menu, so a deployed phone shows which release it runs.
+
+Bump it in the pull request that changes the app:
+
+| Change                                                                                                                | Bump  | Example             |
+| --------------------------------------------------------------------------------------------------------------------- | ----- | ------------------- |
+| A feature story                                                                                                       | minor | `1.19.0` → `1.20.0` |
+| A fix with no feature                                                                                                 | patch | `1.19.0` → `1.19.1` |
+| A breaking change for installed clients or a self-hosted upgrade (for example a sync protocol old PWAs cannot follow) | major | `1.19.0` → `2.0.0`  |
+
+`1.0.0` is the Shopping Lists MVP (#2, closed 2026-11-28). The first recorded version, `1.19.0`, counts the 18 feature stories merged after it through #83, the fix `023b16b`, and #84.
+
 ## Verify health, HTTPS, and headers
 
 These checks send unauthenticated requests and expose no secrets. Run them from the workstation after any deploy, rollback, or restore.

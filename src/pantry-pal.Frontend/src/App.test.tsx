@@ -16,6 +16,7 @@ import { clearAllStores, db } from './services/db';
 import { saveList } from './services/mutations';
 import { apiRequest } from './services/apiClient';
 import { reportServerReachable } from './services/connectivity';
+import rootManifest from '../../../package.json';
 
 const ME = {
   user: { id: 'u1', name: 'Sam', email: 'sam@example.com' },
@@ -547,6 +548,19 @@ describe('sign out', () => {
     await user.keyboard('{Escape}');
     expect(account).toHaveFocus();
     expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
+  it('shows the app version from the root package.json at the foot of the account menu', async () => {
+    server.signedIn = true;
+    const user = renderApp('/lists');
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Account menu for Sam' }),
+    );
+
+    expect(screen.getByRole('menu')).toHaveTextContent(
+      `Version ${rootManifest.version}`,
+    );
   });
 
   it('clears local data and returns to the sign-in screen', async () => {
