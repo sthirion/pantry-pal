@@ -134,7 +134,7 @@ Then run the health, redirect, and header checks below.
 
 ## Versioning
 
-The app has one version: the `version` field of the root `package.json` (and the two matching lines in `package-lock.json`). The API, frontend, and Shared workspaces ship together and keep `0.0.0`. The frontend inlines the version at build time and shows it at the foot of the account menu, so a deployed phone shows which release it runs.
+The app has one version: the `version` field of the root `package.json` (and the two matching lines in `package-lock.json`). The API, frontend, and Shared workspaces ship together and keep `0.0.0`. The frontend inlines the version at build time and shows it at the foot of the account menu, so a deployed phone shows which release it runs. The API reads it from the release's root `package.json` at startup and returns it from `/api/health`, so the server shows which release it runs; a phone showing an older version than `/api/health` still has an old cached app.
 
 Bump it in the pull request that changes the app:
 
@@ -150,7 +150,7 @@ Bump it in the pull request that changes the app:
 
 These checks send unauthenticated requests and expose no secrets. Run them from the workstation after any deploy, rollback, or restore.
 
-Health returns `200` with `{"status":"ok"}`:
+Health returns `200` with `{"status":"ok","version":"<app version>"}`. The version must match the root `package.json` of the release you deployed (see [Versioning](#versioning)):
 
 ```powershell
 curl.exe -sS -w "`nHTTP %{http_code}`n" https://pantry.thirion.org/api/health
@@ -441,7 +441,7 @@ systemctl is-active pantry-pal
 curl -fsS http://127.0.0.1:3100/api/health
 ```
 
-Expected: `active` and `{"status":"ok"}`. Then run the [health, redirect, and header checks](#verify-health-https-and-headers) from the workstation and confirm both users can still sign in. The restore test is complete.
+Expected: `active` and `{"status":"ok","version":"<app version>"}`. Then run the [health, redirect, and header checks](#verify-health-https-and-headers) from the workstation and confirm both users can still sign in. The restore test is complete.
 
 ### 6. Record the result and clean up
 

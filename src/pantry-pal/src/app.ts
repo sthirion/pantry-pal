@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
+import { APP_VERSION } from './app-version.js';
 import { createAuth } from './auth.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import type { Auth } from './auth.js';
@@ -112,7 +113,7 @@ export function createApp({
     }
   });
 
-  app.get('/api/health', (c) => c.json({ status: 'ok' }));
+  app.get('/api/health', (c) => c.json({ status: 'ok', version: APP_VERSION }));
   const auth = db && createAuth(config, db);
   if (auth && db) {
     const store = new PushSubscriptionStore(db, now);

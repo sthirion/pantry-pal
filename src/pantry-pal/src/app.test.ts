@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { putListBodySchema } from '@pantry-pal/shared';
+import rootManifest from '../../../package.json';
 import { createApp } from './app.js';
 import type { Config } from './config.js';
 import { parseJsonBody, parseWith } from './validation.js';
@@ -58,10 +59,13 @@ const body = JSON.stringify({
 const json = { ...sameOrigin, 'Content-Type': 'application/json' };
 
 describe('health and 404', () => {
-  it('returns ok', async () => {
+  it('returns ok with the app version', async () => {
     const res = await buildApp().request('/api/health');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await res.json()).toEqual({
+      status: 'ok',
+      version: rootManifest.version,
+    });
   });
 
   it.each(['/api/x', '/api/lists/abc/unknown', '/lists/abc'])(
