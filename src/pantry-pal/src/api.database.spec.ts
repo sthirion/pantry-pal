@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
+import rootManifest from '../../../package.json';
 import { useHarness } from './api.harness.js';
 
 const ctx = useHarness();
@@ -568,10 +569,12 @@ describe('AC-1 fresh database boot and health', () => {
     // When requesting health
     const res = await ctx.get('/api/health');
 
-    // Then 200 with the exact body {"status":"ok"} as JSON
+    // Then 200 with the exact body {"status":"ok","version":"<root package.json version>"} as JSON
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/json');
-    expect(await res.text()).toBe('{"status":"ok"}');
+    expect(await res.text()).toBe(
+      JSON.stringify({ status: 'ok', version: rootManifest.version }),
+    );
   });
 
   it('Restart_OnExistingDatabase_KeepsDataAndDoesNotReseed', async () => {

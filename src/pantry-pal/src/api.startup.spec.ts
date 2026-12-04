@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import rootManifest from '../../../package.json';
 import { freePort, isListening, ORIGIN } from './api.harness.js';
 import { startServer } from './server.js';
 
@@ -127,6 +128,9 @@ describe('AC-3 real startup in production', () => {
     expect(address.address).toBe('127.0.0.1');
     expect(address.port).toBe(port);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await res.json()).toEqual({
+      status: 'ok',
+      version: rootManifest.version,
+    });
   });
 });
