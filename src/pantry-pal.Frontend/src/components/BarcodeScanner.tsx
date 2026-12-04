@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { normalizeBarcode } from '@pantry-pal/shared';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
@@ -10,13 +10,15 @@ interface Props {
   readonly mode: ScanMode;
   readonly onResult: (result: ScanResult) => void;
   readonly onClose: () => void;
+  /** Shown inside the modal below the controls, so that the caller's messages stay visible while it is open. */
+  readonly children?: ReactNode;
 }
 
 /**
  * A modal that reads a barcode number from the camera, a photo or typed digits. Mount it to open it and unmount it to
  * close it. In `single` mode the caller announces the result in a live region of its own.
  */
-export function BarcodeScanner({ mode, onResult, onClose }: Props) {
+export function BarcodeScanner({ mode, onResult, onClose, children }: Props) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -132,6 +134,7 @@ export function BarcodeScanner({ mode, onResult, onClose }: Props) {
           )}
         </p>
       )}
+      {children}
     </dialog>
   );
 }

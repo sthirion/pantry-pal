@@ -39,12 +39,23 @@ export interface PreservedName {
   id: string;
   householdId: string;
   name: string;
-  source: 'deleted-list' | 'item-not-added' | 'unsynced-item';
+  source: 'deleted-list' | 'item-not-added' | 'unsynced-item' | 'scanned';
   state: 'pending' | 'review' | 'local-only' | 'saved' | 'awaiting-create';
   createdAt: string;
   createMutation?: Extract<QueuedMutation, { kind: 'putItem' }>;
   errorStatus?: number;
   noticeDismissed?: boolean;
+}
+
+/**
+ * A scanned pairing the server rejected on replay. It stays until the member dismisses it, so it survives reloads;
+ * the row's existence is the "not dismissed" flag. At most one per barcode.
+ */
+export interface PairingRejection {
+  barcode: string;
+  name: string;
+  status: number;
+  recordedAt: string;
 }
 
 /** The last household appearance this device saw for a user, so it shows while offline. */
@@ -79,6 +90,7 @@ export class PantryDb extends Dexie {
   appearanceImages!: EntityTable<StoredAppearanceImage, 'key'>;
   sessions!: EntityTable<StoredSession, 'id'>;
   barcodes!: EntityTable<BarcodePairing, 'barcode'>;
+  pairingRejections!: EntityTable<PairingRejection, 'barcode'>;
 
   constructor(name = 'pantry-pal') {
     super(name);
@@ -145,6 +157,7 @@ export class PantryDb extends Dexie {
       .stores({ barcodes: 'barcode' })
       // A client older than 10 skipped `barcodes` in its pulls; the next pull starts from scratch to fill them.
       .upgrade((tx) => tx.table('meta').delete('cursor'));
+    this.version(11).stores({ pairingRejections: 'barcode' });
   }
 }
 
@@ -181,6 +194,7 @@ export async function clearUserStores(): Promise<void> {
       db.appearanceImages,
       db.sessions,
       db.barcodes,
+      db.pairingRejections,
     ],
     async () => {
       const entries = await db.outbox.orderBy('seq').toArray();
@@ -231,6 +245,7 @@ export async function clearUserStores(): Promise<void> {
         db.appearanceImages.clear(),
         db.sessions.clear(),
         db.barcodes.clear(),
+        db.pairingRejections.clear(),
       ]);
     },
   );
@@ -254,10 +269,12 @@ export async function clearAllStores(): Promise<void> {
       db.appearanceImages,
       db.sessions,
       db.barcodes,
+      db.pairingRejections,
     ],
     async () => {
       await Promise.all([
         db.barcodes.clear(),
+        db.pairingRejections.clear(),
         db.appearance.clear(),
         db.appearanceImages.clear(),
         db.sessions.clear(),

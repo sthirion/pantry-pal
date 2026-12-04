@@ -94,6 +94,7 @@ describe('ThemeSetting', () => {
       hemisphere: 'southern',
       hemisphereSource: 'manual',
       manualSeason: 'winter',
+      scannerEnabled: false,
     });
   });
 

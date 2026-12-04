@@ -80,4 +80,6 @@ export interface DevicePreferences {
   readonly hemisphereSource: HemisphereSource;
   /** Used only while the clock is outside the seasonal table's range. */
   readonly manualSeason: ClimateSeason | null;
+  /** Whether the header barcode scanner is on for this device; off until the member turns it on. */
+  readonly scannerEnabled: boolean;
 }

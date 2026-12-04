@@ -82,8 +82,30 @@ export interface TransferItemMutation {
   };
 }
 
+/** The pairing a scan replaced on this device, kept so a rejected replay can put it back. */
+export interface PreviousPairing {
+  name: string;
+  version: number;
+  updatedAt: string;
+}
+
+/**
+ * A barcode pairing made by a scan, sent as `PUT /api/barcodes/:barcode` with the household it was made for.
+ * `previous` is the pairing this device held before the scan (`null` when none): the optimistic local row is
+ * reverted from it if the server rejects the entry. Replaying it is safe: the server answers `200` for the same name.
+ */
+export interface PutBarcodeMutation {
+  id: string;
+  kind: 'putBarcode';
+  householdId: string;
+  barcode: string;
+  name: string;
+  previous: PreviousPairing | null;
+}
+
 export type QueuedMutation =
   | OutboxMutation
+  | PutBarcodeMutation
   | UpdateItemMutation
   | UpdateListMutation
   | MoveMutation

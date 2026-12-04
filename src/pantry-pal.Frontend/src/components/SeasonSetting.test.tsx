@@ -133,6 +133,7 @@ describe('hemisphere', () => {
       'hemisphere',
       'hemisphereSource',
       'manualSeason',
+      'scannerEnabled',
       'theme',
     ]);
   });

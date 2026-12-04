@@ -4,10 +4,11 @@ import type {
   ListItem,
   ListMutationResponse,
   PreserveSuggestionsResponse,
+  PutBarcodePairingResponse,
   ShoppingList,
   SyncResponse,
 } from '@pantry-pal/shared';
-import { MAX_PRESERVE_NAMES } from '@pantry-pal/shared';
+import { MAX_PRESERVE_NAMES, nameKey } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
 import { reportServerReachable } from './connectivity';
 import {
@@ -36,6 +37,7 @@ import {
   classifyStatus,
   type FailureAction,
   nextSendable,
+  pendingBarcodes,
   pendingListFields,
   pendingTargets,
   rebaseNextUnsentEdit,
@@ -47,6 +49,7 @@ import {
   listFieldKey,
   type OutboxEntry,
   type QueuedMutation,
+  type PutBarcodeMutation,
   type TransferItemMutation,
   type UpdateItemMutation,
   type UpdateListMutation,
@@ -81,6 +84,7 @@ type SendOutcome =
   | 'missing-create'
   | 'gone'
   | 'stale'
+  | 'rejected-pairing'
   | FailureAction;
 
 interface SendResult {
@@ -89,10 +93,13 @@ interface SendResult {
     | WriteResponse
     | ItemMutationResponse
     | ListMutationResponse
-    | ItemTransferResponse;
+    | ItemTransferResponse
+    | PutBarcodePairingResponse;
   rejection?: ReturnType<typeof parseRejection>;
   listRejection?: ReturnType<typeof parseListRejection>;
   transferBlock?: BlockedState;
+  /** HTTP status of a rejected pairing. */
+  status?: number;
 }
 
 export interface SyncEngineDeps {
@@ -124,11 +131,31 @@ const defaultDeps: SyncEngineDeps = {
 
 const enc = encodeURIComponent;
 
+type PairingResponse = PutBarcodePairingResponse | undefined;
+
+/** A `200` or `201` that names the pairing that was asked for. */
+function isPairingResponse(
+  response: unknown,
+  mutation: PutBarcodeMutation,
+): response is PutBarcodePairingResponse {
+  const pairing = (response as PutBarcodePairingResponse | undefined)?.pairing;
+  return pairing?.barcode === mutation.barcode;
+}
+
 function toRequest(m: QueuedMutation): {
   path: string;
-  init: { method: string; body?: unknown };
+  init: { method: string; body?: unknown; headers?: Record<string, string> };
 } {
   switch (m.kind) {
+    case 'putBarcode':
+      return {
+        path: `/api/barcodes/${enc(m.barcode)}`,
+        init: {
+          method: 'PUT',
+          body: { name: m.name },
+          headers: { 'X-Pantry-Household': m.householdId },
+        },
+      };
     case 'putList':
       return {
         path: `/api/lists/${enc(m.listId)}`,
@@ -406,8 +433,14 @@ export class SyncEngine {
         if (!entry) return;
         const householdId = this.sessionHouseholdId;
         const generation = this.sessionGeneration;
-        const { outcome, response, rejection, listRejection, transferBlock } =
-          await this.send(entry.mutation, generation);
+        const {
+          outcome,
+          response,
+          rejection,
+          listRejection,
+          transferBlock,
+          status,
+        } = await this.send(entry.mutation, generation);
         if (this.sessionGeneration !== generation || this.stopRequested) {
           return;
         }
@@ -432,6 +465,8 @@ export class SyncEngine {
               response as ItemTransferResponse,
             );
             if (replayed) await this.pull({ replace: true });
+          } else if (entry.mutation.kind === 'putBarcode') {
+            await this.settlePairing(entry, response as PairingResponse);
           } else {
             await removeEntry(entry.seq);
             await this.applyWriteResult(
@@ -439,6 +474,10 @@ export class SyncEngine {
               response as WriteResponse | undefined,
             );
           }
+        } else if (outcome === 'rejected-pairing' && status !== undefined) {
+          // Never retried: the local pairing is reverted and the member is told, while other entries carry on.
+          attempt = 0;
+          await this.rejectPairing(entry, status);
         } else if (outcome === 'gone') {
           // The list was deleted or never existed: deletion wins and nothing is kept for review.
           attempt = 0;
@@ -613,26 +652,41 @@ export class SyncEngine {
           attempt += 1;
           continue;
         }
-        await db.transaction('rw', db.preservedNames, async () => {
-          if (this.sessionGeneration !== generation) return;
-          for (const sent of batch) {
-            const current = await db.preservedNames.get(sent.id);
-            if (
-              !current ||
-              current.state !== 'pending' ||
-              current.name !== sent.name
-            )
-              continue;
-            if (
-              current.source === 'item-not-added' &&
-              !current.noticeDismissed
-            ) {
-              await db.preservedNames.update(sent.id, { state: 'saved' });
-            } else {
-              await db.preservedNames.delete(sent.id);
+        await db.transaction(
+          'rw',
+          db.preservedNames,
+          db.suggestions,
+          async () => {
+            if (this.sessionGeneration !== generation) return;
+            for (const sent of batch) {
+              const current = await db.preservedNames.get(sent.id);
+              if (
+                !current ||
+                current.state !== 'pending' ||
+                current.name !== sent.name
+              )
+                continue;
+              // The server now holds the name: keep it known locally once the row is gone, without a refetch.
+              const key = nameKey(current.name);
+              if (!(await db.suggestions.get(key))) {
+                await db.suggestions.put({
+                  name: current.name,
+                  nameKey: key,
+                  useCount: 1,
+                  lastUsedAt: current.createdAt,
+                });
+              }
+              if (
+                current.source === 'item-not-added' &&
+                !current.noticeDismissed
+              ) {
+                await db.preservedNames.update(sent.id, { state: 'saved' });
+              } else {
+                await db.preservedNames.delete(sent.id);
+              }
             }
-          }
-        });
+          },
+        );
         attempt = 0;
       }
     } finally {
@@ -661,10 +715,13 @@ export class SyncEngine {
         | ItemMutationResponse
         | ListMutationResponse
         | ItemTransferResponse
+        | PairingResponse
         | undefined
       >(path, init);
       // An empty or malformed 2xx cannot confirm the edit; retry the same mutation id and payload.
       if (
+        (mutation.kind === 'putBarcode' &&
+          !isPairingResponse(response, mutation)) ||
         (mutation.kind === 'updateItem' &&
           !isItemMutationResponse(response, mutation)) ||
         (mutation.kind === 'updateList' &&
@@ -694,6 +751,9 @@ export class SyncEngine {
         this.paused = true;
         this.deps.onAuthRequired();
       } else if (action === 'drop') {
+        if (mutation.kind === 'putBarcode') {
+          return { outcome: 'rejected-pairing', status: error.status };
+        }
         if (mutation.kind === 'updateItem') {
           // The patch stays queued for reconciliation instead of being dropped.
           return {
@@ -762,11 +822,74 @@ export class SyncEngine {
     if (!item) await this.pull({ replace: true });
   }
 
+  /** An accepted pairing leaves the queue; the server's row replaces the optimistic one unless a newer pairing of that code is queued. */
+  private async settlePairing(
+    entry: OutboxEntry,
+    response: PairingResponse,
+  ): Promise<void> {
+    await db.transaction('rw', [db.outbox, db.barcodes], async () => {
+      await db.outbox.delete(entry.seq);
+      if (!response) return;
+      if (!(await pendingBarcodes()).has(response.pairing.barcode)) {
+        await db.barcodes.put(response.pairing);
+      }
+    });
+  }
+
+  /**
+   * A pairing the server rejected leaves the queue for good. The local row goes back to what it was before the scan
+   * (or is removed), and the rejection is kept until the member dismisses it. When a later scan of the same code is
+   * still queued, its row stays and that entry inherits the earlier `previous`, so a second rejection reverts further.
+   */
+  private async rejectPairing(
+    entry: OutboxEntry,
+    status: number,
+  ): Promise<void> {
+    const { mutation } = entry;
+    if (mutation.kind !== 'putBarcode') return;
+    await db.transaction(
+      'rw',
+      [db.outbox, db.barcodes, db.pairingRejections],
+      async () => {
+        await db.outbox.delete(entry.seq);
+        const later = (await db.outbox.orderBy('seq').toArray()).find(
+          (queued) =>
+            queued.mutation.kind === 'putBarcode' &&
+            queued.mutation.barcode === mutation.barcode,
+        );
+        if (later && later.mutation.kind === 'putBarcode') {
+          await db.outbox.update(later.seq, {
+            mutation: { ...later.mutation, previous: mutation.previous },
+          });
+        } else if (mutation.previous) {
+          await db.barcodes.put({
+            barcode: mutation.barcode,
+            name: mutation.previous.name,
+            version: mutation.previous.version,
+            updatedAt: mutation.previous.updatedAt,
+            deletedAt: null,
+          });
+        } else {
+          await db.barcodes.delete(mutation.barcode);
+        }
+        await db.pairingRejections.put({
+          barcode: mutation.barcode,
+          name: mutation.name,
+          status,
+          recordedAt: new Date().toISOString(),
+        });
+      },
+    );
+  }
+
   /** Takes the server's authoritative row from a write response, unless newer changes are queued. */
   private async applyWriteResult(
     mutation: Exclude<
       QueuedMutation,
-      UpdateItemMutation | UpdateListMutation | TransferItemMutation
+      | UpdateItemMutation
+      | UpdateListMutation
+      | TransferItemMutation
+      | PutBarcodeMutation
     >,
     response: WriteResponse | undefined,
   ): Promise<void> {
@@ -872,14 +995,26 @@ export class SyncEngine {
         await db.items.bulkPut(
           response.items.filter((item) => !pending.has(item.id)),
         );
-        // Pairings are never queued locally, so a replace pull clears them all before the snapshot.
-        if (replace) await db.barcodes.clear();
+        // A pairing with a queued scan keeps its optimistic row; the queue settles it.
+        const pendingCodes = await pendingBarcodes();
+        if (replace) {
+          await db.barcodes
+            .filter((row) => !pendingCodes.has(row.barcode))
+            .delete();
+        }
         await db.barcodes.bulkPut(
-          response.barcodes.filter((pairing) => pairing.deletedAt === null),
+          response.barcodes.filter(
+            (pairing) =>
+              pairing.deletedAt === null && !pendingCodes.has(pairing.barcode),
+          ),
         );
         await db.barcodes.bulkDelete(
           response.barcodes
-            .filter((pairing) => pairing.deletedAt !== null)
+            .filter(
+              (pairing) =>
+                pairing.deletedAt !== null &&
+                !pendingCodes.has(pairing.barcode),
+            )
             .map((pairing) => pairing.barcode),
         );
         const cursor = (await getMeta<number>('cursor')) ?? 0;

@@ -403,9 +403,47 @@ export const en = {
         'No barcode could be read from that photo. Try a sharper, closer photo, or type the number.',
     },
     scanned: 'Scanned {{value}}',
+    open: 'Scan a product',
+    disabled: {
+      message: 'The scanner can be enabled in settings.',
+      link: 'Open scanner settings',
+    },
+    promptOpen: 'Finish naming the current product first',
+    outcome: {
+      added: 'Added "{{name}}" to {{list}}.',
+      crossedOff: 'Crossed off "{{name}}" on {{list}}.',
+      restored: 'Restored "{{name}}" on {{list}}.',
+      saved: 'Saved "{{name}}" to Manage items.',
+      alreadySaved: '"{{name}}" is already saved.',
+    },
+    failure: {
+      invalidBarcode: 'That is not a valid barcode number. Nothing was saved.',
+      invalidName: 'Enter a name of 1 to 200 characters.',
+      noHousehold:
+        'Your household is not known on this device yet, so nothing was saved. Sign in again and retry.',
+      saveFailed: 'Could not save the scan on this device. Please try again.',
+    },
+    prompt: {
+      title: 'Name this product',
+      barcode: 'Barcode {{barcode}} is not paired with an item yet.',
+      label: 'Item name',
+      suggestions: 'Suggestions',
+      save: 'Save',
+      cancel: 'Cancel',
+    },
+    pairingHeading: 'Scanned products that were not saved',
+    pairingRejected:
+      'Could not pair barcode {{barcode}} with "{{name}}" (error {{status}}). The pairing was not kept on this device.',
+    pairingDismiss: 'Dismiss',
+    pairingDismissLabel: 'Dismiss the notice about barcode {{barcode}}',
   },
   settings: {
     scanner: {
+      enableLabel: 'Scan with the header button',
+      enableDescription:
+        'Turns on the scan button in the header of this device. Scanning adds, crosses off or restores items on the open list, or saves the name to Manage items.',
+      enableBlocked:
+        'This browser would not save the setting, so the scanner stays off.',
       description:
         'Try the barcode scanner on this device. Nothing you scan here is saved.',
       test: 'Test the scanner',

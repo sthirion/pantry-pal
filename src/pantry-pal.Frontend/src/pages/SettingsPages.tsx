@@ -6,6 +6,7 @@ import { BackgroundSetting } from '../components/BackgroundSetting';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { NotificationSetting } from '../components/NotificationSetting';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { ScannerSetting } from '../components/ScannerSetting';
 import { SeasonSetting } from '../components/SeasonSetting';
 import { ThemeSetting } from '../components/ThemeSetting';
 import { useSession } from '../hooks/useSession';
@@ -51,6 +52,7 @@ export function ScannerSettingsPage() {
     <main className="app-main settings">
       <PageTitleBar title={t('nav.scanner')} />
       {shell?.alerts}
+      <ScannerSetting />
       <p>{t('settings.scanner.description')}</p>
       <button
         type="button"

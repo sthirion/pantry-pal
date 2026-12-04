@@ -16,6 +16,7 @@ const DEFAULTS: DevicePreferences = {
   hemisphere: 'northern',
   hemisphereSource: 'default',
   manualSeason: null,
+  scannerEnabled: false,
 };
 
 const HEMISPHERES: readonly Hemisphere[] = ['northern', 'southern'];
@@ -43,6 +44,7 @@ function parse(raw: string | null): DevicePreferences {
         : 'default',
       manualSeason:
         pick<ClimateSeason>(value['manualSeason'], CLIMATE_SEASONS) ?? null,
+      scannerEnabled: value['scannerEnabled'] === true,
     };
   } catch {
     return DEFAULTS;
@@ -81,6 +83,22 @@ export function updateDevicePreferences(
     // The preference stays in memory for this session.
   }
   notify();
+}
+
+/**
+ * Turns the scanner on or off for this device. Returns `false` when turning it on could not be stored (blocked or
+ * full storage): the setting then stays off, so it never looks on for one session only. Turning it off always applies.
+ */
+export function setScannerEnabled(enabled: boolean): boolean {
+  const next = { ...getDevicePreferences(), scannerEnabled: enabled };
+  try {
+    localStorage.setItem(DEVICE_PREFERENCES_KEY, JSON.stringify(next));
+  } catch {
+    if (enabled) return false;
+  }
+  current = next;
+  notify();
+  return true;
 }
 
 /** Reads storage again, for example after another tab changed it. */

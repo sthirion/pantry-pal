@@ -39,6 +39,7 @@ function itemIdsOf(mutation: QueuedMutation): readonly string[] {
     case 'deleteList':
     case 'updateList':
     case 'moveList':
+    case 'putBarcode':
       return [];
     case 'putItem':
     case 'deleteItem':
@@ -300,6 +301,8 @@ function remapMutation(
     case 'updateList':
     case 'moveList':
       return { ...mutation, listId: swap(mutation.listId) };
+    case 'putBarcode':
+      return mutation;
     case 'putItem':
     case 'deleteItem':
     case 'updateItem':
@@ -348,4 +351,13 @@ export async function remapPendingIds(
       }
     }
   });
+}
+
+/** Barcodes with a queued pairing, whose local row a pulled pairing must not overwrite or remove. */
+export async function pendingBarcodes(): Promise<Set<string>> {
+  const barcodes = new Set<string>();
+  for (const { mutation } of await db.outbox.toArray()) {
+    if (mutation.kind === 'putBarcode') barcodes.add(mutation.barcode);
+  }
+  return barcodes;
 }
