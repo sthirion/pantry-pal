@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet } from 'react-router';
+import { APP_VERSION } from '../appVersion';
 import { useSignOut } from '../hooks/useSignOut';
 import { useAppBadge } from '../hooks/useAppBadge';
 import { useAppearance } from '../hooks/useAppearance';
@@ -172,6 +173,9 @@ export function AppShell() {
               >
                 {signOut.isPending ? t('signOut.pending') : t('signOut.button')}
               </button>
+              <div className="flyout__footer muted">
+                {t('nav.version', { version: APP_VERSION })}
+              </div>
             </FlyoutMenu>
           </div>
         )}{' '}

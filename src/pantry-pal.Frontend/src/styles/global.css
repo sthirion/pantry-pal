@@ -299,6 +299,13 @@ body::before {
 .flyout__header-name {
   font-weight: 600;
 }
+
+.flyout__footer {
+  padding: 0.375rem 0.75rem 0.25rem;
+  border-top: 1px solid var(--color-border);
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+}
 .app-header__menu {
   min-width: 14rem;
 }
@@ -1530,7 +1537,8 @@ body::before {
     color: CanvasText;
   }
 
-  .flyout__header {
+  .flyout__header,
+  .flyout__footer {
     border-color: CanvasText;
   }
 

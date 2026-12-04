@@ -373,6 +373,7 @@ export const en = {
     themes: 'Themes',
     notifications: 'Notifications',
     scanner: 'Scanner',
+    version: 'Version {{version}}',
   },
   scanner: {
     title: 'Scan a barcode',

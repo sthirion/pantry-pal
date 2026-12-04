@@ -1,5 +1,6 @@
 {
   "name": "pantry-pal",
+  "version": "1.19.0",
   "private": true,
   "type": "module",
   "workspaces": [
