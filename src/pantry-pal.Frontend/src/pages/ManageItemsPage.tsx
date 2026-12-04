@@ -15,17 +15,21 @@ import { NameDeleteDialog } from '../components/NameDeleteDialog';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { useManageNames } from '../hooks/useManageNames';
 import { useNameDeletion } from '../hooks/useNameDeletion';
+import { useNameRename } from '../hooks/useNameRename';
 import { useOnline } from '../hooks/useOnline';
 import { filterNames } from '../services/manageNames';
 import { SUGGESTIONS_SERVER_LIMIT } from '../services/suggestions';
 
-interface FocusAfterDelete {
+interface PendingFocus {
+  /** The deleted or renamed name that has to leave the list first. */
   readonly gone: string;
   /** Identity of the row to focus; `null` focuses the search field. */
   readonly target: string | null;
+  /** The row's button that takes focus. */
+  readonly control: 'delete' | 'rename';
 }
 
-/** Every item name the household and this device know, with search and one-at-a-time delete. */
+/** Every item name the household and this device know, with search, rename and one-at-a-time delete. */
 export function ManageItemsPage() {
   const { t } = useTranslation();
   const shell = useOutletContext<ShellContext | null>();
@@ -33,7 +37,7 @@ export function ManageItemsPage() {
   const { view, names, localOnlyCount, mayBeCapped, refreshing, retry } =
     useManageNames();
   const [term, setTerm] = useState('');
-  const [focusAfter, setFocusAfter] = useState<FocusAfterDelete | null>(null);
+  const [focusAfter, setFocusAfter] = useState<PendingFocus | null>(null);
   const searchId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -43,26 +47,40 @@ export function ManageItemsPage() {
   const matchesRef = useRef(matches);
   matchesRef.current = matches;
 
-  const focusRow = useCallback((identity: string | null): boolean => {
-    const buttons =
-      rowsRef.current?.querySelectorAll<HTMLButtonElement>(
-        'button[data-name-key]',
-      ) ?? [];
-    for (const button of buttons) {
-      if (button.dataset.nameKey === identity) {
-        button.focus();
-        return true;
+  const focusRow = useCallback(
+    (
+      identity: string | null,
+      control: PendingFocus['control'] = 'delete',
+    ): boolean => {
+      const attribute = control === 'delete' ? 'nameKey' : 'renameKey';
+      const buttons =
+        rowsRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [];
+      for (const button of buttons) {
+        if (identity !== null && button.dataset[attribute] === identity) {
+          button.focus();
+          return true;
+        }
       }
-    }
-    return false;
-  }, []);
+      return false;
+    },
+    [],
+  );
 
   const onDeleted = useCallback((name: string) => {
     const rows = matchesRef.current;
     const index = rows.findIndex((row) => row.name === name);
     const neighbour = rows[index + 1] ?? rows[index - 1];
-    setFocusAfter({ gone: name, target: neighbour?.identity ?? null });
+    setFocusAfter({
+      gone: name,
+      target: neighbour?.identity ?? null,
+      control: 'delete',
+    });
   }, []);
+
+  const onRenamed = useCallback((name: string, newName: string) => {
+    setFocusAfter({ gone: name, target: nameKey(newName), control: 'rename' });
+  }, []);
+  const renaming = useNameRename(onRenamed);
 
   const deletion = useNameDeletion(onDeleted);
   const { request } = deletion;
@@ -76,9 +94,11 @@ export function ManageItemsPage() {
 
   useEffect(() => {
     if (focusAfter === null) return;
-    // Wait until the deleted row has left the list, then move focus on.
+    // Wait until the old row has left the list, then move focus on.
     if (matches.some((row) => row.name === focusAfter.gone)) return;
-    if (!focusRow(focusAfter.target)) searchRef.current?.focus();
+    if (!focusRow(focusAfter.target, focusAfter.control)) {
+      searchRef.current?.focus();
+    }
     setFocusAfter(null);
   }, [focusAfter, matches, focusRow]);
 
@@ -163,7 +183,7 @@ export function ManageItemsPage() {
               {retryButton}
             </div>
           )}
-          {!online && <p className="muted">{t('manage.delete.offline')}</p>}
+          {!online && <p className="muted">{t('manage.editOffline')}</p>}
           {mayBeCapped && (
             <p className="muted">
               {t('manage.capNotice', { count: SUGGESTIONS_SERVER_LIMIT })}
@@ -216,6 +236,7 @@ export function ManageItemsPage() {
                 offline={!online}
                 busy={deletion.busy}
                 onDelete={requestDelete}
+                onRename={renaming.rename}
               />
             )}
           </div>
@@ -223,6 +244,9 @@ export function ManageItemsPage() {
       )}
       <div aria-live="polite" aria-atomic="true" className="visually-hidden">
         {deletion.announcement}
+      </div>
+      <div aria-live="polite" aria-atomic="true" className="visually-hidden">
+        {renaming.announcement}
       </div>
       {deletion.dialog !== null && (
         <NameDeleteDialog

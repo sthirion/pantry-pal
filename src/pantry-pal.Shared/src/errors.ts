@@ -23,6 +23,7 @@ export type ApiErrorCode =
   | 'transfer_id_reused'
   | 'transfer_conflict'
   | 'name_in_use'
+  | 'name_on_list'
   | MoveRejectionCode
   | 'rate_limited'
   | 'internal_error';
@@ -50,6 +51,15 @@ export interface NameInUseError {
     code: 'name_in_use';
     message: string;
     details: NameInUseDetails;
+  };
+}
+
+/** `409` body of `PATCH /api/suggestions/:nameKey` when a list holds both the old and the new name. */
+export interface NameOnListError {
+  error: {
+    code: 'name_on_list';
+    message: string;
+    details: { code: 'nameOnList'; lists: NameInUseList[] };
   };
 }
 

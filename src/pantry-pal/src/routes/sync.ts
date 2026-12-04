@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import {
   deleteSuggestionParamsSchema,
   preserveSuggestionsBodySchema,
+  renameSuggestionBodySchema,
   sinceQuerySchema,
 } from '@pantry-pal/shared';
 import type { ApiErrorDetail } from '@pantry-pal/shared';
@@ -10,6 +11,7 @@ import type { Auth } from '../auth.js';
 import type { AppDatabase } from '../db/database.js';
 import {
   nameInUseResponse,
+  nameOnListResponse,
   notFoundResponse,
   ValidationError,
 } from '../errors.js';
@@ -62,6 +64,28 @@ export function registerSyncRoutes(
     if (result.status === 'notFound') return notFoundResponse(c);
     if (result.status === 'inUse') return nameInUseResponse(c, result.lists);
     return c.body(null, 204);
+  });
+
+  // Online-only. Renamed items and barcode pairings reach other devices through /api/sync.
+  app.patch('/api/suggestions/:nameKey', session, household, async (c) => {
+    if (c.req.header('X-Pantry-Household') !== c.get('householdId')) {
+      throw new HTTPException(403);
+    }
+    if (Object.keys(c.req.query()).length > 0) {
+      throw new ValidationError([
+        { path: '', message: 'Query parameters are not supported.' },
+      ]);
+    }
+    const params = parseWith(deleteSuggestionParamsSchema, c.req.param());
+    const body = await parseJsonBody(c, renameSuggestionBodySchema);
+    const result = deps.suggestions.rename(
+      c.get('householdId'),
+      params.nameKey,
+      body.name,
+    );
+    if (result.status === 'notFound') return notFoundResponse(c);
+    if (result.status === 'onList') return nameOnListResponse(c, result.lists);
+    return c.json({ suggestion: result.suggestion });
   });
 
   app.post('/api/suggestions/preserve-batch', session, household, async (c) => {

@@ -8,6 +8,9 @@ import type {
 } from '@pantry-pal/shared';
 import type { AppDatabase } from '../db/database.js';
 import { itemSuggestion, listItem, shoppingList } from '../db/schema.js';
+import type { HouseholdEventHub } from '../realtime/household-event-hub.js';
+import { renameName } from './name-rename.js';
+import type { RenameSuggestionResult } from './name-rename.js';
 
 export const MAX_SUGGESTIONS = 2000;
 
@@ -20,6 +23,7 @@ export class SuggestionService {
   constructor(
     private readonly db: AppDatabase,
     private readonly now: () => number = Date.now,
+    private readonly hub?: HouseholdEventHub,
   ) {}
 
   preserve(
@@ -94,6 +98,19 @@ export class SuggestionService {
         .run();
       return { status: 'deleted' };
     });
+  }
+
+  /** Renames a saved name everywhere in the household; publishes when synced rows changed. */
+  rename(
+    householdId: string,
+    key: string,
+    name: string,
+  ): RenameSuggestionResult {
+    const { result, version } = this.db.transaction((tx) =>
+      renameName(tx, this.now(), householdId, key, name),
+    );
+    if (version !== undefined) this.hub?.publish(householdId, version);
+    return result;
   }
 
   /** Up to `MAX_SUGGESTIONS` of the household's suggestions, most recently used first. */

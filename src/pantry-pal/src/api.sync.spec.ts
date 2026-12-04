@@ -1162,6 +1162,89 @@ describe('Sync, suggestions and purge API', () => {
     });
   });
 
+  describe('PATCH /api/suggestions/:nameKey', () => {
+    const rename = (
+      key: string,
+      body: unknown,
+      options: { cookie?: string | null; household?: string } = {},
+    ) => {
+      const cookie = options.cookie === undefined ? cookieA : options.cookie;
+      return ctx.get(`/api/suggestions/${key}`, {
+        method: 'PATCH',
+        headers: {
+          Origin: ORIGIN,
+          'Content-Type': 'application/json',
+          'X-Pantry-Household': options.household ?? h1,
+          ...(cookie && { Cookie: cookie }),
+        },
+        body: JSON.stringify(body),
+      });
+    };
+
+    beforeEach(() => {
+      ctx.h.db
+        .insert(itemSuggestion)
+        .values({
+          householdId: h1,
+          nameKey: 'mlik',
+          name: 'Mlik',
+          useCount: 1,
+          lastUsedAt: NOW,
+        })
+        .run();
+    });
+
+    it('Rename_ItemOnList_ReachesOtherDevicesThroughSync', async () => {
+      // Given
+      seedList({ n: 1, version: 1 });
+      seedItem({ n: 1, list: 1, version: 1 });
+      ctx.h.db
+        .update(listItem)
+        .set({ name: 'Mlik', nameKey: 'mlik' })
+        .where(eq(listItem.id, itemId(1)))
+        .run();
+      // The seeded rows hold version 1, so the rename takes a later one.
+      ctx.h.db.update(changeCounter).set({ value: 1 }).run();
+
+      // When
+      const res = await rename('mlik', { name: 'Milk' });
+
+      // Then
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ suggestion: { name: 'Milk' } });
+      const { body } = await sync('1');
+      expect(body.items).toMatchObject([{ id: itemId(1), name: 'Milk' }]);
+    });
+
+    it('Rename_Unauthenticated_Returns401', async () => {
+      const res = await rename('mlik', { name: 'Milk' }, { cookie: null });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('Rename_ForeignHouseholdHeader_Returns403', async () => {
+      const res = await rename('mlik', { name: 'Milk' }, { household: h2 });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('Rename_NameSavedOnlyElsewhere_Returns404', async () => {
+      const res = await rename(
+        'mlik',
+        { name: 'Milk' },
+        { cookie: cookieB, household: h2 },
+      );
+
+      expect(res.status).toBe(404);
+    });
+
+    it('Rename_BlankName_Returns400', async () => {
+      const res = await rename('mlik', { name: '  ' });
+
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe('POST /api/suggestions/preserve-batch', () => {
     const names = [
       { id: itemId(1), name: '  Whole   Milk  ' },

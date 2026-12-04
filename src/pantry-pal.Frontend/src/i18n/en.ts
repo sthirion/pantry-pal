@@ -343,9 +343,23 @@ export const en = {
     results_one: 'Showing {{shown, number}} of {{count, number}} item',
     results_other: 'Showing {{shown, number}} of {{count, number}} items',
     noMatch: 'No items match "{{term}}".',
+    editOffline: 'Renaming and deleting items needs a connection.',
+    rename: {
+      button: 'Rename {{name}}',
+      label: 'New name for {{name}}',
+      save: 'Save',
+      cancel: 'Cancel',
+      done: '“{{name}}” renamed to “{{newName}}”',
+      onList:
+        '“{{name}}” is already on: {{lists}}. Remove one of the two items there first.',
+      failed: 'Could not rename “{{name}}”. Please try again.',
+      unsynced:
+        'Changes on this device are still being sent. Try renaming “{{name}}” again once they have synced.',
+      notSaved:
+        '“{{name}}” isn’t saved for your household yet, so it can’t be renamed.',
+    },
     delete: {
       button: 'Delete {{name}}',
-      offline: 'Deleting items needs a connection.',
       confirmTitle: 'Delete “{{name}}”?',
       confirmBody: 'It will no longer be suggested when adding items.',
       confirm: 'Delete',

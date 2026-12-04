@@ -410,7 +410,7 @@ describe('ManageItemsPage offline', () => {
     expect(screen.queryByText(/You are offline/)).toBeNull();
   });
 
-  it('disables the delete buttons and says deleting needs a connection', async () => {
+  it('disables the delete buttons and says editing needs a connection', async () => {
     setOnline(false);
     await cache(saved('Milk'));
     const { user } = renderPage();
@@ -419,7 +419,7 @@ describe('ManageItemsPage offline', () => {
     await user.click(trash('Milk'));
 
     expect(
-      screen.getByText('Deleting items needs a connection.'),
+      screen.getByText('Renaming and deleting items needs a connection.'),
     ).toBeVisible();
     expect(trash('Milk')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -431,7 +431,7 @@ describe('ManageItemsPage offline', () => {
     renderPage();
     await screen.findByText('Milk');
 
-    expect(screen.queryByText(/Deleting items needs/)).toBeNull();
+    expect(screen.queryByText(/needs a connection/)).toBeNull();
     expect(trash('Milk')).toHaveAttribute('aria-disabled', 'false');
   });
 });
@@ -907,7 +907,7 @@ describe('ManageItemsPage accessibility', () => {
     expect(screen.getByText('Lists screen')).toBeVisible();
   });
 
-  it('can be used by keyboard alone: back, search, clear, then a delete button', async () => {
+  it('can be used by keyboard alone: back, search, clear, then a name and its delete button', async () => {
     serverHas(saved('Milk'));
     const { user } = renderPage();
     await screen.findByText('Milk');
@@ -921,6 +921,8 @@ describe('ManageItemsPage accessibility', () => {
     expect(screen.getByRole('button', { name: 'Clear search' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Rename Milk' })).toHaveFocus();
     await user.tab();
     expect(trash('Milk')).toHaveFocus();
   });
@@ -971,5 +973,128 @@ describe('ManageItemsPage accessibility', () => {
     const results = await axe.run(container, axeOptions);
 
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('ManageItemsPage rename', () => {
+  const renameButton = (name: string) =>
+    screen.getByRole('button', { name: `Rename ${name}` });
+
+  const field = (name: string) =>
+    screen.getByRole('textbox', { name: `New name for ${name}` });
+
+  /** Serves the suggestions on GET and answers every PATCH with `onPatch`. */
+  const serverRenames = (suggestions: Suggestion[], onPatch: Handler) =>
+    respondWith((path, init) =>
+      init?.method === 'PATCH'
+        ? onPatch(path, init)
+        : json(200, { suggestions }),
+    );
+
+  async function edit(name: string, typed: string) {
+    const view = renderPage();
+    await screen.findByText(name);
+    await view.user.click(renameButton(name));
+    await view.user.clear(field(name));
+    await view.user.type(field(name), `${typed}{Enter}`);
+    return view;
+  }
+
+  it('saves the new name, shows it and focuses it', async () => {
+    serverRenames([saved('Mlik', 3)], () =>
+      json(200, { suggestion: saved('Milk', 3) }),
+    );
+
+    await edit('Mlik', '  Milk ');
+
+    await waitFor(() => expect(renameButton('Milk')).toHaveFocus());
+    expect(rowNames()).toEqual(['Milk']);
+    expect(screen.getByText('“Mlik” renamed to “Milk”')).toBeInTheDocument();
+    expect(requests()).toContain('PATCH /api/suggestions/Mlik');
+    const [, init] = fetchMock.mock.calls.find(
+      ([, options]) => (options as RequestInit).method === 'PATCH',
+    ) as [string, RequestInit];
+    expect(init.body).toBe(JSON.stringify({ name: 'Milk' }));
+    expect(init.headers).toMatchObject({ 'X-Pantry-Household': 'h1' });
+  });
+
+  it('keeps the editor open and names the lists that already hold the new name', async () => {
+    serverRenames([saved('Mlik')], () =>
+      json(409, {
+        error: {
+          code: 'name_on_list',
+          message: 'The new name is already on a list.',
+          details: {
+            code: 'nameOnList',
+            lists: [
+              { id: 'l2', name: 'Weekly' },
+              { id: 'l1', name: 'Party' },
+            ],
+          },
+        },
+      }),
+    );
+
+    await edit('Mlik', 'Milk');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '“Milk” is already on: Party, Weekly.',
+    );
+    expect(field('Mlik')).toHaveValue('Milk');
+    expect(await db.suggestions.get('mlik')).toBeDefined();
+  });
+
+  it('reports a failed save and keeps the old name', async () => {
+    serverRenames([saved('Mlik')], () => json(500));
+
+    await edit('Mlik', 'Milk');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not rename “Mlik”. Please try again.',
+    );
+    expect(await db.suggestions.get('mlik')).toBeDefined();
+  });
+
+  it('says so when the server has no saved name to rename', async () => {
+    serverRenames([saved('Mlik')], () => json(404));
+
+    await edit('Mlik', 'Milk');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '“Mlik” isn’t saved for your household yet, so it can’t be renamed.',
+    );
+  });
+
+  it('rejects a blank name without a request', async () => {
+    serverRenames([saved('Milk')], () => json(500));
+
+    await edit('Milk', '   ');
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(requests().filter((r) => r.startsWith('PATCH'))).toEqual([]);
+  });
+
+  it('closes without a request on Escape and returns focus to the name', async () => {
+    serverRenames([saved('Milk')], () => json(500));
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+    await user.click(renameButton('Milk'));
+
+    await user.type(field('Milk'), 'x{Escape}');
+
+    expect(renameButton('Milk')).toHaveFocus();
+    expect(requests().filter((r) => r.startsWith('PATCH'))).toEqual([]);
+  });
+
+  it('does not open the editor offline', async () => {
+    setOnline(false);
+    await cache(saved('Milk'));
+    const { user } = renderPage();
+    await screen.findByText('Milk');
+
+    await user.click(renameButton('Milk'));
+
+    expect(renameButton('Milk')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

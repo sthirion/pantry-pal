@@ -83,6 +83,11 @@ export const deleteSuggestionParamsSchema = z.strictObject({
   nameKey: boundedName(200).transform(nameKey),
 });
 
+/** Body of `PATCH /api/suggestions/:nameKey`: the new display name. */
+export const renameSuggestionBodySchema = z.strictObject({
+  name: boundedName(200),
+});
+
 /** A supported barcode (EAN-13, EAN-8, UPC-A, UPC-E), transformed to its canonical form. */
 export const barcodeSchema = z
   .string({ error: 'Must be a valid EAN-13, EAN-8, UPC-A or UPC-E barcode.' })
