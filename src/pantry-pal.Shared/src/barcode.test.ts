@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidBarcode, normalizeBarcode } from './barcode.js';
+import { compressToUpcE, isValidBarcode, normalizeBarcode } from './barcode.js';
 import { barcodeParamsSchema, putBarcodeBodySchema } from './schemas.js';
 
 describe('normalizeBarcode', () => {
@@ -61,6 +61,37 @@ describe('normalizeBarcode', () => {
     ['21234535', 'number system 2 is not UPC-E'],
   ])('rejects %s (%s)', (code) => {
     expect(normalizeBarcode(code)).toBeNull();
+  });
+});
+
+describe('compressToUpcE', () => {
+  // The 13-digit values are what the WebAssembly decoder returns for the UPC-E symbol on the right.
+  it.each([
+    ['last middle digit 0', '0012000003455', '01234505'],
+    ['last middle digit 1', '0012100003454', '01234514'],
+    ['last middle digit 2', '0012200003453', '01234523'],
+    ['last middle digit 3', '0012300000451', '01234531'],
+    ['last middle digit 4', '0012340000053', '01234543'],
+    ['last middle digit 5', '0012345000058', '01234558'],
+    ['last middle digit above 5', '0012345000065', '01234565'],
+    ['number system 1', '0112300000458', '11234538'],
+  ])('compresses the expansion with %s', (_branch, expanded, code) => {
+    expect(compressToUpcE(expanded)).toBe(code);
+  });
+
+  it('compresses the 12-digit UPC-A form too', () => {
+    expect(compressToUpcE('042100005264')).toBe('04252614');
+  });
+
+  it.each([
+    ['a UPC-A number without a UPC-E form', '036000291452'],
+    ['number system 2', '212345000052'],
+    ['an EAN-13 that is no UPC-A', '4006381333931'],
+    ['a wrong check digit', '0012345000066'],
+    ['a number that is already 8 digits', '01234565'],
+    ['a non-string', 12345000065],
+  ])('returns null for %s', (_reason, input) => {
+    expect(compressToUpcE(input)).toBeNull();
   });
 });
 

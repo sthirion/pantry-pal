@@ -96,6 +96,8 @@ export function createApp({
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         imgSrc: ["'self'", 'blob:'],
+        // The barcode decoder compiles WebAssembly; this does not allow eval.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
       },
     }),
   );

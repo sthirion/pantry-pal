@@ -326,4 +326,21 @@ describe('security headers', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('x-powered-by')).toBeNull();
   });
+
+  it('allows WebAssembly compilation and relaxes no other CSP directive', async () => {
+    const res = await buildApp().request('/api/health');
+
+    const directives = res.headers
+      .get('content-security-policy')!
+      .split(';')
+      .map((directive) => directive.trim())
+      .filter(Boolean)
+      .sort();
+
+    expect(directives).toEqual([
+      "default-src 'self'",
+      "img-src 'self' blob:",
+      "script-src 'self' 'wasm-unsafe-eval'",
+    ]);
+  });
 });

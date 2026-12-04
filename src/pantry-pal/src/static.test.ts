@@ -18,6 +18,10 @@ beforeAll(() => {
   fs.writeFileSync(path.join(staticDir, 'sw.js'), 'sw');
   fs.writeFileSync(path.join(staticDir, 'manifest.webmanifest'), '{}');
   fs.writeFileSync(path.join(staticDir, 'assets', 'index-a1b2c3.js'), 'js');
+  fs.writeFileSync(
+    path.join(staticDir, 'assets', 'reader-d4e5f6.wasm'),
+    'wasm',
+  );
   fs.writeFileSync(path.join(root, 'secret.txt'), 'secret');
   const config: Config = {
     port: 3100,
@@ -65,12 +69,30 @@ describe('static serving', () => {
     expect(await res.text()).toBe('js');
   });
 
-  it('returns 404 JSON for a missing asset, never immutable', async () => {
-    const res = await app.request('/assets/missing.js');
-    expect(res.status).toBe(404);
-    expect(res.headers.get('cache-control')).toBeNull();
-    expect(res.headers.get('content-type')).toContain('application/json');
+  it('serves hashed .wasm assets as immutable application/wasm', async () => {
+    const res = await app.request('/assets/reader-d4e5f6.wasm');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/wasm');
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    expect(await res.text()).toBe('wasm');
   });
+
+  it.each(['/assets/missing.js', '/assets/missing.wasm'])(
+    'returns 404 JSON for the missing asset %s, never immutable',
+    async (p) => {
+      const res = await app.request(p);
+
+      expect(res.status).toBe(404);
+      expect(res.headers.get('cache-control')).toBeNull();
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(await res.json()).toEqual({
+        error: { code: 'not_found', message: 'Not found.' },
+      });
+    },
+  );
 
   it('never falls back to index.html for /api paths', async () => {
     const res = await app.request('/api/x');

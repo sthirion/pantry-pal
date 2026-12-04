@@ -11,6 +11,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import {
   NotificationsPage,
   PlaceholderPage,
+  ScannerSettingsPage,
   ThemesPage,
 } from './pages/SettingsPages';
 import { SignInPage } from './pages/SignInPage';
@@ -41,7 +42,7 @@ export function App() {
               element={<NotificationsPage />}
             />
             {placeholder('/settings/font-size', 'nav.fontSize')}
-            {placeholder('/settings/scanner', 'nav.scanner')}
+            <Route path="/settings/scanner" element={<ScannerSettingsPage />} />
             {placeholder('/account/profile', 'nav.profile')}
             {placeholder('/account/credentials', 'nav.credentials')}
             {placeholder('/manage/lists', 'nav.lists')}

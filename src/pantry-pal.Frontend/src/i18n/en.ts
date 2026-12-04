@@ -374,7 +374,44 @@ export const en = {
     notifications: 'Notifications',
     scanner: 'Scanner',
   },
+  scanner: {
+    title: 'Scan a barcode',
+    close: 'Close',
+    camera: { starting: 'Starting the camera…' },
+    photo: {
+      label: 'Take or choose a photo of a barcode',
+      preparing: 'Preparing the scanner to read your photo…',
+    },
+    manual: {
+      label: 'Barcode number',
+      submit: 'Use number',
+      empty: 'Enter a barcode number.',
+      invalid:
+        'That is not a valid barcode number. Check the digits under the bars.',
+    },
+    error: {
+      denied:
+        'Camera access was denied. Allow it in your browser settings, or use a photo or type the number.',
+      noCamera: 'No camera was found. Use a photo or type the number.',
+      unsupported:
+        'This browser cannot open the camera here. Use a photo or type the number.',
+      cameraFailed:
+        'The camera could not be started. It may be in use by another app. Use a photo or type the number.',
+      decoderUnavailable:
+        'The scanner is not available. If you are offline, connect once to download it. You can still type the number.',
+      unreadablePhoto:
+        'No barcode could be read from that photo. Try a sharper, closer photo, or type the number.',
+    },
+    scanned: 'Scanned {{value}}',
+  },
   settings: {
+    scanner: {
+      description:
+        'Try the barcode scanner on this device. Nothing you scan here is saved.',
+      test: 'Test the scanner',
+      lastScanned: 'Last scanned: {{value}} ({{source}})',
+      source: { camera: 'camera', photo: 'photo', manual: 'manual' },
+    },
     notifications: {
       label: 'Notify me about list changes',
       description:

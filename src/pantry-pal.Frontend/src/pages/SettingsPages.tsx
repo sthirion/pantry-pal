@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import type { ShellContext } from '../components/AppShell';
 import { BackgroundSetting } from '../components/BackgroundSetting';
+import { BarcodeScanner } from '../components/BarcodeScanner';
 import { NotificationSetting } from '../components/NotificationSetting';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { SeasonSetting } from '../components/SeasonSetting';
 import { ThemeSetting } from '../components/ThemeSetting';
 import { useSession } from '../hooks/useSession';
+import type { ScanResult } from '../services/barcodeDetection.types';
 
 /** Colour theme, background image and season for this device. */
 export function ThemesPage() {
@@ -34,6 +37,47 @@ export function NotificationsPage() {
       <PageTitleBar title={t('nav.notifications')} />
       {shell?.alerts}
       <NotificationSetting />
+    </main>
+  );
+}
+
+/** A place to try the barcode scanner on this device. */
+export function ScannerSettingsPage() {
+  const { t } = useTranslation();
+  const shell = useOutletContext<ShellContext | null>();
+  const [open, setOpen] = useState(false);
+  const [last, setLast] = useState<ScanResult | null>(null);
+  return (
+    <main className="app-main settings">
+      <PageTitleBar title={t('nav.scanner')} />
+      {shell?.alerts}
+      <p>{t('settings.scanner.description')}</p>
+      <button
+        type="button"
+        className="button"
+        data-testid="scanner-test"
+        onClick={() => setOpen(true)}
+      >
+        {t('settings.scanner.test')}
+      </button>
+      {/* Stays mounted while the scanner is open, so that its new text is announced. */}
+      <p role="status" data-testid="scanner-last">
+        {last &&
+          t('settings.scanner.lastScanned', {
+            value: last.value,
+            source: t(`settings.scanner.source.${last.source}`),
+          })}
+      </p>
+      {open && (
+        <BarcodeScanner
+          mode="single"
+          onResult={(result) => {
+            setLast(result);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </main>
   );
 }

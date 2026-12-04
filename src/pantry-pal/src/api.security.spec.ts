@@ -288,4 +288,34 @@ describe('AC-11 security headers', () => {
       expectSecure(res);
     },
   );
+
+  const cspCases: typeof cases = [
+    ...cases,
+    ['401 unauthenticated', 401, '/api/test/guarded', undefined],
+    ['auth route', 200, '/api/auth/get-session', undefined],
+    ['service worker', 200, '/sw.js', undefined],
+    ['404 missing wasm asset', 404, '/assets/missing.wasm', undefined],
+  ];
+
+  it.each(cspCases)(
+    'Response_On%s_AllowsOnlyWasmCompilationBeyondSelfInCsp',
+    async (_name, status, p, init) => {
+      // Given any kind of response
+      // When requested
+      const res = await ctx.get(p, init);
+      const directives = (res.headers.get('content-security-policy') ?? '')
+        .split(';')
+        .map((directive) => directive.trim())
+        .filter(Boolean)
+        .sort();
+
+      // Then the CSP is exactly these directives, so 'unsafe-eval' appears nowhere
+      expect(res.status).toBe(status);
+      expect(directives).toEqual([
+        "default-src 'self'",
+        "img-src 'self' blob:",
+        "script-src 'self' 'wasm-unsafe-eval'",
+      ]);
+    },
+  );
 });
