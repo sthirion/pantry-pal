@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
 import {
+  barcodePairing,
   itemChange,
   listChange,
   listItem,
@@ -69,6 +70,33 @@ function addItem(
     .run();
 }
 
+function addBarcode(
+  barcode: string,
+  householdId: string,
+  version: number,
+  deletedAt: number | null,
+) {
+  db.insert(barcodePairing)
+    .values({
+      householdId,
+      barcode,
+      name: barcode,
+      version,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt,
+    })
+    .run();
+}
+
+const barcodeKeys = () =>
+  db
+    .select({ barcode: barcodePairing.barcode })
+    .from(barcodePairing)
+    .all()
+    .map((r) => r.barcode)
+    .sort();
+
 const listIds = () =>
   db
     .select({ id: shoppingList.id })
@@ -108,7 +136,7 @@ describe('MaintenanceService.purgeTombstones', () => {
 
     const result = service.purgeTombstones();
 
-    expect(result).toEqual({ lists: 1, items: 1 });
+    expect(result).toEqual({ lists: 1, items: 1, barcodes: 0 });
     expect(listIds()).toEqual(['live', 'new-list']);
     expect(itemIds()).toEqual(['live-item', 'new-item']);
   });
@@ -162,17 +190,46 @@ describe('MaintenanceService.purgeTombstones', () => {
 
     const result = service.purgeTombstones();
 
-    expect(result).toEqual({ lists: 0, items: 0 });
+    expect(result).toEqual({ lists: 0, items: 0, barcodes: 0 });
     expect(listIds()).toEqual(['old-list']);
     expect(horizon('h1')).toBeUndefined();
   });
 
   it('does nothing but record the run when there is nothing to purge', () => {
-    expect(service.purgeTombstones()).toEqual({ lists: 0, items: 0 });
+    expect(service.purgeTombstones()).toEqual({
+      lists: 0,
+      items: 0,
+      barcodes: 0,
+    });
     expect(db.select().from(syncState).all()).toEqual([]);
     expect(db.select().from(maintenanceState).all()).toEqual([
       { id: 1, lastRunAt: NOW },
     ]);
+  });
+
+  it('purges barcode tombstones older than 30 days and keeps live and recent ones', () => {
+    addBarcode('1', 'h1', 3, NOW - 31 * DAY);
+    addBarcode('2', 'h1', 4, NOW - 29 * DAY);
+    addBarcode('3', 'h1', 5, NOW - 30 * DAY);
+    addBarcode('4', 'h1', 6, null);
+
+    const result = service.purgeTombstones();
+
+    expect(result).toEqual({ lists: 0, items: 0, barcodes: 1 });
+    expect(barcodeKeys()).toEqual(['2', '3', '4']);
+  });
+
+  it('raises the household horizon to the purged barcode version', () => {
+    addList('a', 'h1', 2, NOW - 40 * DAY);
+    addBarcode('1', 'h1', 9, NOW - 40 * DAY);
+    addBarcode('2', 'h2', 5, NOW - 40 * DAY);
+    addBarcode('3', 'h3', 7, NOW - 1 * DAY);
+
+    service.purgeTombstones();
+
+    expect(horizon('h1')).toBe(9);
+    expect(horizon('h2')).toBe(5);
+    expect(horizon('h3')).toBeUndefined();
   });
 
   it('updates the single last-run row on a repeat run', () => {

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, openSqlite, runMigrations } from '../db/database.js';
 import type { AppDatabase } from '../db/database.js';
-import { listItem, shoppingList, syncState } from '../db/schema.js';
+import {
+  barcodePairing,
+  listItem,
+  shoppingList,
+  syncState,
+} from '../db/schema.js';
 import { SyncService } from './sync-service.js';
 
 const H1 = 'h1';
@@ -51,6 +56,25 @@ function addItem(
       updatedAt: 2000 + version,
       deletedAt,
       ...overrides,
+    })
+    .run();
+}
+
+function addBarcode(
+  barcode: string,
+  householdId: string,
+  version: number,
+  deletedAt: number | null,
+) {
+  db.insert(barcodePairing)
+    .values({
+      householdId,
+      barcode,
+      name: `name ${barcode}`,
+      version,
+      createdAt: 1,
+      updatedAt: 3000 + version,
+      deletedAt,
     })
     .run();
 }
@@ -142,7 +166,13 @@ describe('SyncService.getChanges', () => {
   it('returns no rows but the current version when since is the highest version', () => {
     const result = service.getChanges(H1, 5);
 
-    expect(result).toEqual({ version: 5, full: false, lists: [], items: [] });
+    expect(result).toEqual({
+      version: 5,
+      full: false,
+      lists: [],
+      items: [],
+      barcodes: [],
+    });
   });
 
   it('never returns rows of another household', () => {
@@ -159,7 +189,42 @@ describe('SyncService.getChanges', () => {
       full: false,
       lists: [],
       items: [],
+      barcodes: [],
     });
+  });
+
+  it('returns barcode pairing deltas with tombstones, scoped to the household', () => {
+    addBarcode('0036000291452', H1, 7, null);
+    addBarcode('96385074', H1, 8, 900);
+    addBarcode('96385074', H2, 9, null);
+
+    const result = service.getChanges(H1, 6);
+
+    expect(result.barcodes.map((b) => [b.barcode, b.version])).toEqual([
+      ['0036000291452', 7],
+      ['96385074', 8],
+    ]);
+    expect(result.barcodes[1]!.deletedAt).toBe(new Date(900).toISOString());
+    expect(result.version).toBe(8);
+  });
+
+  it('excludes a barcode pairing whose version equals since', () => {
+    addBarcode('96385074', H1, 7, null);
+
+    expect(service.getChanges(H1, 7).barcodes).toEqual([]);
+  });
+
+  it('returns only live barcode pairings in a full snapshot', () => {
+    addBarcode('0036000291452', H1, 7, null);
+    addBarcode('96385074', H1, 8, 900);
+    db.insert(syncState)
+      .values({ householdId: H1, purgedThroughVersion: 4 })
+      .run();
+
+    const result = service.getChanges(H1, 3);
+
+    expect(result.full).toBe(true);
+    expect(result.barcodes.map((b) => b.barcode)).toEqual(['0036000291452']);
   });
 
   it('returns a live-only full snapshot when since is below the purge horizon', () => {

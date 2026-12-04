@@ -12,6 +12,7 @@ import type {
   listMutationBodySchema,
   preserveSuggestionsBodySchema,
   putItemBodySchema,
+  putBarcodeBodySchema,
   putListBodySchema,
   removeSubscriptionBodySchema,
   saveSubscriptionBodySchema,
@@ -223,11 +224,37 @@ export interface Suggestion {
   lastUsedAt: string;
 }
 
+/** A household's pairing of a canonical barcode with an item name. */
+export interface BarcodePairing {
+  /** Canonical barcode: 13 digits for EAN-13 and UPC-A, 8 digits for EAN-8 and UPC-E. */
+  barcode: string;
+  name: string;
+  /** Household-wide sync cursor value of this pairing's last change; the `since` cursor domain. */
+  version: number;
+  updatedAt: string;
+  /** Non-null only on a tombstone in a `/api/sync` delta. */
+  deletedAt: string | null;
+}
+
+/** `200` body of `GET /api/barcodes/:barcode`. */
+export interface BarcodePairingResponse {
+  pairing: BarcodePairing;
+}
+
+/** `201`/`200` body of `PUT /api/barcodes/:barcode`; `version` is the household sync cursor. */
+export interface PutBarcodePairingResponse {
+  pairing: BarcodePairing;
+  version: number;
+}
+
+export type PutBarcodeBody = z.infer<typeof putBarcodeBodySchema>;
+
 export interface SyncResponse {
   version: number;
   full: boolean;
   lists: ShoppingList[];
   items: ListItem[];
+  barcodes: BarcodePairing[];
 }
 
 export interface SuggestionsResponse {

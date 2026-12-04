@@ -5,5 +5,5 @@
     "src/pantry-pal.E2ETests/**/*.spec.ts"
   ],
   "sourceGlobs": [],
-  "timeoutSeconds": 900
+  "timeoutSeconds": 1800
 }

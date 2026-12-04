@@ -7,6 +7,15 @@ const ctx = useHarness();
 type Col = [name: string, type: string, notNull: 0 | 1, pk: number];
 
 const EXPECTED_COLUMNS: Record<string, Col[]> = {
+  barcode_pairing: [
+    ['household_id', 'TEXT', 1, 1],
+    ['barcode', 'TEXT', 1, 2],
+    ['name', 'TEXT', 1, 0],
+    ['version', 'INTEGER', 1, 0],
+    ['created_at', 'INTEGER', 1, 0],
+    ['updated_at', 'INTEGER', 1, 0],
+    ['deleted_at', 'INTEGER', 0, 0],
+  ],
   user: [
     ['id', 'TEXT', 1, 1],
     ['name', 'TEXT', 1, 0],
@@ -290,6 +299,13 @@ const EXPECTED_INDEXES: Record<string, Record<string, IndexShape>> = {
       columns: ['item_id'],
     },
   },
+  barcode_pairing: {
+    barcode_pairing_household_version_idx: {
+      unique: false,
+      partial: false,
+      columns: ['household_id', 'version'],
+    },
+  },
   item_suggestion: {
     item_suggestion_household_last_used_idx: {
       unique: false,
@@ -382,7 +398,7 @@ function insertItem(
 }
 
 describe('AC-1 fresh database boot and health', () => {
-  it('Boot_WithFreshDbPath_CreatesExactlyTheTwentyOneTables', () => {
+  it('Boot_WithFreshDbPath_CreatesExactlyTheTwentyTwoTables', () => {
     // Given a freshly booted app on an empty DB_PATH
     const db = openReadonly(ctx.h.dbPath);
 
@@ -390,7 +406,7 @@ describe('AC-1 fresh database boot and health', () => {
     const tables = appTables(db);
     db.close();
 
-    // Then exactly the 21 application tables exist
+    // Then exactly the 22 application tables exist
     expect(tables).toEqual(Object.keys(EXPECTED_COLUMNS).sort());
   });
 
@@ -544,7 +560,7 @@ describe('AC-1 fresh database boot and health', () => {
     // Then change_counter has exactly {1, 0} and every other table is empty
     expect(counter).toEqual([{ id: 1, value: 0 }]);
     expect(counts.every(([, n]) => n === 0)).toBe(true);
-    expect(counts).toHaveLength(20);
+    expect(counts).toHaveLength(21);
   });
 
   it('GetHealth_WithoutAuthentication_Returns200Ok', async () => {
@@ -591,7 +607,7 @@ describe('AC-1 fresh database boot and health', () => {
     // Given a database rolled back to its pre-0006 shape that holds a live and a deleted list
     const before = ctx.h.sqlite;
     before.exec(
-      'DROP TABLE household_appearance; DROP TABLE household_appearance_image; DROP TABLE item_transfer_receipt; DROP TABLE push_handoff; DROP TABLE push_subscription; DROP TABLE list_change; DROP TABLE list_mutation_receipt;',
+      'DROP TABLE household_appearance; DROP TABLE household_appearance_image; DROP TABLE item_transfer_receipt; DROP TABLE push_handoff; DROP TABLE push_subscription; DROP TABLE list_change; DROP TABLE list_mutation_receipt; DROP TABLE barcode_pairing;',
     );
     for (const table of ['shopping_list', 'list_item']) {
       for (const column of [
@@ -615,7 +631,7 @@ describe('AC-1 fresh database boot and health', () => {
     }
     before
       .prepare(
-        'DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 6)',
+        'DELETE FROM __drizzle_migrations WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 7)',
       )
       .run();
     insertList(before, 'live', 'h1', 'live');
@@ -633,7 +649,7 @@ describe('AC-1 fresh database boot and health', () => {
     await ctx.restart();
     const res = await ctx.get('/api/health');
 
-    // Then migrations 0005 through 0010 are applied once, existing lists get defaults and nothing else moves
+    // Then migrations 0005 through 0011 are applied once, existing lists get defaults and nothing else moves
     expect(res.status).toBe(200);
     const db = ctx.h.sqlite;
     expect(
@@ -668,7 +684,7 @@ describe('AC-1 fresh database boot and health', () => {
     ]);
     expect(
       db.prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations').get(),
-    ).toEqual({ n: migrationsBefore + 6 });
+    ).toEqual({ n: migrationsBefore + 7 });
     expect(db.prepare('SELECT value FROM change_counter').get()).toEqual({
       value: 7,
     });

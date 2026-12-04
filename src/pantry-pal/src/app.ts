@@ -9,12 +9,14 @@ import { handleError, notFoundResponse } from './errors.js';
 import { originCheck } from './origin-check.js';
 import { HouseholdEventHub } from './realtime/household-event-hub.js';
 import { registerAppearanceRoutes } from './routes/appearance.js';
+import { registerBarcodeRoutes } from './routes/barcodes.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerItemRoutes } from './routes/items.js';
 import { registerListRoutes } from './routes/lists.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerSyncRoutes } from './routes/sync.js';
 import { AppearanceService } from './services/appearance-service.js';
+import { BarcodeService } from './services/barcode-service.js';
 import { ItemService } from './services/item-service.js';
 import { ListService } from './services/list-service.js';
 import { NotificationService } from './services/notification-service.js';
@@ -129,6 +131,11 @@ export function createApp({
       auth,
       db,
       appearance: new AppearanceService(db, eventHub, now),
+    });
+    registerBarcodeRoutes(app, {
+      auth,
+      db,
+      barcodes: new BarcodeService(db, eventHub, now),
     });
     registerEventRoutes(app, { auth, db, hub: eventHub });
     registerSyncRoutes(app, {

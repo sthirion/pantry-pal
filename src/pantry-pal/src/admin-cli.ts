@@ -77,7 +77,7 @@ export async function runCli(
         parseOptions(rest, []);
         const purged = new MaintenanceService(db).purgeTombstones();
         io.out(
-          `Purged ${purged.lists} lists and ${purged.items} items deleted more than 30 days ago.`,
+          `Purged ${purged.lists} lists, ${purged.items} items and ${purged.barcodes} barcode pairings deleted more than 30 days ago.`,
         );
         return 0;
       }

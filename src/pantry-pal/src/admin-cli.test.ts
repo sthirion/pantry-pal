@@ -145,7 +145,7 @@ describe('runCli', () => {
 
     expect(code).toBe(0);
     expect(out).toEqual([
-      'Purged 1 lists and 0 items deleted more than 30 days ago.',
+      'Purged 1 lists, 0 items and 0 barcode pairings deleted more than 30 days ago.',
     ]);
     expect(db.select().from(shoppingList).all()).toEqual([]);
     expect(db.select().from(syncState).all()).toEqual([

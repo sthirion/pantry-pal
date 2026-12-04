@@ -307,7 +307,11 @@ describe('Item transfer API', () => {
       .run();
     const maintenance = new MaintenanceService(ctx.h.db, () => NOW);
 
-    expect(maintenance.purgeTombstones()).toEqual({ lists: 0, items: 1 });
+    expect(maintenance.purgeTombstones()).toEqual({
+      lists: 0,
+      items: 1,
+      barcodes: 0,
+    });
 
     const retry = await transfer(body());
 
