@@ -8,4 +8,6 @@ src/pantry-pal/data/
 
 # Local-only, never committed
 scratchpad/
-.github/memorybank/features
+# New files under .github stay local; files already tracked there are unaffected. Workflows are still picked up.
+.github/*
+!.github/workflows/
