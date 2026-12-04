@@ -512,6 +512,39 @@ describe('sign in', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows the offline message, keeps the email and re-enables the button when the network fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    const user = renderApp('/sign-in');
+    await signIn(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You are offline',
+    );
+    expect(screen.getByLabelText('Email')).toHaveValue('sam@example.com');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('does not open the app as the previous user when the post-sign-in session check fails', async () => {
+    await db.sessions.put({
+      id: 'current',
+      me: {
+        ...ME,
+        user: { id: 'other', name: 'Alex', email: 'alex@example.com' },
+      },
+    });
+    server.meStatus = 503;
+    const user = renderApp('/sign-in');
+    await signIn(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Please try again.',
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Lists' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('disables the button and shows progress while signing in', async () => {
     let release: (r: Response) => void = () => undefined;
     vi.stubGlobal(

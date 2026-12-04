@@ -13,6 +13,7 @@ export const en = {
     invalidCredentials: 'Email or password is incorrect',
     tooManyAttempts: 'Too many attempts, try again in a minute',
     genericError: 'Something went wrong. Please try again.',
+    offline: 'You are offline. Connect to the internet to sign in.',
   },
   lists: {
     title: 'Lists',

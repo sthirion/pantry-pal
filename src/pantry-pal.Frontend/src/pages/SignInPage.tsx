@@ -21,9 +21,11 @@ export function SignInPage() {
       ? t('signIn.invalidCredentials')
       : failure === 'tooManyAttempts'
         ? t('signIn.tooManyAttempts')
-        : failure === 'generic'
-          ? t('signIn.genericError')
-          : undefined;
+        : failure === 'offline'
+          ? t('signIn.offline')
+          : failure === 'generic'
+            ? t('signIn.genericError')
+            : undefined;
 
   return (
     <main className="screen">
