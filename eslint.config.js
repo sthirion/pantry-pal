@@ -8,6 +8,8 @@ export default tseslint.config(
       '.github/*',
       '!.github/workflows/',
       '.vscode/**',
+      '.claude/**',
+      '.mcp.json',
       'scratchpad/**',
       '**/node_modules/**',
       '**/dist/**',
