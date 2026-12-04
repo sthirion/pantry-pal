@@ -100,18 +100,6 @@ export async function recordCspViolations(page: Page): Promise<void> {
 export const cspViolations = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
 
-/**
- * Waits for the screen to settle and returns a reader of the violations that fire from then on. Loading the app
- * already reports one: Zod probes `new Function` in the main bundle when it first parses, which is not the scanner's.
- */
-export async function cspViolationsFromNow(
-  page: Page,
-): Promise<() => Promise<string[]>> {
-  await page.waitForLoadState('networkidle');
-  const earlier = (await cspViolations(page)).length;
-  return async () => (await cspViolations(page)).slice(earlier);
-}
-
 /** Holds back the WebAssembly download until the returned function is called, so the decoder stays loading. */
 export async function holdDecoder(page: Page): Promise<() => void> {
   let release = () => {};

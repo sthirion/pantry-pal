@@ -67,6 +67,34 @@ test.describe('Barcode scanner: offline @TEST', () => {
     await expectReported(page, EAN13, 'photo');
   });
 
+  test('an online visit drops files of earlier deployments and keeps the decoder', async ({
+    page,
+  }) => {
+    // Given
+    await openControlledScannerScreen(page);
+    await openScanner(page);
+    await scanner(page).photo.setInputFiles(barcodePhoto('ean_8', '96385074'));
+    await expectReported(page, '96385074', 'photo');
+    await expect
+      .poll(async () => (await cachedDecoderFiles(page)).length)
+      .toBe(2);
+    const decoder = (await cachedDecoderFiles(page)).sort();
+    const stale = '/assets/barcode-decoder-earlier1.js';
+    await page.evaluate(async (path) => {
+      const cache = await caches.open('pantry-pal-shell-v1');
+      await cache.put(path, new Response('an earlier build'));
+    }, stale);
+    expect(await cachedDecoderFiles(page)).toContain(stale);
+
+    // When
+    await page.reload();
+
+    // Then
+    await expect
+      .poll(async () => (await cachedDecoderFiles(page)).sort())
+      .toEqual(decoder);
+  });
+
   test('shopper who never used the scanner can only type the number offline', async ({
     page,
   }) => {

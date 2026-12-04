@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { barcodeVideo } from './barcode-images.js';
 import {
-  cspViolationsFromNow,
+  cspViolations,
   expectNoAxeViolations,
   expectReported,
   expectScannerControls,
@@ -102,8 +102,6 @@ test.describe('Barcode scanner: live camera @TEST', () => {
       );
     });
 
-    const violations = await cspViolationsFromNow(page);
-
     // When
     await ui.test.click();
 
@@ -120,7 +118,7 @@ test.describe('Barcode scanner: live camera @TEST', () => {
     expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual(
       [],
     );
-    expect(await violations()).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });
 

@@ -26,6 +26,10 @@ const SHELL_URLS = [
   ...BACKGROUND_URLS,
 ];
 
+const ASSETS_PREFIX = '/assets/';
+// Written by the build (vite.config.ts).
+const ASSET_MANIFEST_URL = '/asset-manifest.json';
+
 const LISTS_PATH = '/lists';
 const LIST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TEXT_LENGTH = 3000;
@@ -118,6 +122,40 @@ async function openApp(path) {
   return self.clients.openWindow(target);
 }
 
+function filesOfBuild(manifest) {
+  return new Set(
+    Object.values(manifest).flatMap((entry) =>
+      [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])].map(
+        (file) => `/${file}`,
+      ),
+    ),
+  );
+}
+
+// Every deploy renames the hashed files, so the ones the current build no longer has would pile up forever.
+async function pruneAssets(cache) {
+  try {
+    const response = await fetch(ASSET_MANIFEST_URL, { cache: 'no-store' });
+    if (!response.ok) return;
+    const current = filesOfBuild(await response.json());
+    // A manifest naming no asset at all is not a build's; deleting on its word would empty the cache.
+    if (![...current].some((path) => path.startsWith(ASSETS_PREFIX))) return;
+    const outdated = (await cache.keys()).filter((request) => {
+      const { pathname } = new URL(request.url);
+      return pathname.startsWith(ASSETS_PREFIX) && !current.has(pathname);
+    });
+    await Promise.all(outdated.map((request) => cache.delete(request)));
+  } catch {
+    // Offline or an unreadable manifest: keep everything and try again at the next navigation.
+  }
+}
+
+async function refreshShell(shell) {
+  const cache = await caches.open(SHELL_CACHE);
+  await cache.put('/', shell);
+  await pruneAssets(cache);
+}
+
 self.addEventListener('push', (event) => {
   const message = readPushMessage(event);
   event.waitUntil(
@@ -176,10 +214,7 @@ self.addEventListener('fetch', (event) => {
             response.ok &&
             response.headers.get('Content-Type')?.includes('text/html')
           ) {
-            const shell = response.clone();
-            event.waitUntil(
-              caches.open(SHELL_CACHE).then((cache) => cache.put('/', shell)),
-            );
+            event.waitUntil(refreshShell(response.clone()));
           }
           return response;
         },

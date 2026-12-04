@@ -34,6 +34,17 @@ class FakeCache {
     );
     return Promise.resolve();
   });
+  // A real cache lists absolute URLs, also for entries stored by path.
+  keys = vi.fn(() =>
+    Promise.resolve(
+      [...this.entries.keys()].map((key) => ({
+        url: new URL(key, 'https://pantry.example').href,
+      })),
+    ),
+  );
+  delete = vi.fn((request: { url: string }) =>
+    Promise.resolve(this.entries.delete(request.url)),
+  );
 }
 
 interface Harness {
@@ -226,6 +237,75 @@ describe('service worker fetch handling', () => {
     });
 
     expect(await harness.caches.match('/')).toBe('cached:/');
+  });
+
+  describe('assets of earlier deployments', () => {
+    const ORIGIN = 'https://pantry.example';
+    // The shape Vite writes: chunks and files by source, with their style sheets and other assets.
+    const manifest = {
+      'index.html': {
+        file: 'assets/index-new.js',
+        css: ['assets/index-new.css'],
+        assets: ['assets/reader-new.wasm'],
+      },
+      'src/services/barcode-decoder.ts': {
+        file: 'assets/barcode-decoder-new.js',
+      },
+    };
+    const current = [
+      `${ORIGIN}/assets/index-new.js`,
+      `${ORIGIN}/assets/index-new.css`,
+      `${ORIGIN}/assets/reader-new.wasm`,
+      `${ORIGIN}/assets/barcode-decoder-new.js`,
+    ];
+    const outdated = [
+      `${ORIGIN}/assets/index-old.js`,
+      `${ORIGIN}/assets/reader-old.wasm`,
+    ];
+    const shellFile = `${ORIGIN}/icons/icon.svg`;
+
+    async function navigateWith(manifestResponse: () => Promise<Response>) {
+      const cache = await harness.caches.open('pantry-pal-shell-v1');
+      for (const url of [...current, ...outdated, shellFile]) {
+        cache.entries.set(url, 'cached');
+      }
+      harness.fetch.mockImplementation((request: unknown) =>
+        request === '/asset-manifest.json'
+          ? manifestResponse()
+          : Promise.resolve(
+              new Response('<html></html>', {
+                headers: { 'Content-Type': 'text/html' },
+              }),
+            ),
+      );
+      await dispatchFetch(harness, {
+        url: `${ORIGIN}/lists`,
+        mode: 'navigate',
+      });
+      return [...cache.entries.keys()].filter((key) => key !== '/').sort();
+    }
+
+    it('drops the ones the current build no longer has, and nothing else', async () => {
+      const cached = await navigateWith(() =>
+        Promise.resolve(new Response(JSON.stringify(manifest))),
+      );
+
+      expect(cached).toEqual([...current, shellFile].sort());
+    });
+
+    it.each([
+      ['cannot be fetched', () => Promise.reject(new TypeError('offline'))],
+      [
+        'is missing',
+        () => Promise.resolve(new Response('{}', { status: 404 })),
+      ],
+      ['is not JSON', () => Promise.resolve(new Response('<html></html>'))],
+      ['names no asset', () => Promise.resolve(new Response('{}'))],
+    ])('keeps them all when the manifest %s', async (_label, response) => {
+      const cached = await navigateWith(response);
+
+      expect(cached).toEqual([...current, ...outdated, shellFile].sort());
+    });
   });
 
   it('returns a network error for navigations when offline and nothing is cached', async () => {

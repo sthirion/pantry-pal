@@ -3,7 +3,7 @@ import type { Symbology } from './barcode-images.js';
 import {
   DECODER_CHUNK,
   DECODER_WASM,
-  cspViolationsFromNow,
+  cspViolations,
   expectNoAxeViolations,
   expectReported,
   expectScannerControls,
@@ -334,7 +334,7 @@ test.describe('Barcode scanner: photos and the decoder @TEST', () => {
     });
     await openMarketList(page);
     await openScannerScreen(page);
-    const violations = await cspViolationsFromNow(page);
+    const violations = () => cspViolations(page);
     expect(requests.filter(isDecoderRequest)).toEqual([]);
     const native = await page.evaluate(() => 'BarcodeDetector' in window);
     const wasm = native

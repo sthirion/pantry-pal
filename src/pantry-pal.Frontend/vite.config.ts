@@ -6,6 +6,10 @@ const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8080';
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // Lists the files of this build; the service worker drops cached assets that are not on it (public/sw.js).
+    manifest: 'asset-manifest.json',
+  },
   server: {
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
