@@ -11,6 +11,7 @@ import {
   isPutIgnored,
   isStale,
   mergeChanges,
+  normalizeReceiptChanges,
   renamesItem,
   resolveFavorite,
 } from './item-rules.js';
@@ -59,7 +60,7 @@ describe('isPutIgnored', () => {
   });
 
   it('applies a case-only rename', () => {
-    expect(isPutIgnored(state(), 'milk', false, T + 1)).toBe(false);
+    expect(isPutIgnored(state(), 'MILK', false, T + 1)).toBe(false);
   });
 
   it('applies a cross off', () => {
@@ -112,11 +113,23 @@ describe('isMergeIgnored', () => {
 describe('renamesItem', () => {
   it.each([
     ['Milk', false],
-    ['milk', true],
+    ['milk', false],
     ['Milk 2', true],
   ])('stored "Milk" against "%s" renames: %s', (name, renamed) => {
     expect(renamesItem(state(), name)).toBe(renamed);
   });
+
+  it.each([
+    ['ice cream', false],
+    ['Ice cream', true],
+    ['Ice Cream', true],
+    ['ice cream 2', true],
+  ])(
+    'stored legacy "ice cream" against typed "%s" renames: %s',
+    (name, renamed) => {
+      expect(renamesItem(state({ name: 'ice cream' }), name)).toBe(renamed);
+    },
+  );
 });
 
 describe('decideDelete', () => {
@@ -204,11 +217,20 @@ describe('mergeChanges', () => {
     },
   );
 
+  it('reports the title-cased attempted value of a lower-case rename that overlaps a newer change', () => {
+    expect(
+      mergeChanges(current, { name: 'bread' }, new Set<ItemField>(['name']))
+        .conflicts,
+    ).toEqual([
+      { field: 'name', attemptedValue: 'Bread', serverValue: 'Milk' },
+    ]);
+  });
+
   it('still conflicts a differing case-only rename that overlaps a newer change', () => {
     expect(
-      mergeChanges(current, { name: 'milk' }, new Set<ItemField>(['name']))
+      mergeChanges(current, { name: 'MILK' }, new Set<ItemField>(['name']))
         .conflicts,
-    ).toEqual([{ field: 'name', attemptedValue: 'milk', serverValue: 'Milk' }]);
+    ).toEqual([{ field: 'name', attemptedValue: 'MILK', serverValue: 'Milk' }]);
   });
 
   it('splits one patch into an applied field and a conflict', () => {
@@ -233,7 +255,7 @@ describe('mergeChanges', () => {
   });
 
   it('treats a case-only rename as a change', () => {
-    expect(mergeChanges(current, { name: 'milk' }, none).changed).toEqual([
+    expect(mergeChanges(current, { name: 'MILK' }, none).changed).toEqual([
       'name',
     ]);
   });
@@ -245,7 +267,7 @@ describe('canonicalChanges', () => {
       canonicalChanges({ name: 'a', crossedOff: true }),
     );
     expect(canonicalChanges({ name: 'a', crossedOff: true })).toBe(
-      '{"name":"a","crossedOff":true}',
+      '{"name":"A","crossedOff":true}',
     );
   });
 
@@ -253,7 +275,7 @@ describe('canonicalChanges', () => {
     expect(canonicalChanges({ crossedOff: false })).toBe(
       '{"crossedOff":false}',
     );
-    expect(canonicalChanges({ name: 'a' })).toBe('{"name":"a"}');
+    expect(canonicalChanges({ name: 'a' })).toBe('{"name":"A"}');
   });
 });
 
@@ -644,7 +666,7 @@ describe('canonicalChanges favorite', () => {
       '{"favorite":true,"favoriteChangedAt":5}',
     );
     expect(canonicalChanges({ name: 'a', favorite: false }, 5)).toBe(
-      '{"name":"a","favorite":false,"favoriteChangedAt":5}',
+      '{"name":"A","favorite":false,"favoriteChangedAt":5}',
     );
   });
 
@@ -659,7 +681,21 @@ describe('canonicalChanges favorite', () => {
 
   it('keeps the existing serialization of a patch without favorite', () => {
     expect(canonicalChanges({ name: 'a', crossedOff: true })).toBe(
-      '{"name":"a","crossedOff":true}',
+      '{"name":"A","crossedOff":true}',
+    );
+  });
+});
+
+describe('normalizeReceiptChanges', () => {
+  it('title-cases the name of a receipt written before names were title-cased', () => {
+    expect(
+      normalizeReceiptChanges('{"name":"oat milk","crossedOff":true}'),
+    ).toBe('{"name":"Oat Milk","crossedOff":true}');
+  });
+
+  it('leaves a receipt without a name unchanged', () => {
+    expect(normalizeReceiptChanges('{"crossedOff":true}')).toBe(
+      '{"crossedOff":true}',
     );
   });
 });

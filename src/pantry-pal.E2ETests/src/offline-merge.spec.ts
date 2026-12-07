@@ -53,9 +53,9 @@ async function offlineRenameAgainstOnlineRename(
 ) {
   const { sam, alex } = syncPair(testInfo);
   const listName = await startWithList(page, sam, prefix);
-  const original = 'merge-original';
-  const samName = 'merge-sam-name';
-  const alexName = 'merge-alex-name';
+  const original = 'Merge-original';
+  const samName = 'Merge-sam-name';
+  const alexName = 'Merge-alex-name';
   await seedItems(page, [{ name: original }]);
   const alexPage = await joinList(() => openPersonaPage(alex), listName, [
     original,
@@ -88,8 +88,8 @@ async function offlineRenameAgainstOnlineRename(
  */
 async function offlineEditWithFutureBase(page: Page, testInfo: TestInfo) {
   await startWithList(page, syncPair(testInfo).sam, 'Future base');
-  const original = 'future-original';
-  const attempted = 'future-attempted';
+  const original = 'Future-original';
+  const attempted = 'Future-attempted';
   await seedItems(page, [{ name: original }]);
   await expect(crossOffButton(page, original)).toBeVisible();
   await page.context().setOffline(true);
@@ -161,7 +161,7 @@ test.describe('Offline reopening @TEST', () => {
     context,
   }, testInfo) => {
     await startWithList(page, syncPair(testInfo).sam, 'Offline reopen');
-    const item = 'offline-reopen-item';
+    const item = 'Offline-reopen-item';
     await seedItems(page, [{ name: item }]);
     await expect(crossOffButton(page, item)).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
@@ -507,7 +507,7 @@ test.describe('Retry after a lost response @TEST', () => {
   }, testInfo) => {
     // Given
     await startWithList(page, syncPair(testInfo).sam, 'Lost reply');
-    const target = 'retry-target';
+    const target = 'Retry-target';
     await seedItems(page, [{ name: target }]);
     await expect(crossOffButton(page, target)).toBeVisible();
     const attempts: Array<{ body: string; reply?: ItemMutationReply }> = [];
@@ -568,8 +568,8 @@ test.describe('Household isolation of item mutations @TEST', () => {
   }, testInfo) => {
     // Given
     await startWithList(page, syncPair(testInfo).sam, 'Isolated item');
-    await seedItems(page, [{ name: 'secret sauce' }]);
-    await expect(crossOffButton(page, 'secret sauce')).toBeVisible();
+    await seedItems(page, [{ name: 'Secret Sauce' }]);
+    await expect(crossOffButton(page, 'Secret Sauce')).toBeVisible();
     const [item] = await serverItemRecords(page);
     const listId = listIdOf(page);
     const joPage = await openSignedInPage(browser, jo, testInfo.project.use);
@@ -583,10 +583,10 @@ test.describe('Household isolation of item mutations @TEST', () => {
     // Then
     expect(response.status()).toBe(403);
     expect(await serverItemRecords(page)).toMatchObject([
-      { name: 'secret sauce', crossedOff: false, itemRevision: 1 },
+      { name: 'Secret Sauce', crossedOff: false, itemRevision: 1 },
     ]);
     await page.reload();
-    await expect(crossOffButton(page, 'secret sauce')).toBeVisible();
+    await expect(crossOffButton(page, 'Secret Sauce')).toBeVisible();
     await joPage.context().close();
   });
 
@@ -596,8 +596,8 @@ test.describe('Household isolation of item mutations @TEST', () => {
   }, testInfo) => {
     // Given
     await startWithList(page, syncPair(testInfo).sam, 'Isolated item');
-    await seedItems(page, [{ name: 'secret sauce' }]);
-    await expect(crossOffButton(page, 'secret sauce')).toBeVisible();
+    await seedItems(page, [{ name: 'Secret Sauce' }]);
+    await expect(crossOffButton(page, 'Secret Sauce')).toBeVisible();
     const [item] = await serverItemRecords(page);
     const joPage = await openSignedInPage(browser, jo, testInfo.project.use);
     const joList = uniqueName('Jo own');
@@ -620,7 +620,7 @@ test.describe('Household isolation of item mutations @TEST', () => {
     expect(missing.status()).toBe(404);
     expect(await foreign.text()).toBe(await missing.text());
     expect(await serverItemRecords(page)).toMatchObject([
-      { name: 'secret sauce', crossedOff: false, itemRevision: 1 },
+      { name: 'Secret Sauce', crossedOff: false, itemRevision: 1 },
     ]);
     await joPage.context().close();
   });

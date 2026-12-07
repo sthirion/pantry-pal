@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { nameKey } from '@pantry-pal/shared';
+import { nameKey, titleCaseName } from '@pantry-pal/shared';
 import type {
   ItemField,
   ItemMutationBody,
@@ -16,7 +16,6 @@ import { itemMutationReceipt, listItem } from '../db/schema.js';
 import {
   findItemInScope,
   findLiveByKey,
-  recordSuggestion,
   requireLiveList,
   toListItem,
 } from './item-access.js';
@@ -25,9 +24,11 @@ import { fieldsChangedAfter, recordItemChange } from './item-journal.js';
 import { placeItem } from './item-position.js';
 import {
   canonicalChanges,
+  normalizeReceiptChanges,
   crossedOffAtFor,
   mergeChanges,
 } from './item-rules.js';
+import { propagateItemRename } from './name-rename.js';
 import { changeBetween } from './notification-events.js';
 
 export type ItemMutationResult =
@@ -92,7 +93,8 @@ function isSameMutation(
   return (
     receipt.itemId === itemId &&
     receipt.baseItemRevision === body.baseItemRevision &&
-    receipt.changes === canonicalChanges(body.changes, favoriteActionTime(body))
+    normalizeReceiptChanges(receipt.changes) ===
+      canonicalChanges(body.changes, favoriteActionTime(body))
   );
 }
 
@@ -176,7 +178,10 @@ export function applyItemMutation(
   let version: number | undefined;
   if (changed.length > 0) {
     const renamed = changed.includes('name');
-    const newName = body.changes.name ?? existing.name;
+    // The rename was decided on the typed text; the stored name is its title-case form.
+    const newName = renamed
+      ? titleCaseName(body.changes.name ?? existing.name)
+      : existing.name;
     const key = nameKey(newName);
     if (renamed && findLiveByKey(tx, existing.listId, key, existing.id)) {
       throw new HTTPException(409);
@@ -245,7 +250,17 @@ export function applyItemMutation(
       fields: changed,
       createdAt: now,
     });
-    if (renamed) recordSuggestion(tx, householdId, key, newName, now);
+    if (renamed) {
+      propagateItemRename(
+        tx,
+        now,
+        householdId,
+        itemId,
+        existing.nameKey,
+        newName,
+        version,
+      );
+    }
   } else if (favoriteIntentAt !== undefined) {
     // An explicit no-op unfavourite: the ordering intent is stored, the visible state and version stay.
     row = tx

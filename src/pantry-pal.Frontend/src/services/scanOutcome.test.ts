@@ -121,6 +121,22 @@ describe('applyScan on an open list', () => {
     expect(await kinds()).toEqual(['putItem']);
   });
 
+  it('adds a scanned lower-case name in title case', async () => {
+    const outcome = await applyScan({
+      barcode: MILK_CODE,
+      name: ' semi-skimmed  milk ',
+      listId: 'l1',
+      pair: true,
+    });
+
+    expect(outcome).toMatchObject({
+      kind: 'added',
+      name: 'Semi-skimmed Milk',
+    });
+    expect((await db.items.toArray())[0]?.name).toBe('Semi-skimmed Milk');
+    expect((await db.barcodes.toArray())[0]?.name).toBe('Semi-skimmed Milk');
+  });
+
   it('crosses off a live item, ignoring case and spacing', async () => {
     await db.items.put(item('i1', 'Milk'));
 
@@ -421,7 +437,7 @@ describe('applyScan with a new pairing', () => {
       pair: true,
     });
 
-    expect((await db.barcodes.get(MILK_CODE))?.name).toBe('Whole milk');
+    expect((await db.barcodes.get(MILK_CODE))?.name).toBe('Whole Milk');
   });
 });
 

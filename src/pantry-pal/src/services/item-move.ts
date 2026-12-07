@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { nameKey } from '@pantry-pal/shared';
+import { nameKey, titleCaseName } from '@pantry-pal/shared';
 import type {
   ItemMoveBody,
   ItemMoveField,
@@ -17,14 +17,14 @@ import { itemMutationReceipt, listItem } from '../db/schema.js';
 import {
   findItemInScope,
   findLiveByKey,
-  recordSuggestion,
   requireLiveList,
   toListItem,
 } from './item-access.js';
 import type { ItemRow, Outcome } from './item-access.js';
 import { fieldsChangedAfter, recordItemChange } from './item-journal.js';
 import { placeItem } from './item-position.js';
-import { mergeChanges } from './item-rules.js';
+import { mergeChanges, normalizeReceiptChanges } from './item-rules.js';
+import { propagateItemRename } from './name-rename.js';
 import { winsMove } from './position-rules.js';
 
 export type ItemMoveResult =
@@ -44,7 +44,9 @@ function canonicalItemMove(body: ItemMoveBody): string {
   return JSON.stringify({
     position: body.position,
     movedAt: Date.parse(body.movedAt),
-    ...(body.changes?.name !== undefined && { name: body.changes.name }),
+    ...(body.changes?.name !== undefined && {
+      name: titleCaseName(body.changes.name),
+    }),
   });
 }
 
@@ -92,7 +94,7 @@ function isSameMove(
   return (
     receipt.itemId === itemId &&
     receipt.baseItemRevision === body.baseItemRevision &&
-    receipt.changes === canonicalItemMove(body)
+    normalizeReceiptChanges(receipt.changes) === canonicalItemMove(body)
   );
 }
 
@@ -204,7 +206,10 @@ export function applyItemMove(
   let version: number | undefined;
   if (applied.length > 0) {
     const renamed = merge.changed.includes('name');
-    const newName = body.changes?.name ?? existing.name;
+    // The rename was decided on the typed text; the stored name is its title-case form.
+    const newName = renamed
+      ? titleCaseName(body.changes?.name ?? existing.name)
+      : existing.name;
     const key = nameKey(newName);
     if (renamed && findLiveByKey(tx, existing.listId, key, existing.id)) {
       throw new HTTPException(409);
@@ -255,7 +260,17 @@ export function applyItemMove(
       fields: applied,
       createdAt: now,
     });
-    if (renamed) recordSuggestion(tx, householdId, key, newName, now);
+    if (renamed) {
+      propagateItemRename(
+        tx,
+        now,
+        householdId,
+        itemId,
+        existing.nameKey,
+        newName,
+        version,
+      );
+    }
   }
 
   tx.insert(itemMutationReceipt)

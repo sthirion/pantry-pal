@@ -219,6 +219,29 @@ describe('item edits of a server-known item', () => {
     expect(await queue()).toMatchObject([{ changes: { name: 'oat milk' } }]);
   });
 
+  it('renames only that list entry and leaves the same name on another list and the saved names alone', async () => {
+    await db.items.bulkPut([
+      known({ id: 'i1', listId: 'l', name: 'Milk' }),
+      known({ id: 'i2', listId: 'other', name: 'Milk' }),
+    ]);
+    const cached = {
+      name: 'Milk',
+      nameKey: 'milk',
+      useCount: 2,
+      lastUsedAt: '2026-01-01T00:00:00.000Z',
+    };
+    await db.suggestions.put(cached);
+
+    await saveItem('l', { name: 'Oat Milk', crossedOff: false }, 'i1');
+
+    expect((await db.items.get('i1'))?.name).toBe('Oat Milk');
+    expect((await db.items.get('i2'))?.name).toBe('Milk');
+    expect(await db.suggestions.toArray()).toEqual([cached]);
+    expect(await queue()).toMatchObject([
+      { itemId: 'i1', changes: { name: 'Oat Milk' } },
+    ]);
+  });
+
   it('updates the local row at once and keeps its server revision', async () => {
     await db.items.put(known());
     await saveItem('l', { name: 'oat milk', crossedOff: true }, 'i1');

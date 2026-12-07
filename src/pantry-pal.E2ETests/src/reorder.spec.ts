@@ -331,7 +331,15 @@ async function expectItemMoves(
   expected: { up: boolean; down: boolean },
 ): Promise<void> {
   const trigger = itemActionsButton(page, name);
-  await trigger.click();
+  // A row that is still settling after a reorder can close the menu again, so reopen until it stays open.
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click();
+    }
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true', {
+      timeout: 1000,
+    });
+  }).toPass();
   const row = itemRow(page, name);
   const up = row.getByRole('menuitem', { name: 'Move up' });
   const down = row.getByRole('menuitem', { name: 'Move down' });
@@ -616,45 +624,45 @@ test.describe('Reorder items @TEST', () => {
     page,
   }, testInfo) => {
     // Given
-    const names = ['apples', 'bread', 'cheese'];
+    const names = ['Apples', 'Bread', 'Cheese'];
     await startWithItems(page, syncPair(testInfo).sam, 'Reorder items', names);
-    await expectItemMoves(page, 'apples', { up: false, down: true });
-    await expectItemMoves(page, 'bread', { up: true, down: true });
-    await expectItemMoves(page, 'cheese', { up: true, down: false });
+    await expectItemMoves(page, 'Apples', { up: false, down: true });
+    await expectItemMoves(page, 'Bread', { up: true, down: true });
+    await expectItemMoves(page, 'Cheese', { up: true, down: false });
 
     // When
-    await itemActionsButton(page, 'bread').focus();
+    await itemActionsButton(page, 'Bread').focus();
     await page.keyboard.press('Enter');
     await pressWithKeyboard(
       page,
-      itemRow(page, 'bread').getByRole('menuitem', { name: 'Move down' }),
+      itemRow(page, 'Bread').getByRole('menuitem', { name: 'Move down' }),
       'Space',
     );
 
     // Then
-    await expect(announcement(page, itemMoved('bread', 3, 3))).toBeVisible();
-    await expect(itemActionsButton(page, 'bread')).toBeFocused();
+    await expect(announcement(page, itemMoved('Bread', 3, 3))).toBeVisible();
+    await expect(itemActionsButton(page, 'Bread')).toBeFocused();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['apples', 'cheese', 'bread']);
-    await expectItemMoves(page, 'bread', { up: true, down: false });
+      .toEqual(['Apples', 'Cheese', 'Bread']);
+    await expectItemMoves(page, 'Bread', { up: true, down: false });
 
     // When
-    await moveItem(page, 'cheese', 'Move up');
+    await moveItem(page, 'Cheese', 'Move up');
     // The moved row takes focus back once re-sorted; typing before that would lose the text.
-    await expect(announcement(page, itemMoved('cheese', 1, 3))).toBeVisible();
-    await expect(itemActionsButton(page, 'cheese')).toBeFocused();
-    await addItem(page, 'dates');
+    await expect(announcement(page, itemMoved('Cheese', 1, 3))).toBeVisible();
+    await expect(itemActionsButton(page, 'Cheese')).toBeFocused();
+    await addItem(page, 'Dates');
 
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'apples', 'bread', 'dates']);
+      .toEqual(['Cheese', 'Apples', 'Bread', 'Dates']);
     await expect(waitingChanges(page)).toHaveCount(0);
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['cheese', 'apples', 'bread', 'dates']);
-    await expectNoLossOrDuplication(page, [...names, 'dates']);
+      .toEqual(['Cheese', 'Apples', 'Bread', 'Dates']);
+    await expectNoLossOrDuplication(page, [...names, 'Dates']);
 
     // When
     await page.reload();
@@ -662,37 +670,37 @@ test.describe('Reorder items @TEST', () => {
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'apples', 'bread', 'dates']);
+      .toEqual(['Cheese', 'Apples', 'Bread', 'Dates']);
   });
 
   test('an item moves by HTML drag and drop with no loss or duplication', async ({
     page,
   }, testInfo) => {
     // Given
-    const names = ['apples', 'bread', 'cheese', 'dates'];
+    const names = ['Apples', 'Bread', 'Cheese', 'Dates'];
     await startWithItems(page, syncPair(testInfo).sam, 'Reorder drag', names);
 
     // When
-    await dragRow(itemRow(page, 'dates'), itemRow(page, 'apples'));
+    await dragRow(itemRow(page, 'Dates'), itemRow(page, 'Apples'));
 
     // Then
-    await expect(announcement(page, itemMoved('dates', 1, 4))).toBeVisible();
+    await expect(announcement(page, itemMoved('Dates', 1, 4))).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['dates', 'apples', 'bread', 'cheese']);
+      .toEqual(['Dates', 'Apples', 'Bread', 'Cheese']);
 
     // When
-    await dragRow(itemRow(page, 'apples'), itemRow(page, 'cheese'));
+    await dragRow(itemRow(page, 'Apples'), itemRow(page, 'Cheese'));
 
     // Then
-    await expect(announcement(page, itemMoved('apples', 4, 4))).toBeVisible();
+    await expect(announcement(page, itemMoved('Apples', 4, 4))).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['dates', 'bread', 'cheese', 'apples']);
+      .toEqual(['Dates', 'Bread', 'Cheese', 'Apples']);
     await expect(waitingChanges(page)).toHaveCount(0);
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['dates', 'bread', 'cheese', 'apples']);
+      .toEqual(['Dates', 'Bread', 'Cheese', 'Apples']);
     await expectNoLossOrDuplication(page, names);
   });
 
@@ -701,67 +709,67 @@ test.describe('Reorder items @TEST', () => {
   }, testInfo) => {
     // Given
     await startWithItems(page, syncPair(testInfo).sam, 'Reorder favourite', [
-      'apples',
-      'bread',
-      'cheese',
+      'Apples',
+      'Bread',
+      'Cheese',
     ]);
 
     // When
-    await favouriteItem(page, 'cheese');
+    await favouriteItem(page, 'Cheese');
 
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'apples', 'bread']);
-    await expectItemMoves(page, 'cheese', { up: false, down: false });
-    await expectItemMoves(page, 'apples', { up: false, down: true });
-    await expectItemMoves(page, 'bread', { up: true, down: false });
+      .toEqual(['Cheese', 'Apples', 'Bread']);
+    await expectItemMoves(page, 'Cheese', { up: false, down: false });
+    await expectItemMoves(page, 'Apples', { up: false, down: true });
+    await expectItemMoves(page, 'Bread', { up: true, down: false });
 
     // When
-    await dragRow(itemRow(page, 'apples'), itemRow(page, 'cheese'));
-    await dragRow(itemRow(page, 'cheese'), itemRow(page, 'apples'));
-    await dragRow(itemRow(page, 'bread'), itemRow(page, 'apples'));
+    await dragRow(itemRow(page, 'Apples'), itemRow(page, 'Cheese'));
+    await dragRow(itemRow(page, 'Cheese'), itemRow(page, 'Apples'));
+    await dragRow(itemRow(page, 'Bread'), itemRow(page, 'Apples'));
 
     // Then
-    await expect(announcement(page, itemMoved('bread', 2, 3))).toBeVisible();
+    await expect(announcement(page, itemMoved('Bread', 2, 3))).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'bread', 'apples']);
+      .toEqual(['Cheese', 'Bread', 'Apples']);
     await expect(waitingChanges(page)).toHaveCount(0);
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['cheese', 'bread', 'apples']);
+      .toEqual(['Cheese', 'Bread', 'Apples']);
   });
 
   test('a restored item returns to the top of its favourite group', async ({
     page,
   }, testInfo) => {
     // Given
-    const names = ['apples', 'bread', 'cheese', 'dates'];
+    const names = ['Apples', 'Bread', 'Cheese', 'Dates'];
     await startWithItems(
       page,
       syncPair(testInfo).sam,
       'Reorder restore',
       names,
     );
-    await favouriteItem(page, 'bread');
+    await favouriteItem(page, 'Bread');
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['bread', 'apples', 'cheese', 'dates']);
-    await crossOff(page, 'dates');
+      .toEqual(['Bread', 'Apples', 'Cheese', 'Dates']);
+    await crossOff(page, 'Dates');
 
     // When
-    await restoreButton(page, 'dates').click();
+    await restoreButton(page, 'Dates').click();
 
     // Then
-    await expect(crossOffButton(page, 'dates')).toBeVisible();
+    await expect(crossOffButton(page, 'Dates')).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['bread', 'dates', 'apples', 'cheese']);
+      .toEqual(['Bread', 'Dates', 'Apples', 'Cheese']);
     await expect(waitingChanges(page)).toHaveCount(0);
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['bread', 'dates', 'apples', 'cheese']);
+      .toEqual(['Bread', 'Dates', 'Apples', 'Cheese']);
     await expectNoLossOrDuplication(page, names);
   });
 
@@ -769,7 +777,7 @@ test.describe('Reorder items @TEST', () => {
     page,
   }, testInfo) => {
     // Given
-    const names = ['apples', 'bread', 'cheese'];
+    const names = ['Apples', 'Bread', 'Cheese'];
     const listName = await startWithItems(
       page,
       syncPair(testInfo).sam,
@@ -782,13 +790,13 @@ test.describe('Reorder items @TEST', () => {
     await goOffline(page);
 
     // When
-    await moveItem(page, 'cheese', 'Move up');
+    await moveItem(page, 'Cheese', 'Move up');
 
     // Then
     await expect(waitingChanges(page)).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['apples', 'cheese', 'bread']);
+      .toEqual(['Apples', 'Cheese', 'Bread']);
 
     // When
     await reloadOfflineThenReconnect(page, listName);
@@ -796,10 +804,10 @@ test.describe('Reorder items @TEST', () => {
     // Then
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['apples', 'cheese', 'bread']);
+      .toEqual(['Apples', 'Cheese', 'Bread']);
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['apples', 'cheese', 'bread']);
+      .toEqual(['Apples', 'Cheese', 'Bread']);
     await expectNoLossOrDuplication(page, names);
   });
 
@@ -809,7 +817,7 @@ test.describe('Reorder items @TEST', () => {
   }, testInfo) => {
     // Given
     const { sam, alex } = syncPair(testInfo);
-    const names = ['apples', 'bread', 'cheese', 'dates'];
+    const names = ['Apples', 'Bread', 'Cheese', 'Dates'];
     const listName = await startWithItems(page, sam, 'Reorder converge', names);
     const alexPage = await joinList(
       () => openPersonaPage(alex),
@@ -820,12 +828,12 @@ test.describe('Reorder items @TEST', () => {
     await goOffline(page);
 
     // When both move an item into the same gap between bread and cheese
-    await moveItem(page, 'dates', 'Move up');
+    await moveItem(page, 'Dates', 'Move up');
     await expect(waitingChanges(page)).toBeVisible();
-    await moveItem(alexPage, 'apples', 'Move down');
+    await moveItem(alexPage, 'Apples', 'Move down');
     await expect
       .poll(() => serverActiveOrder(alexPage))
-      .toEqual(['bread', 'apples', 'cheese', 'dates']);
+      .toEqual(['Bread', 'Apples', 'Cheese', 'Dates']);
     await page.context().setOffline(false);
     await expect(waitingChanges(page)).toHaveCount(0, {
       timeout: RECONNECT_DRAIN_TIMEOUT_MS,
@@ -833,9 +841,9 @@ test.describe('Reorder items @TEST', () => {
 
     // Then the server holds both moves, and both devices show the server's order
     const merged = await serverActiveOrder(page);
-    expect(merged[0]).toBe('bread');
-    expect(merged[3]).toBe('cheese');
-    expect(merged.slice(1, 3).sort()).toEqual(['apples', 'dates']);
+    expect(merged[0]).toBe('Bread');
+    expect(merged[3]).toBe('Cheese');
+    expect(merged.slice(1, 3).sort()).toEqual(['Apples', 'Dates']);
     await expect
       .poll(() => activeNames(page), { timeout: RECONNECT_DRAIN_TIMEOUT_MS })
       .toEqual(merged);
@@ -859,11 +867,11 @@ test.describe('Reorder items: touch @TEST', () => {
     page,
   }, testInfo) => {
     // Given
-    const names = ['apples', 'bread', 'cheese'];
+    const names = ['Apples', 'Bread', 'Cheese'];
     await startWithItems(page, syncPair(testInfo).sam, 'Reorder touch', names);
-    const handle = crossOffButton(page, 'cheese');
-    const source = itemRow(page, 'cheese');
-    const target = itemRow(page, 'apples');
+    const handle = crossOffButton(page, 'Cheese');
+    const source = itemRow(page, 'Cheese');
+    const target = itemRow(page, 'Apples');
     await reveal(target, source);
     const start = await centreOf(handle);
     const over = await centreOf(target);
@@ -885,15 +893,15 @@ test.describe('Reorder items: touch @TEST', () => {
     await page.clock.resume();
 
     // Then
-    await expect(announcement(page, itemMoved('cheese', 1, 3))).toBeVisible();
+    await expect(announcement(page, itemMoved('Cheese', 1, 3))).toBeVisible();
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'apples', 'bread']);
-    await expect(crossOffButton(page, 'cheese')).toBeVisible();
+      .toEqual(['Cheese', 'Apples', 'Bread']);
+    await expect(crossOffButton(page, 'Cheese')).toBeVisible();
     await expect(waitingChanges(page)).toHaveCount(0);
     await expect
       .poll(() => serverActiveOrder(page))
-      .toEqual(['cheese', 'apples', 'bread']);
+      .toEqual(['Cheese', 'Apples', 'Bread']);
     await expectNoLossOrDuplication(page, names);
   });
 });

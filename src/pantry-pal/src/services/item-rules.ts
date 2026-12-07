@@ -1,3 +1,4 @@
+import { isNameChange, titleCaseName } from '@pantry-pal/shared';
 import type {
   ItemChanges,
   ItemField,
@@ -92,11 +93,11 @@ export function mergeChanges(
   const changed: ItemField[] = [];
   const conflicts: ItemMutationConflict[] = [];
   let favoriteIntentAt: number | undefined;
-  if (changes.name !== undefined && changes.name !== current.name) {
+  if (changes.name !== undefined && isNameChange(current.name, changes.name)) {
     if (intervening.has('name')) {
       conflicts.push({
         field: 'name',
-        attemptedValue: changes.name,
+        attemptedValue: titleCaseName(changes.name),
         serverValue: current.name,
       });
     } else {
@@ -142,7 +143,7 @@ export function canonicalChanges(
   favoriteAt?: number,
 ): string {
   return JSON.stringify({
-    ...(changes.name !== undefined && { name: changes.name }),
+    ...(changes.name !== undefined && { name: titleCaseName(changes.name) }),
     ...(changes.crossedOff !== undefined && { crossedOff: changes.crossedOff }),
     ...(changes.favorite !== undefined && {
       favorite: changes.favorite,
@@ -151,13 +152,23 @@ export function canonicalChanges(
   });
 }
 
+/**
+ * A stored receipt patch with its name title-cased, so a retry compares equal to a receipt written before names
+ * were title-cased. A retry differing only in first-letter case is replayed, not rejected as MUTATION_ID_REUSED.
+ */
+export function normalizeReceiptChanges(changes: string): string {
+  const parsed = JSON.parse(changes) as { name?: unknown };
+  if (typeof parsed.name !== 'string') return changes;
+  return JSON.stringify({ ...parsed, name: titleCaseName(parsed.name) });
+}
+
 /** The fields whose stored value differs from the target, in field order. */
 export function changedFields(
   existing: { name: string; crossedOffAt: number | null; favorite: boolean },
   target: ItemValues,
 ): ItemField[] {
   const changed: ItemField[] = [];
-  if (existing.name !== target.name) changed.push('name');
+  if (isNameChange(existing.name, target.name)) changed.push('name');
   if ((existing.crossedOffAt !== null) !== target.crossedOff) {
     changed.push('crossedOff');
   }
@@ -198,7 +209,7 @@ export function isPutIgnored(
   if (isStale(changedAt, existing.updatedAt)) return true;
   return (
     existing.deletedAt === null &&
-    existing.name === name &&
+    !isNameChange(existing.name, name) &&
     (existing.crossedOffAt !== null) === crossedOff
   );
 }
@@ -217,7 +228,7 @@ export function isMergeIgnored(
 
 /** An applied `PUT` upserts a suggestion only when the stored name changes. */
 export function renamesItem(existing: ItemState, name: string): boolean {
-  return existing.name !== name;
+  return isNameChange(existing.name, name);
 }
 
 export type DeleteDecision = 'missing' | 'stale' | 'delete';

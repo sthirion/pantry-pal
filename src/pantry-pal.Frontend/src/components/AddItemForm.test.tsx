@@ -65,6 +65,17 @@ beforeEach(async () => {
   await clearAllStores();
 });
 
+describe('AddItemForm title case', () => {
+  it('adds a lower-case typed name in title case, ignoring extra spaces', async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.type(field(), '  whole   milk {Enter}');
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith('Whole Milk'));
+  });
+});
+
 describe('AddItemForm presentation', () => {
   it('uses a placeholder and accessible name without a visible label', () => {
     renderForm();
@@ -195,7 +206,7 @@ describe('AddItemForm choosing a suggestion', () => {
 
     await waitFor(() => expect(field()).toHaveValue(''));
     expect(onAdd).toHaveBeenCalledTimes(1);
-    expect(onAdd).toHaveBeenCalledWith('ice cream');
+    expect(onAdd).toHaveBeenCalledWith('Ice Cream');
     expect(field()).toHaveFocus();
   });
 
@@ -209,7 +220,7 @@ describe('AddItemForm choosing a suggestion', () => {
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    expect(onAdd).toHaveBeenCalledWith('iced tea');
+    expect(onAdd).toHaveBeenCalledWith('Iced Tea');
     await waitFor(() => expect(field()).toHaveValue(''));
   });
 
@@ -223,7 +234,7 @@ describe('AddItemForm choosing a suggestion', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    expect(onAdd).toHaveBeenCalledWith('ice');
+    expect(onAdd).toHaveBeenCalledWith('Ice');
   });
 
   it('restores a crossed-off item instead of adding a duplicate', async () => {
@@ -323,7 +334,7 @@ describe('AddItemForm keyboard and combobox semantics', () => {
     expect(field()).not.toHaveAttribute('aria-activedescendant');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    expect(onAdd).toHaveBeenCalledWith('ice');
+    expect(onAdd).toHaveBeenCalledWith('Ice');
   });
 
   it('closes on Escape without clearing the text, and reopens when typing continues', async () => {

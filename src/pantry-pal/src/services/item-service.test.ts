@@ -280,10 +280,10 @@ describe('ItemService.mutate acceptance', () => {
   });
 
   it('accepts a case-only rename of the same item', () => {
-    const response = accepted(mutate(1, 1, { name: 'apples' }));
+    const response = accepted(mutate(1, 1, { name: 'APPLES' }));
 
     expect(response.appliedFields).toEqual(['name']);
-    expect(itemRow(ITEM).name).toBe('apples');
+    expect(itemRow(ITEM).name).toBe('APPLES');
   });
 
   it('applies both fields of a patch and journals them together', () => {
@@ -300,13 +300,14 @@ describe('ItemService.mutate acceptance', () => {
 describe('ItemService.mutate field merge', () => {
   it('keeps an intervening rename and applies a disjoint crossedOff from the old base', () => {
     accepted(mutate(1, 1, { name: 'Granny Smith apples' }));
+    expect(itemRow(ITEM).name).toBe('Granny Smith Apples');
 
     const response = accepted(mutate(2, 1, { crossedOff: true }));
 
     expect(response.appliedFields).toEqual(['crossedOff']);
     expect(response.conflicts).toEqual([]);
     expect(response.itemRevision).toBe(3);
-    expect(response.item.name).toBe('Granny Smith apples');
+    expect(response.item.name).toBe('Granny Smith Apples');
     expect(response.item.crossedOffAt).not.toBeNull();
   });
 
@@ -321,11 +322,11 @@ describe('ItemService.mutate field merge', () => {
     expect(response.conflicts).toEqual([
       {
         field: 'name',
-        attemptedValue: 'Offline name',
-        serverValue: 'Online name',
+        attemptedValue: 'Offline Name',
+        serverValue: 'Online Name',
       },
     ]);
-    expect(response.item.name).toBe('Online name');
+    expect(response.item.name).toBe('Online Name');
     expect(response.itemRevision).toBe(3);
   });
 
@@ -362,7 +363,7 @@ describe('ItemService.mutate field merge', () => {
     const response = accepted(mutate(2, 2, { name: 'Newer name' }));
 
     expect(response.conflicts).toEqual([]);
-    expect(response.item.name).toBe('Newer name');
+    expect(response.item.name).toBe('Newer Name');
   });
 
   it('treats an intervening legacy whole-item PUT as a field change', () => {
@@ -373,8 +374,8 @@ describe('ItemService.mutate field merge', () => {
     expect(response.conflicts).toEqual([
       {
         field: 'name',
-        attemptedValue: 'Stale rename',
-        serverValue: 'Renamed by legacy',
+        attemptedValue: 'Stale Rename',
+        serverValue: 'Renamed By Legacy',
       },
     ]);
   });
@@ -441,9 +442,29 @@ describe('ItemService.mutate idempotency', () => {
       conflicts: [],
       itemRevision: 3,
     });
-    expect(replay.item.name).toBe('Later name');
+    expect(replay.item.name).toBe('Later Name');
     expect(journal(ITEM)).toHaveLength(2);
     expect(counter()).toBe(START_VERSION + 2);
+  });
+
+  it('replays a retry against a receipt written before names were title-cased', () => {
+    db.insert(itemMutationReceipt)
+      .values({
+        householdId: H1,
+        mutationId: mutationId(5),
+        itemId: ITEM,
+        baseItemRevision: 1,
+        changes: '{"name":"oat milk"}',
+        appliedFields: '["name"]',
+        conflicts: '[]',
+        createdAt: NOW,
+      })
+      .run();
+
+    const replay = accepted(mutate(5, 1, { name: 'oat milk' }));
+
+    expect(replay).toMatchObject({ replayed: true, appliedFields: ['name'] });
+    expect(journal(ITEM)).toEqual([]);
   });
 
   it('replays a recorded conflict with its original attempted and server values', () => {
@@ -457,8 +478,8 @@ describe('ItemService.mutate idempotency', () => {
     expect(replay.conflicts).toEqual([
       {
         field: 'name',
-        attemptedValue: 'Offline name',
-        serverValue: 'Online name',
+        attemptedValue: 'Offline Name',
+        serverValue: 'Online Name',
       },
     ]);
   });
@@ -1342,10 +1363,10 @@ describe('ItemService favourite', () => {
 
       expect(response.appliedFields).toEqual(['favorite']);
       expect(response.conflicts).toEqual([
-        { field: 'name', attemptedValue: 'Pears', serverValue: 'Online name' },
+        { field: 'name', attemptedValue: 'Pears', serverValue: 'Online Name' },
       ]);
       expect(itemRow(ITEM)).toMatchObject({
-        name: 'Online name',
+        name: 'Online Name',
         favorite: false,
       });
     });

@@ -233,14 +233,14 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       const segment = EAN13;
 
       // When
-      const res = await put(segment, 'Tomato sauce');
+      const res = await put(segment, 'Tomato Sauce');
       const body = (await res.json()) as { pairing: Pairing; version: number };
 
       // Then
       expect(res.status).toBe(201);
       expect(body.pairing).toEqual({
         barcode: EAN13,
-        name: 'Tomato sauce',
+        name: 'Tomato Sauce',
         version: body.version,
         updatedAt: new Date(NOW).toISOString(),
         deletedAt: null,
@@ -259,12 +259,12 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       // Then
       expect(res.status).toBe(201);
       expect(body.pairing.barcode).toBe(UPC_A_AS_EAN13);
-      expect(body.pairing.name).toBe('Tomato sauce');
+      expect(body.pairing.name).toBe('Tomato Sauce');
     });
 
     it('with a UPC-A after an EAN-13 save of the same code replaces the single row', async () => {
       // Given
-      await save(UPC_A_AS_EAN13, 'Tomato sauce');
+      await save(UPC_A_AS_EAN13, 'Tomato Sauce');
 
       // When
       const res = await put(UPC_A, 'Passata');
@@ -288,7 +288,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('with a different name replaces it and returns 200 with a higher version', async () => {
       // Given
-      const first = await save(EAN8, 'Tomato sauce');
+      const first = await save(EAN8, 'Tomato Sauce');
 
       // When
       const res = await put(EAN8, 'Passata', { who: 'member' });
@@ -303,7 +303,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('with a different name keeps exactly one row for the household and barcode', async () => {
       // Given
-      await save(EAN8, 'Tomato sauce');
+      await save(EAN8, 'Tomato Sauce');
 
       // When
       await save(EAN8, 'Passata', 'member');
@@ -330,7 +330,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('with the same name after whitespace normalisation changes nothing', async () => {
       // Given
-      const first = await save(EAN8, 'Tomato sauce');
+      const first = await save(EAN8, 'Tomato Sauce');
 
       // When
       const res = await put(EAN8, '  Tomato    sauce  ');
@@ -346,12 +346,12 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       const first = await save(EAN8, 'Passata');
 
       // When
-      const res = await put(EAN8, 'passata');
+      const res = await put(EAN8, 'PASSATA');
       const body = (await res.json()) as { pairing: Pairing };
 
       // Then
       expect(res.status).toBe(200);
-      expect(body.pairing.name).toBe('passata');
+      expect(body.pairing.name).toBe('PASSATA');
       expect(body.pairing.version).toBeGreaterThan(first.pairing.version);
     });
 
@@ -461,7 +461,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
   describe('GET /api/barcodes/:barcode', () => {
     it('with a paired barcode returns 200 for any member and any equivalent form', async () => {
       // Given
-      await save(UPC_A, 'Tomato sauce', 'owner');
+      await save(UPC_A, 'Tomato Sauce', 'owner');
 
       // When
       const asUpc = await get(UPC_A, { who: 'member' });
@@ -471,7 +471,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       expect(asUpc.status).toBe(200);
       expect(asEan.status).toBe(200);
       const body = (await asEan.json()) as { pairing: Pairing };
-      expect(body.pairing.name).toBe('Tomato sauce');
+      expect(body.pairing.name).toBe('Tomato Sauce');
       expect(body.pairing.barcode).toBe(UPC_A_AS_EAN13);
       expect(body.pairing.deletedAt).toBeNull();
     });
@@ -537,7 +537,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
   describe('household isolation', () => {
     it('GET from another household returns a 404 identical to an unpaired barcode', async () => {
       // Given
-      await save(EAN8, 'Tomato sauce');
+      await save(EAN8, 'Tomato Sauce');
 
       // When
       const crossHousehold = await get(EAN8, { who: 'other' });
@@ -550,7 +550,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('DELETE from another household returns 404 and leaves the pairing intact', async () => {
       // Given
-      await save(EAN8, 'Tomato sauce');
+      await save(EAN8, 'Tomato Sauce');
 
       // When
       const res = await del(EAN8, { who: 'other' });
@@ -559,13 +559,13 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       // Then
       expect(res.status).toBe(404);
       expect(((await lookup.json()) as { pairing: Pairing }).pairing.name).toBe(
-        'Tomato sauce',
+        'Tomato Sauce',
       );
     });
 
     it('PUT from another household creates its own pairing and leaves the first one intact', async () => {
       // Given
-      await save(EAN8, 'Tomato sauce');
+      await save(EAN8, 'Tomato Sauce');
 
       // When
       const res = await put(EAN8, 'Ketchup', { who: 'other' });
@@ -578,7 +578,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
         'Ketchup',
       );
       expect(((await first.json()) as { pairing: Pairing }).pairing.name).toBe(
-        'Tomato sauce',
+        'Tomato Sauce',
       );
     });
 
@@ -586,7 +586,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       '%s with another household id in the header returns 403 and changes nothing',
       async (method) => {
         // Given
-        await save(EAN8, 'Tomato sauce');
+        await save(EAN8, 'Tomato Sauce');
         const options = { who: 'other' as const, household: hA };
 
         // When
@@ -602,7 +602,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
         expect(res.status).toBe(403);
         expect(await res.text()).toBe(FORBIDDEN);
         expect(rowsFor(hA, EAN8)[0]).toMatchObject({
-          name: 'Tomato sauce',
+          name: 'Tomato Sauce',
           deletedAt: null,
         });
         expect(rowsFor(hB, EAN8)).toHaveLength(0);
@@ -724,7 +724,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
   describe('GET /api/sync with pairings', () => {
     it('with since before a save returns the pairing and a cursor of at least its version', async () => {
       // Given
-      const saved = await save(UPC_A, 'Tomato sauce');
+      const saved = await save(UPC_A, 'Tomato Sauce');
 
       // When
       const body = await sync(0, 'member');
@@ -737,7 +737,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('with since after a rename returns the renamed pairing', async () => {
       // Given
-      const first = await save(EAN8, 'Tomato sauce');
+      const first = await save(EAN8, 'Tomato Sauce');
       await save(EAN8, 'Passata', 'member');
 
       // When
@@ -805,7 +805,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
 
     it('never contains another household pairing, in a delta or a full snapshot', async () => {
       // Given
-      await save(EAN8, 'Tomato sauce');
+      await save(EAN8, 'Tomato Sauce');
       ctx.h.db
         .insert(syncState)
         .values({ householdId: hB, purgedThroughVersion: 1_000_000 })
@@ -826,7 +826,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
   describe('realtime version events', () => {
     it('publishes the new version to the household on create, rename and remove', async () => {
       // Given
-      const created = await save(EAN8, 'Tomato sauce');
+      const created = await save(EAN8, 'Tomato Sauce');
 
       // When
       const renamed = await save(EAN8, 'Passata');
@@ -875,7 +875,7 @@ describe('Barcode pairings API (/api/barcodes/:barcode)', () => {
       const offB = hub.subscribe(hB, (v) => seenByB.push(v));
 
       // When
-      const saved = await save(EAN8, 'Tomato sauce');
+      const saved = await save(EAN8, 'Tomato Sauce');
       offA();
       offB();
 

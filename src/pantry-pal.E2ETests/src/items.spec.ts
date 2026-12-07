@@ -5,14 +5,17 @@ import {
   openList,
   sam,
   startWithList,
+  syncPair,
   test,
   uniqueName,
 } from './journeys.js';
 
 test.describe('Item management @TEST', () => {
-  test('sam can add, cross off and restore an item', async ({ page }) => {
+  test('sam can add, cross off and restore an item', async ({
+    page,
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
 
     // When
     await addItem(page, 'milk');
@@ -32,9 +35,9 @@ test.describe('Item management @TEST', () => {
     ).toBeVisible();
   });
 
-  test('sam can rename an item', async ({ page }) => {
+  test('sam can rename an item', async ({ page }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
     await addItem(page, 'bred');
 
     // When
@@ -52,9 +55,9 @@ test.describe('Item management @TEST', () => {
     ).toHaveCount(0);
   });
 
-  test('sam can delete an item', async ({ page }) => {
+  test('sam can delete an item', async ({ page }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
     await addItem(page, 'eggs');
 
     // When
@@ -68,9 +71,9 @@ test.describe('Item management @TEST', () => {
     await expect(page.getByText('No items yet.')).toBeVisible();
   });
 
-  test('sam can clear crossed-off items', async ({ page }) => {
+  test('sam can clear crossed-off items', async ({ page }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
     await addItem(page, 'milk');
     await addItem(page, 'butter');
     await page.getByRole('button', { name: 'Cross off milk' }).click();
@@ -95,9 +98,9 @@ test.describe('Item management @TEST', () => {
     ).toBeVisible();
   });
 
-  test('a blank item name is rejected', async ({ page }) => {
+  test('a blank item name is rejected', async ({ page }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
 
     // When
     await page.getByRole('combobox', { name: 'Add an item' }).fill('   ');
@@ -107,9 +110,9 @@ test.describe('Item management @TEST', () => {
     await expect(page.getByText('Enter an item name.')).toBeVisible();
   });
 
-  test('items persist after a reload', async ({ page }) => {
+  test('items persist after a reload', async ({ page }, testInfo) => {
     // Given
-    await startWithList(page, sam);
+    await startWithList(page, syncPair(testInfo).sam);
     await addItem(page, 'apples');
 
     // When
@@ -128,7 +131,7 @@ test.describe('Item management @TEST', () => {
 
     // When
     await input.fill('oat');
-    await page.getByRole('option', { name: 'oat milk' }).click();
+    await page.getByRole('option', { name: 'oat milk', exact: true }).click();
 
     // Then
     await expect(
@@ -140,7 +143,7 @@ test.describe('Item management @TEST', () => {
   test('sam can choose a suggestion from the keyboard', async ({ page }) => {
     // Given
     await startWithList(page, sam);
-    const similarName = 'Organic extra virgin olive oil';
+    const similarName = 'Organic Extra Virgin Olive Oil';
     await addItem(page, similarName);
     await page.getByRole('link', { name: 'Back to lists' }).click();
     const listName = uniqueName('Keyboard suggestions');
@@ -155,6 +158,18 @@ test.describe('Item management @TEST', () => {
     await expect(
       page.getByRole('option', { name: similarName, exact: true }),
     ).toBeVisible();
+    // Suggestions refresh in the background; wait until the list stops changing
+    let previous = '';
+    await expect
+      .poll(async () => {
+        const current = (await page.getByRole('option').allTextContents()).join(
+          '|',
+        );
+        const settled = current === previous;
+        previous = current;
+        return settled;
+      })
+      .toBe(true);
     const count = await page.getByRole('option').count();
     for (let index = 0; index < count; index++) {
       await input.press('ArrowDown');

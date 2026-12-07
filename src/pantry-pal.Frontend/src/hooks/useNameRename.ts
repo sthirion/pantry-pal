@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { displayName } from '@pantry-pal/shared';
+import { displayName, isNameChange, titleCaseName } from '@pantry-pal/shared';
 import { ITEM_NAME_MAX, validateItemName } from '../services/itemsView';
 import { renameSavedName } from '../services/nameRename';
 
@@ -22,8 +22,8 @@ export function useNameRename(
     async (name: string, typed: string) => {
       const problem = validateItemName(typed);
       if (problem) return t(`items.errors.${problem}`, { max: ITEM_NAME_MAX });
-      const newName = displayName(typed);
-      if (newName === name) return null;
+      if (!isNameChange(name, displayName(typed))) return null;
+      const newName = titleCaseName(typed);
       setAnnouncement('');
       try {
         const outcome = await renameSavedName(name, newName);

@@ -317,7 +317,7 @@ describe('ItemsPage', () => {
     await user.type(addField(), '  green   apples {Enter}');
 
     expect(
-      await screen.findByRole('button', { name: 'Cross off green apples' }),
+      await screen.findByRole('button', { name: 'Cross off Green Apples' }),
     ).toBeVisible();
     expect(addField()).toHaveValue('');
     expect(addField()).toHaveFocus();
@@ -325,7 +325,7 @@ describe('ItemsPage', () => {
       {
         kind: 'putItem',
         listId: LIST,
-        body: { name: 'green apples', crossedOff: false },
+        body: { name: 'Green Apples', crossedOff: false },
       },
     ]);
   });
@@ -340,7 +340,7 @@ describe('ItemsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Add item' }));
 
     expect(
-      await screen.findByRole('button', { name: 'Cross off apples' }),
+      await screen.findByRole('button', { name: 'Cross off Apples' }),
     ).toBeVisible();
     expect(addField()).toHaveFocus();
   });
@@ -354,7 +354,7 @@ describe('ItemsPage', () => {
     await user.type(addField(), 'apples{Enter}');
     await user.type(addField(), 'pears{Enter}');
 
-    await screen.findByRole('button', { name: 'Cross off pears' });
+    await screen.findByRole('button', { name: 'Cross off Pears' });
     expect(await db.items.count()).toBe(2);
   });
 
@@ -400,7 +400,7 @@ describe('ItemsPage', () => {
     expect(screen.getByRole('alert')).toBeVisible();
     await user.type(addField(), 'milk{Enter}');
 
-    await screen.findByRole('button', { name: 'Cross off milk' });
+    await screen.findByRole('button', { name: 'Cross off Milk' });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -517,10 +517,10 @@ describe('ItemsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
-      await screen.findByRole('button', { name: 'Restore oat milk' }),
+      await screen.findByRole('button', { name: 'Restore Oat Milk' }),
     ).toBeVisible();
     expect(await outbox()).toHaveLength(1);
-    expect((await outbox())[0]).toHaveProperty('changes', { name: 'oat milk' });
+    expect((await outbox())[0]).toHaveProperty('changes', { name: 'Oat Milk' });
   });
 
   it.each([
@@ -681,7 +681,7 @@ describe('ItemsPage', () => {
       await user.type(input, 'Oat milk{Enter}');
 
       expect(
-        await screen.findByRole('button', { name: 'Cross off Oat milk' }),
+        await screen.findByRole('button', { name: 'Cross off Oat Milk' }),
       ).toHaveFocus();
     });
 
@@ -712,7 +712,7 @@ describe('ItemsPage', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       await vi.waitFor(async () =>
-        expect((await db.items.toArray())[0].name).toBe('a'.repeat(200)),
+        expect((await db.items.toArray())[0].name).toBe(`A${'a'.repeat(199)}`),
       );
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
@@ -864,7 +864,7 @@ describe('ItemsPage', () => {
           await u.type(screen.getByLabelText('New name for milk'), ' 2');
           await u.click(screen.getByRole('button', { name: 'Save' }));
         },
-        'milk 2',
+        'Milk 2',
       ],
     ])(
       'shows no alert and moves no focus when the item is deleted remotely after %s',
@@ -1167,13 +1167,13 @@ describe('ItemsPage', () => {
     await user.click(await screen.findByRole('option', { name: 'ice cream' }));
 
     expect(
-      await screen.findByRole('button', { name: 'Cross off ice cream' }),
+      await screen.findByRole('button', { name: 'Cross off Ice Cream' }),
     ).toBeVisible();
     expect(await outbox()).toMatchObject([
       {
         kind: 'putItem',
         listId: LIST,
-        body: { name: 'ice cream', crossedOff: false },
+        body: { name: 'Ice Cream', crossedOff: false },
       },
     ]);
     await user.type(addField(), 'ic');
@@ -1735,17 +1735,17 @@ describe('ItemsPage favourites', () => {
     await user.type(input, 'Free-range eggs{Enter}');
 
     expect(
-      await screen.findByRole('button', { name: 'Cross off Free-range eggs' }),
+      await screen.findByRole('button', { name: 'Cross off Free-range Eggs' }),
     ).toBeInTheDocument();
-    expect(names(activeList())).toEqual(['Free-range eggs', 'milk']);
+    expect(names(activeList())).toEqual(['Free-range Eggs', 'milk']);
     expect(await outbox()).toMatchObject([
-      { changes: { name: 'Free-range eggs' } },
+      { changes: { name: 'Free-range Eggs' } },
     ]);
     expect(await outbox()).not.toContainEqual(
       expect.objectContaining({ favoriteChangedAt: expect.anything() }),
     );
     const row = screen
-      .getByRole('button', { name: 'Cross off Free-range eggs' })
+      .getByRole('button', { name: 'Cross off Free-range Eggs' })
       .closest('li')!;
     expect(within(row).getByText('Favourite')).toBeInTheDocument();
   });
