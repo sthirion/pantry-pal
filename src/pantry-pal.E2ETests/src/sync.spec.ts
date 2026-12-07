@@ -38,17 +38,21 @@ test.describe('Sync between household members @TEST', () => {
     page,
     openPersonaPage,
   }, testInfo) => {
+    // Sam performs 20 UI actions before the measured window opens; on a loaded WebKit run they alone can exceed the default 30 s.
+    // Only the test's budget grows: the 2 s sync deadline below is unchanged.
+    test.slow();
+
     // Given
     const { sam, alex } = syncPair(testInfo);
     const listName = await startWithList(page, sam, 'Sync twenty');
     const renames = [1, 2, 3, 4].map((n) => ({
-      from: `rename-from-${n}`,
-      to: `rename-to-${n}`,
+      from: `Rename-from-${n}`,
+      to: `Rename-to-${n}`,
     }));
-    const crosses = [1, 2, 3, 4, 5].map((n) => `cross-${n}`);
-    const deletes = [1, 2, 3, 4].map((n) => `delete-${n}`);
-    const cleared = ['clear-1', 'clear-2'];
-    const added = [1, 2, 3, 4, 5, 6].map((n) => `added-${n}`);
+    const crosses = [1, 2, 3, 4, 5].map((n) => `Cross-${n}`);
+    const deletes = [1, 2, 3, 4].map((n) => `Delete-${n}`);
+    const cleared = ['Clear-1', 'Clear-2'];
+    const added = [1, 2, 3, 4, 5, 6].map((n) => `Added-${n}`);
     await seedItems(page, [
       ...renames.map(({ from }) => ({ name: from })),
       ...crosses.map((name) => ({ name })),
@@ -113,12 +117,12 @@ test.describe('Sync between household members @TEST', () => {
     // Given
     const { sam, alex } = syncPair(testInfo);
     const listName = await startWithList(page, sam, 'Offline five');
-    const added = 'added-offline';
-    const crossTarget = 'cross-target';
-    const renameTarget = 'rename-target';
-    const renamed = 'renamed-offline';
-    const deleteTarget = 'delete-target';
-    const clearTarget = 'clear-target';
+    const added = 'Added-offline';
+    const crossTarget = 'Cross-target';
+    const renameTarget = 'Rename-target';
+    const renamed = 'Renamed-offline';
+    const deleteTarget = 'Delete-target';
+    const clearTarget = 'Clear-target';
     await seedItems(page, [
       { name: crossTarget },
       { name: renameTarget },
@@ -183,8 +187,8 @@ test.describe('Sync between household members @TEST', () => {
     // Given
     const { sam, alex } = syncPair(testInfo);
     const listName = await startWithList(page, sam, 'Conflict');
-    const original = 'conflict-original';
-    const renamed = 'conflict-renamed';
+    const original = 'Conflict-original';
+    const renamed = 'Conflict-renamed';
     await seedItems(page, [{ name: original }]);
     const alexPage = await joinList(() => openPersonaPage(alex), listName, [
       original,

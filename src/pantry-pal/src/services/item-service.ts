@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { nameKey } from '@pantry-pal/shared';
+import { nameKey, titleCaseName } from '@pantry-pal/shared';
 import type {
   ItemField,
   ItemMoveBody,
@@ -33,6 +33,7 @@ import type { ItemMoveResult } from './item-move.js';
 import { applyItemMutation } from './item-mutation.js';
 import type { ItemMutationResult } from './item-mutation.js';
 import { placeItem } from './item-position.js';
+import { propagateItemRename } from './name-rename.js';
 import { applyItemTransfer } from './item-transfer.js';
 import {
   changedFields,
@@ -89,15 +90,9 @@ export class ItemService {
       if (existing) {
         return this.putExisting(tx, existing, body, key, changedAt, intentAt);
       }
-      this.reserveId(
-        tx,
-        householdId,
-        listId,
-        itemId,
-        body.name,
-        key,
-        changedAt,
-      );
+      // A new item is stored in title case; only an existing item keeps its stored name when it is re-sent.
+      const titled = titleCaseName(body.name);
+      this.reserveId(tx, householdId, listId, itemId, titled, key, changedAt);
       const sameName = findLiveByKey(tx, listId, key, itemId);
       if (sameName) {
         tx.delete(listItem)
@@ -124,7 +119,7 @@ export class ItemService {
         householdId,
         listId,
         itemId,
-        body,
+        { ...body, name: titled },
         key,
         changedAt,
         intentAt,
@@ -330,6 +325,9 @@ export class ItemService {
       throw new HTTPException(409);
     }
     const target = favorite?.outcome === 'apply' ? body.favorite : undefined;
+    // A rename is decided on the typed text before title-casing: re-sending the stored name changes nothing.
+    const renamed = renamesItem(existing, body.name);
+    const storedName = renamed ? titleCaseName(body.name) : existing.name;
     const changed = changedFields(
       { ...existing, favorite: register.favorite },
       {
@@ -362,7 +360,7 @@ export class ItemService {
     const row = tx
       .update(listItem)
       .set({
-        name: body.name,
+        name: storedName,
         nameKey: key,
         crossedOffAt: crossedOffAtFor(
           existing.crossedOffAt,
@@ -385,8 +383,21 @@ export class ItemService {
       .returning()
       .get();
     this.journal(tx, row, changed);
-    if (renamesItem(existing, body.name)) {
-      recordSuggestion(tx, existing.householdId, key, body.name, this.now());
+    if (renamed) {
+      if (existing.deletedAt === null) {
+        propagateItemRename(
+          tx,
+          this.now(),
+          existing.householdId,
+          existing.id,
+          existing.nameKey,
+          storedName,
+          version,
+        );
+      } else {
+        // A restored tombstone is not a rename of the managed item.
+        recordSuggestion(tx, existing.householdId, key, storedName, this.now());
+      }
     }
     return {
       result: { created: false, item: toListItem(row), applied: true },

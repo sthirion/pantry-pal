@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { nameKey } from '@pantry-pal/shared';
+import { nameKey, titleCaseName } from '@pantry-pal/shared';
 import { createHousehold, createUser } from './admin-commands.js';
 import { ORIGIN, useHarness, type TracedQuery } from './api.harness.js';
 import {
@@ -504,7 +504,7 @@ describe('Items API', () => {
       expect(body).toEqual({
         item: itemJson({
           id: NEW_ID,
-          name: 'Ice cream',
+          name: 'Ice Cream',
           version: v + 1,
           updatedAt: STORED,
           position: 'V',
@@ -767,7 +767,7 @@ describe('Items API', () => {
 
       // Then it is stored as data and the table still works
       expect(res.status).toBe(201);
-      expect(itemRow(NEW_ID)?.name).toBe(name);
+      expect(itemRow(NEW_ID)?.name).toBe("X'); DROP TABLE List_item;--");
     });
   });
 
@@ -1289,7 +1289,10 @@ describe('Items API', () => {
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body.applied).toBe(true);
-        expect(body.item).toMatchObject({ name, version: v + 1 });
+        expect(body.item).toMatchObject({
+          name: titleCaseName(name),
+          version: v + 1,
+        });
         expect(itemRow(ITEM_2)?.nameKey).toBe(nameKey(name));
         expect(events).toEqual([v + 1]);
       },
@@ -1523,18 +1526,18 @@ describe('Items API', () => {
       // Given a soft-deleted "milk"
       tombstone();
 
-      // When it is undeleted as "Oat milk"
+      // When it is undeleted as "Oat Milk"
       const res = await putItem(
         LIST_ID,
         ITEM_1,
-        putBody({ name: 'Oat milk', changedAt: NEWER }),
+        putBody({ name: 'Oat Milk', changedAt: NEWER }),
       );
 
       // Then the new name is stored and its suggestion is inserted
       expect(res.status).toBe(200);
-      expect((await res.json()).item.name).toBe('Oat milk');
+      expect((await res.json()).item.name).toBe('Oat Milk');
       expect(suggestion(h1, 'oat milk')).toMatchObject({
-        name: 'Oat milk',
+        name: 'Oat Milk',
         useCount: 1,
         lastUsedAt: NOW,
       });
@@ -1727,7 +1730,7 @@ describe('Items API', () => {
           mutationBody({
             mutationId: mid(1),
             baseItemRevision: 14,
-            changes: { name: 'Granny Smith apples' },
+            changes: { name: 'Granny Smith Apples' },
           }),
           { as: 'a2' },
         );
@@ -1744,7 +1747,7 @@ describe('Items API', () => {
             mutationId: mid(2),
             item: itemJson({
               id: ITEM_1,
-              name: 'Granny Smith apples',
+              name: 'Granny Smith Apples',
               crossedOffAt: NOW,
               version: v + 2,
               itemRevision: 16,
@@ -1755,7 +1758,7 @@ describe('Items API', () => {
           }),
         );
         expect(itemRow(ITEM_1)).toMatchObject({
-          name: 'Granny Smith apples',
+          name: 'Granny Smith Apples',
           crossedOffAt: NOW,
           itemRevision: 16,
           version: v + 2,
@@ -1827,7 +1830,7 @@ describe('Items API', () => {
           mutationBody({
             mutationId: mid(2),
             baseItemRevision: 14,
-            changes: { name: 'Granny Smith apples' },
+            changes: { name: 'Granny Smith Apples' },
           }),
         );
 
@@ -1840,7 +1843,7 @@ describe('Items API', () => {
           conflicts: [],
         });
         expect(itemRow(ITEM_1)).toMatchObject({
-          name: 'Granny Smith apples',
+          name: 'Granny Smith Apples',
           crossedOffAt: NOW,
         });
       });
@@ -1858,13 +1861,13 @@ describe('Items API', () => {
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body.appliedFields).toEqual(['name']);
-        expect(body.item.name).toBe('Oat milk');
+        expect(body.item.name).toBe('Oat Milk');
         expect(itemRow(ITEM_1)).toMatchObject({
-          name: 'Oat milk',
+          name: 'Oat Milk',
           nameKey: 'oat milk',
         });
         expect(suggestion(h1, 'oat milk')).toMatchObject({
-          name: 'Oat milk',
+          name: 'Oat Milk',
           useCount: 1,
         });
       });
@@ -1875,7 +1878,7 @@ describe('Items API', () => {
 
         // When both fields change in one patch
         const res = await mutate(
-          mutationBody({ changes: { name: 'Oat milk', crossedOff: true } }),
+          mutationBody({ changes: { name: 'Oat Milk', crossedOff: true } }),
         );
 
         // Then both are applied under one revision and one journal entry
@@ -1885,7 +1888,7 @@ describe('Items API', () => {
           'crossedOff',
         ]);
         expect(itemRow(ITEM_1)).toMatchObject({
-          name: 'Oat milk',
+          name: 'Oat Milk',
           crossedOffAt: NOW,
           itemRevision: 2,
         });
@@ -1925,7 +1928,7 @@ describe('Items API', () => {
           mutationBody({
             mutationId: mid(2),
             baseItemRevision: itemRevision,
-            changes: { name: 'Oat milk' },
+            changes: { name: 'Oat Milk' },
           }),
         );
 
@@ -1988,7 +1991,7 @@ describe('Items API', () => {
     });
 
     describe('same-field conflicts', () => {
-      const alexRenames = (name = 'Online name') =>
+      const alexRenames = (name = 'Online Name') =>
         mutate(
           mutationBody({
             mutationId: mid(1),
@@ -2020,7 +2023,7 @@ describe('Items API', () => {
             mutationId: mid(2),
             item: itemJson({
               id: ITEM_1,
-              name: 'Online name',
+              name: 'Online Name',
               crossedOffAt: NOW,
               version: v + 1,
               itemRevision: 16,
@@ -2031,13 +2034,13 @@ describe('Items API', () => {
             conflicts: [
               {
                 field: 'name',
-                attemptedValue: 'Offline name',
-                serverValue: 'Online name',
+                attemptedValue: 'Offline Name',
+                serverValue: 'Online Name',
               },
             ],
           }),
         );
-        expect(itemRow(ITEM_1)?.name).toBe('Online name');
+        expect(itemRow(ITEM_1)?.name).toBe('Online Name');
         expect(journalOf(ITEM_1).map((j) => j.fields)).toEqual([
           '["name"]',
           '["crossedOff"]',
@@ -2071,8 +2074,8 @@ describe('Items API', () => {
             conflicts: [
               {
                 field: 'name',
-                attemptedValue: 'Offline name',
-                serverValue: 'Online name',
+                attemptedValue: 'Offline Name',
+                serverValue: 'Online Name',
               },
             ],
           }),
@@ -2091,7 +2094,7 @@ describe('Items API', () => {
           mutationBody({
             mutationId: mid(1),
             baseItemRevision: 14,
-            changes: { name: 'Online name', crossedOff: true },
+            changes: { name: 'Online Name', crossedOff: true },
           }),
           { as: 'a2' },
         );
@@ -2115,8 +2118,8 @@ describe('Items API', () => {
         expect(body.conflicts).toEqual([
           {
             field: 'name',
-            attemptedValue: 'Offline name',
-            serverValue: 'Online name',
+            attemptedValue: 'Offline Name',
+            serverValue: 'Online Name',
           },
           { field: 'crossedOff', attemptedValue: false, serverValue: true },
         ]);
@@ -2176,11 +2179,11 @@ describe('Items API', () => {
         expect((await res.json()).conflicts).toEqual([
           {
             field: 'name',
-            attemptedValue: 'Offline name',
-            serverValue: 'Granny apples',
+            attemptedValue: 'Offline Name',
+            serverValue: 'Granny Apples',
           },
         ]);
-        expect(itemRow(ITEM_1)?.name).toBe('Granny apples');
+        expect(itemRow(ITEM_1)?.name).toBe('Granny Apples');
       });
 
       it('PUT item mutation replayed after a conflict returns the recorded conflicts with replayed true', async () => {
@@ -2504,7 +2507,7 @@ describe('Items API', () => {
       );
 
       const independent = [
-        ['name', { name: 'Granny Smith apples' }, 'Granny Smith apples', null],
+        ['name', { name: 'Granny Smith Apples' }, 'Granny Smith Apples', null],
         ['crossedOff', { crossedOff: true }, 'Apples', NOW],
       ] as const;
 
@@ -2753,7 +2756,7 @@ describe('Items API', () => {
         expect(body.conflicts).toEqual([
           {
             field: 'name',
-            attemptedValue: 'Offline name',
+            attemptedValue: 'Offline Name',
             serverValue: 'Apples',
           },
         ]);
@@ -2881,7 +2884,7 @@ describe('Items API', () => {
 
         // When the same rename is retried with the normalized spelling
         const res = await mutate(
-          mutationBody({ changes: { name: 'Oat milk' } }),
+          mutationBody({ changes: { name: 'Oat Milk' } }),
         );
 
         // Then it is the same mutation
@@ -3016,7 +3019,7 @@ describe('Items API', () => {
         ],
         [
           'an unknown changes field',
-          mutationBody({ changes: { name: 'Oat milk', price: 1 } }),
+          mutationBody({ changes: { name: 'Oat Milk', price: 1 } }),
           [{ path: 'changes' }],
         ],
         [
@@ -3193,7 +3196,7 @@ describe('Items API', () => {
               mutationId: mid(1),
               item: itemJson({
                 id: ITEM_1,
-                name: stored,
+                name: titleCaseName(stored),
                 version: v + 1,
                 itemRevision: 2,
                 updatedAt: NOW,
@@ -3203,7 +3206,7 @@ describe('Items API', () => {
             }),
           );
           expect(itemRow(ITEM_1)).toMatchObject({
-            name: stored,
+            name: titleCaseName(stored),
             nameKey: nameKey(stored),
             itemRevision: 2,
             version: v + 1,
@@ -3217,7 +3220,7 @@ describe('Items API', () => {
               mutationId: mid(1),
               itemId: ITEM_1,
               baseItemRevision: 1,
-              changes: JSON.stringify({ name: stored }),
+              changes: JSON.stringify({ name: titleCaseName(stored) }),
               appliedFields: '["name"]',
               conflicts: '[]',
               createdAt: NOW,
@@ -4693,7 +4696,7 @@ describe('Items API', () => {
         {
           householdId: h1,
           nameKey: 'oat milk',
-          name: 'Oat milk',
+          name: 'Oat Milk',
           useCount: 1,
           lastUsedAt: NOW,
         },
@@ -4735,8 +4738,7 @@ describe('Items API', () => {
     });
 
     it.each([
-      ['a live item renamed to another name', null, 'Oat milk', 'oat milk'],
-      ['a live item renamed with a case-only change', null, 'Milk', 'milk'],
+      ['a live item renamed to another name', null, 'Oat Milk', 'oat milk'],
       [
         'a soft-deleted item undeleted with another name',
         STORED,
@@ -4768,6 +4770,28 @@ describe('Items API', () => {
         expect(suggestions()).toHaveLength(1);
       },
     );
+
+    it('PUT item on a live item renamed with a case-only change renames the saved name and keeps its usage', async () => {
+      // Given an item "milk" and its saved name used 4 times
+      seedItem({ id: ITEM_1, name: 'milk' });
+      seedSuggestion(h1, 'milk', 4);
+
+      // When it is renamed to "Milk" with a newer changedAt
+      const res = await putItem(
+        LIST_ID,
+        ITEM_1,
+        putBody({ name: 'Milk', changedAt: NEWER }),
+      );
+
+      // Then the saved name takes the new case and its usage is unchanged
+      expect(res.status).toBe(200);
+      expect(suggestion(h1, 'milk')).toMatchObject({
+        name: 'Milk',
+        useCount: 4,
+        lastUsedAt: STORED,
+      });
+      expect(suggestions()).toHaveLength(1);
+    });
 
     const world = () => {
       seedItem({ id: ITEM_1, name: 'milk' });
@@ -4907,7 +4931,7 @@ describe('Items API', () => {
       {
         label: 'PUT rename',
         setup: stock,
-        send: () => putItem(LIST_ID, ITEM_1, putBody({ name: 'Oat milk' })),
+        send: () => putItem(LIST_ID, ITEM_1, putBody({ name: 'Oat Milk' })),
         first: 200,
         replay: 200,
       },
@@ -5302,7 +5326,7 @@ describe('Items API', () => {
           seedItem({ id: ITEM_1, name: 'milk' });
           failOn('INSERT', 'item_suggestion');
         },
-        () => putItem(LIST_ID, ITEM_1, putBody({ name: 'Oat milk' })),
+        () => putItem(LIST_ID, ITEM_1, putBody({ name: 'Oat Milk' })),
       ],
       [
         'PUT cross-off when the item update fails',

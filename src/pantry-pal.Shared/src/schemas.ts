@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isValidBarcode, normalizeBarcode } from './barcode.js';
-import { displayName, nameKey } from './names.js';
+import { displayName, nameKey, titleCaseName } from './names.js';
 import { MAX_POSITION_INPUT_LENGTH } from './positions.js';
 
 export const uuidSchema = z.uuid();
@@ -20,6 +20,9 @@ const boundedName = (max: number) =>
         .min(1, `Must be 1 to ${max} characters.`)
         .max(max, `Must be 1 to ${max} characters.`),
     );
+
+/** An item name: bounded like `boundedName` and stored in title case (the length never changes). */
+const itemName = (max: number) => boundedName(max).transform(titleCaseName);
 
 /** The fixed list colour palette; the wire value is the lower-case key. */
 export const LIST_COLORS = [
@@ -67,6 +70,7 @@ export const listMutationBodySchema = z.strictObject({
  * item to false; an explicit boolean is a favourite intent whose action time is changedAt.
  */
 export const putItemBodySchema = z.object({
+  // Kept as typed (cleaned only): the service decides a rename from it, then stores the title-case form.
   name: boundedName(200),
   crossedOff: z.boolean(),
   favorite: z.boolean().optional(),
@@ -85,7 +89,7 @@ export const deleteSuggestionParamsSchema = z.strictObject({
 
 /** Body of `PATCH /api/suggestions/:nameKey`: the new display name. */
 export const renameSuggestionBodySchema = z.strictObject({
-  name: boundedName(200),
+  name: itemName(200),
 });
 
 /** A supported barcode (EAN-13, EAN-8, UPC-A, UPC-E), transformed to its canonical form. */
@@ -100,7 +104,7 @@ export const barcodeSchema = z
 export const barcodeParamsSchema = z.strictObject({ barcode: barcodeSchema });
 
 /** Body of `PUT /api/barcodes/:barcode`: the item name the barcode stands for. */
-export const putBarcodeBodySchema = z.strictObject({ name: boundedName(200) });
+export const putBarcodeBodySchema = z.strictObject({ name: itemName(200) });
 
 export const preserveSuggestionsBodySchema = z
   .strictObject({

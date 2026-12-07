@@ -1,5 +1,10 @@
 import { v7 as uuidv7 } from 'uuid';
-import { displayName, nameKey, normalizeBarcode } from '@pantry-pal/shared';
+import {
+  displayName,
+  nameKey,
+  normalizeBarcode,
+  titleCaseName,
+} from '@pantry-pal/shared';
 import { db, getMeta } from './db';
 import { saveItem } from './mutations';
 import { enqueue } from './outbox';
@@ -146,7 +151,7 @@ export async function applyScan(request: ScanRequest): Promise<ScanOutcome> {
   const barcode = normalizeBarcode(request.barcode);
   if (barcode === null) throw new ScanError('invalidBarcode');
   if (!isValidScanName(request.name)) throw new ScanError('invalidName');
-  const name = displayName(request.name);
+  const name = titleCaseName(request.name);
   let outcome: ScanOutcome;
   try {
     outcome = await db.transaction(

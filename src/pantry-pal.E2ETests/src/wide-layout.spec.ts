@@ -69,14 +69,14 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
 
 async function addDemoItems(page: Page): Promise<void> {
   await seedItems(page, [
-    { name: 'milk' },
-    { name: 'bread', crossedOff: true },
+    { name: 'Milk' },
+    { name: 'Bread', crossedOff: true },
   ]);
   await expect(
-    page.getByRole('button', { name: 'Cross off milk', exact: true }),
+    page.getByRole('button', { name: 'Cross off Milk', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Restore bread', exact: true }),
+    page.getByRole('button', { name: 'Restore Bread', exact: true }),
   ).toBeVisible();
 }
 
@@ -134,9 +134,9 @@ test.describe('Wide layout @TEST', () => {
   test.describe('breakpoint', () => {
     test('resizing across the breakpoint keeps the open list and the address', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Resize');
+      const name = await startWithList(page, syncPair(testInfo).sam, 'Resize');
       await addDemoItems(page);
       const path = pathOf(page);
 
@@ -148,7 +148,7 @@ test.describe('Wide layout @TEST', () => {
       await expect(listsHeading(page)).toHaveCount(0);
       await expect(page.getByRole('heading', { name })).toBeVisible();
       await expect(
-        page.getByRole('button', { name: 'Cross off milk' }),
+        page.getByRole('button', { name: 'Cross off Milk' }),
       ).toBeVisible();
       expect(pathOf(page)).toBe(path);
 
@@ -160,7 +160,7 @@ test.describe('Wide layout @TEST', () => {
       await expect(listsHeading(page)).toBeVisible();
       await expectSelected(page, name);
       await expect(
-        page.getByRole('button', { name: 'Restore bread' }),
+        page.getByRole('button', { name: 'Restore Bread' }),
       ).toBeVisible();
       expect(pathOf(page)).toBe(path);
     });
@@ -169,9 +169,9 @@ test.describe('Wide layout @TEST', () => {
   test.describe('selection and history', () => {
     test('the lists screen does not open a list by itself', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Idle');
+      const name = await startWithList(page, syncPair(testInfo).sam, 'Idle');
 
       // When
       await page.goto('/lists');
@@ -185,9 +185,9 @@ test.describe('Wide layout @TEST', () => {
 
     test('the root address lands on the lists with nothing selected', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Root');
+      await startWithList(page, syncPair(testInfo).sam, 'Root');
 
       // When
       await page.goto('/');
@@ -198,9 +198,9 @@ test.describe('Wide layout @TEST', () => {
 
     test('a direct address and a refresh show the list beside the lists', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Direct');
+      const name = await startWithList(page, syncPair(testInfo).sam, 'Direct');
       await addDemoItems(page);
       const listUrl = page.url();
 
@@ -211,7 +211,7 @@ test.describe('Wide layout @TEST', () => {
       // Then
       await expectSelected(page, name);
       await expect(
-        page.getByRole('button', { name: 'Cross off milk' }),
+        page.getByRole('button', { name: 'Cross off Milk' }),
       ).toBeVisible();
       await expect(page.getByText(/^Showing list /)).toHaveCount(0);
 
@@ -221,16 +221,20 @@ test.describe('Wide layout @TEST', () => {
       // Then
       await expectSelected(page, name);
       await expect(
-        page.getByRole('button', { name: 'Restore bread' }),
+        page.getByRole('button', { name: 'Restore Bread' }),
       ).toBeVisible();
       await expect(page.getByText(/^Showing list /)).toHaveCount(0);
     });
 
     test('Back and Forward move between lists and the unselected state', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const first = await startWithList(page, sam, 'History A');
+      const first = await startWithList(
+        page,
+        syncPair(testInfo).sam,
+        'History A',
+      );
       const firstPath = pathOf(page);
       const second = uniqueName('History B');
       await createList(page, second);
@@ -377,9 +381,9 @@ test.describe('Wide layout @TEST', () => {
   test.describe('loading, error, empty and missing states', () => {
     test('both panes show loading until the local data is read', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Loading');
+      const name = await startWithList(page, syncPair(testInfo).sam, 'Loading');
       const listUrl = page.url();
       await interceptListReads(page, 'hold');
 
@@ -405,9 +409,9 @@ test.describe('Wide layout @TEST', () => {
 
     test('a failed read shows one lists error and one list error', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Failing');
+      await startWithList(page, syncPair(testInfo).sam, 'Failing');
       const listUrl = page.url();
       await interceptListReads(page, 'fail');
 
@@ -447,9 +451,9 @@ test.describe('Wide layout @TEST', () => {
 
     test('an address of a list that does not exist shows the missing message beside the lists', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Missing');
+      const name = await startWithList(page, syncPair(testInfo).sam, 'Missing');
 
       // When
       await page.goto(`/lists/${randomUUID()}`);
@@ -467,9 +471,13 @@ test.describe('Wide layout @TEST', () => {
   test.describe('landmarks and accessibility', () => {
     test('wide shows one main landmark with a Lists and an Open list region', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      const name = await startWithList(page, sam, 'Landmarks');
+      const name = await startWithList(
+        page,
+        syncPair(testInfo).sam,
+        'Landmarks',
+      );
 
       // Then
       await expect(page.getByRole('banner')).toHaveCount(1);
@@ -486,9 +494,11 @@ test.describe('Wide layout @TEST', () => {
       ).toBeVisible();
     });
 
-    test('narrow keeps one main landmark and no panes', async ({ page }) => {
+    test('narrow keeps one main landmark and no panes', async ({
+      page,
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Landmarks narrow');
+      await startWithList(page, syncPair(testInfo).sam, 'Landmarks narrow');
 
       // When
       await setWidth(page, NARROW_WIDTH);
@@ -500,9 +510,11 @@ test.describe('Wide layout @TEST', () => {
       await expect(openPane(page)).toHaveCount(0);
     });
 
-    test('wide with an open list has no axe violations', async ({ page }) => {
+    test('wide with an open list has no axe violations', async ({
+      page,
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Axe wide');
+      await startWithList(page, syncPair(testInfo).sam, 'Axe wide');
       await addDemoItems(page);
 
       // Then
@@ -511,9 +523,9 @@ test.describe('Wide layout @TEST', () => {
 
     test('wide with nothing selected has no axe violations', async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Axe idle');
+      await startWithList(page, syncPair(testInfo).sam, 'Axe idle');
       await page.goto('/lists');
 
       // Then
@@ -539,9 +551,11 @@ test.describe('Wide layout @TEST', () => {
     test.describe('in dark mode', () => {
       test.use({ colorScheme: 'dark' });
 
-      test('wide with an open list has no axe violations', async ({ page }) => {
+      test('wide with an open list has no axe violations', async ({
+        page,
+      }, testInfo) => {
         // Given
-        await startWithList(page, sam, 'Axe dark');
+        await startWithList(page, syncPair(testInfo).sam, 'Axe dark');
         await addDemoItems(page);
         expect(
           await page.evaluate(
@@ -555,9 +569,9 @@ test.describe('Wide layout @TEST', () => {
 
       test('narrow with an open list has no axe violations', async ({
         page,
-      }) => {
+      }, testInfo) => {
         // Given
-        await startWithList(page, sam, 'Axe dark narrow');
+        await startWithList(page, syncPair(testInfo).sam, 'Axe dark narrow');
         await addDemoItems(page);
 
         // When

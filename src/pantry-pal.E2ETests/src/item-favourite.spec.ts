@@ -10,7 +10,6 @@ import {
   joinList,
   renameItem,
   restoreButton,
-  sam,
   seedItems,
   serverItemRecords,
   serverItems,
@@ -204,7 +203,7 @@ async function samFavouritesOffline(
   prefix: string,
 ): Promise<{ listName: string; alexPage: Page; name: string }> {
   const { sam: member, alex } = syncPair(testInfo);
-  const name = 'fav-original';
+  const name = 'Fav-original';
   const listName = await startWithList(page, member, prefix);
   await seedItems(page, [{ name }]);
   const alexPage = await joinList(() => openPersonaPage(alex), listName, [
@@ -223,49 +222,49 @@ async function samFavouritesOffline(
 test.describe('Favourite items: menu @TEST', () => {
   test('marking an item as a favourite from its menu shows a star and keeps focus on the menu button', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite menu');
-    await addItem(page, 'milk');
-    await expectFavourite(page, 'milk', false);
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite menu');
+    await addItem(page, 'Milk');
+    await expectFavourite(page, 'Milk', false);
 
     // When
-    await itemActionsButton(page, 'milk').click();
+    await itemActionsButton(page, 'Milk').click();
     await page
       .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
       .click();
 
     // Then
-    await expectFavourite(page, 'milk', true);
-    await expect(itemActionsButton(page, 'milk')).toBeFocused();
-    await expect(itemActionsButton(page, 'milk')).toHaveAttribute(
+    await expectFavourite(page, 'Milk', true);
+    await expect(itemActionsButton(page, 'Milk')).toBeFocused();
+    await expect(itemActionsButton(page, 'Milk')).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     await expect
       .poll(() => serverItems(page))
-      .toEqual([{ name: 'milk', crossedOff: false }]);
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+      .toEqual([{ name: 'Milk', crossedOff: false }]);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
 
     // When
     await page.reload();
 
     // Then
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
-    await expectFavourite(page, 'milk', true);
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
+    await expectFavourite(page, 'Milk', true);
   });
 
   test('the menu of a favourite offers to remove it and removing it clears the star', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite remove');
-    await addItem(page, 'milk');
-    await setFavourite(page, 'milk', true);
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite remove');
+    await addItem(page, 'Milk');
+    await setFavourite(page, 'Milk', true);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
 
     // When
-    await itemActionsButton(page, 'milk').click();
+    await itemActionsButton(page, 'Milk').click();
     await expect(
       page.getByRole('menuitem', { name: 'Mark as favourite', exact: true }),
     ).toHaveCount(0);
@@ -274,7 +273,7 @@ test.describe('Favourite items: menu @TEST', () => {
       .click();
 
     // Then
-    await expectFavourite(page, 'milk', false);
+    await expectFavourite(page, 'Milk', false);
     await expect.poll(() => serverFavourites(page)).toEqual([]);
   });
 });
@@ -282,132 +281,132 @@ test.describe('Favourite items: menu @TEST', () => {
 test.describe('Favourite items: ordering @TEST', () => {
   test('favourites are listed first in position order and removing one puts it at the end of its group', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite order');
-    for (const name of ['apples', 'bread', 'cheese']) {
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite order');
+    for (const name of ['Apples', 'Bread', 'Cheese']) {
       await addItem(page, name);
     }
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['apples', 'bread', 'cheese']);
+      .toEqual(['Apples', 'Bread', 'Cheese']);
 
     // When
-    await setFavourite(page, 'cheese', true);
+    await setFavourite(page, 'Cheese', true);
 
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'apples', 'bread']);
-    await expectFavourite(page, 'apples', false);
+      .toEqual(['Cheese', 'Apples', 'Bread']);
+    await expectFavourite(page, 'Apples', false);
 
     // When
-    await setFavourite(page, 'bread', true);
+    await setFavourite(page, 'Bread', true);
 
     // Then each group keeps the usual order
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['cheese', 'bread', 'apples']);
+      .toEqual(['Cheese', 'Bread', 'Apples']);
 
     // When
-    await setFavourite(page, 'cheese', false);
+    await setFavourite(page, 'Cheese', false);
 
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['bread', 'apples', 'cheese']);
-    await expect.poll(() => serverFavourites(page)).toEqual(['bread']);
+      .toEqual(['Bread', 'Apples', 'Cheese']);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Bread']);
   });
 
   test('crossing off a favourite keeps its star in the crossed-off section', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite cross off');
-    await addItem(page, 'milk');
-    await addItem(page, 'bread');
-    await setFavourite(page, 'milk', true);
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite cross off');
+    await addItem(page, 'Milk');
+    await addItem(page, 'Bread');
+    await setFavourite(page, 'Milk', true);
 
     // When
-    await crossOff(page, 'milk');
+    await crossOff(page, 'Milk');
 
     // Then
     await expect(
       crossedOffList(page).getByRole('button', {
-        name: 'Restore milk',
+        name: 'Restore Milk',
         exact: true,
       }),
     ).toBeVisible();
-    await expectFavourite(page, 'milk', true);
-    await expect.poll(() => activeNames(page)).toEqual(['bread']);
+    await expectFavourite(page, 'Milk', true);
+    await expect.poll(() => activeNames(page)).toEqual(['Bread']);
     await expect
       .poll(() => serverItems(page))
       .toEqual([
-        { name: 'bread', crossedOff: false },
-        { name: 'milk', crossedOff: true },
+        { name: 'Bread', crossedOff: false },
+        { name: 'Milk', crossedOff: true },
       ]);
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
   });
 
   test('marking a crossed-off item as a favourite leaves it crossed off', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite crossed off');
-    await addItem(page, 'milk');
-    await addItem(page, 'bread');
-    await crossOff(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite crossed off');
+    await addItem(page, 'Milk');
+    await addItem(page, 'Bread');
+    await crossOff(page, 'Milk');
 
     // When
-    await setFavourite(page, 'milk', true);
+    await setFavourite(page, 'Milk', true);
 
     // Then
     await expect(
       crossedOffList(page).getByRole('button', {
-        name: 'Restore milk',
+        name: 'Restore Milk',
         exact: true,
       }),
     ).toBeVisible();
-    await expect.poll(() => activeNames(page)).toEqual(['bread']);
-    await expect(crossOffButton(page, 'milk')).toHaveCount(0);
+    await expect.poll(() => activeNames(page)).toEqual(['Bread']);
+    await expect(crossOffButton(page, 'Milk')).toHaveCount(0);
     await expect
       .poll(() => serverItems(page))
       .toEqual([
-        { name: 'bread', crossedOff: false },
-        { name: 'milk', crossedOff: true },
+        { name: 'Bread', crossedOff: false },
+        { name: 'Milk', crossedOff: true },
       ]);
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
   });
 
   test('restoring a crossed-off favourite returns it above the other active items', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite restore');
-    for (const name of ['apples', 'bread', 'cheese']) {
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite restore');
+    for (const name of ['Apples', 'Bread', 'Cheese']) {
       await addItem(page, name);
     }
-    await setFavourite(page, 'bread', true);
-    await crossOff(page, 'bread');
-    await expect.poll(() => activeNames(page)).toEqual(['apples', 'cheese']);
+    await setFavourite(page, 'Bread', true);
+    await crossOff(page, 'Bread');
+    await expect.poll(() => activeNames(page)).toEqual(['Apples', 'Cheese']);
 
     // When
-    await restoreButton(page, 'bread').click();
+    await restoreButton(page, 'Bread').click();
 
     // Then
     await expect
       .poll(() => activeNames(page))
-      .toEqual(['bread', 'apples', 'cheese']);
-    await expectFavourite(page, 'bread', true);
+      .toEqual(['Bread', 'Apples', 'Cheese']);
+    await expectFavourite(page, 'Bread', true);
     await expect(crossedOffList(page)).toHaveCount(0);
     await expect
       .poll(() => serverItems(page))
       .toEqual([
-        { name: 'apples', crossedOff: false },
-        { name: 'bread', crossedOff: false },
-        { name: 'cheese', crossedOff: false },
+        { name: 'Apples', crossedOff: false },
+        { name: 'Bread', crossedOff: false },
+        { name: 'Cheese', crossedOff: false },
       ]);
-    await expect.poll(() => serverFavourites(page)).toEqual(['bread']);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Bread']);
   });
 });
 
@@ -421,18 +420,18 @@ test.describe('Favourite items: offline @TEST', () => {
       syncPair(testInfo).sam,
       'Favourite offline',
     );
-    await seedItems(page, [{ name: 'milk' }]);
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
+    await seedItems(page, [{ name: 'Milk' }]);
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
     await waitForOfflineShell(page);
     // The helper reloads; going offline before the app has rendered the list would cut its session check short.
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
     await page.context().setOffline(true);
     await expect(offlineDetails(page)).toBeVisible();
     const writes = recordFavouriteWrites(page);
 
     // When
     const tappedFrom = Date.now();
-    await setFavourite(page, 'milk', true);
+    await setFavourite(page, 'Milk', true);
     const tappedTo = Date.now();
 
     // Then
@@ -451,10 +450,10 @@ test.describe('Favourite items: offline @TEST', () => {
 
     // Then
     await expect(page.getByRole('heading', { name: listName })).toBeVisible();
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
     await expect(waitingToSync(page)).toHaveCount(0);
     await expect(reviewPanel(page)).toHaveCount(0);
-    await expectFavourite(page, 'milk', true);
+    await expectFavourite(page, 'Milk', true);
     expect(writes.length).toBeGreaterThan(0);
     for (const { body } of writes) {
       expect(body.changes).toEqual({ favorite: true });
@@ -478,7 +477,7 @@ test.describe('Favourite items: rejected changes @TEST', () => {
       testInfo,
       'Favourite expired',
     );
-    const renamed = 'fav-renamed';
+    const renamed = 'Fav-renamed';
     await renameItem(alexPage, name, renamed);
     await expect
       .poll(() => serverItemRecords(alexPage))
@@ -631,7 +630,7 @@ test.describe('Favourite items: no conflict to review @TEST', () => {
       testInfo,
       'Favourite merge',
     );
-    const renamed = 'fav-renamed';
+    const renamed = 'Fav-renamed';
     await renameItem(alexPage, name, renamed);
     await expect
       .poll(() => serverItemRecords(alexPage))
@@ -662,16 +661,16 @@ test.describe('Favourite items: no conflict to review @TEST', () => {
 test.describe('Favourite items: deleting and re-adding @TEST', () => {
   test('a deleted favourite is reported as not a favourite and adding the same name again gives a plain item', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite re-add');
-    await addItem(page, 'milk');
-    await setFavourite(page, 'milk', true);
-    await expect.poll(() => serverFavourites(page)).toEqual(['milk']);
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite re-add');
+    await addItem(page, 'Milk');
+    await setFavourite(page, 'Milk', true);
+    await expect.poll(() => serverFavourites(page)).toEqual(['Milk']);
     const [original] = await serverItemRecords(page);
 
     // When
-    await deleteItem(page, 'milk');
+    await deleteItem(page, 'Milk');
 
     // Then
     await expect
@@ -680,21 +679,21 @@ test.describe('Favourite items: deleting and re-adding @TEST', () => {
     expect(await serverItems(page)).toEqual([]);
 
     // When
-    await addItem(page, 'milk');
+    await addItem(page, 'Milk');
 
     // Then
-    await expectFavourite(page, 'milk', false);
+    await expectFavourite(page, 'Milk', false);
     await expect
       .poll(() => serverItems(page))
-      .toEqual([{ name: 'milk', crossedOff: false }]);
+      .toEqual([{ name: 'Milk', crossedOff: false }]);
     expect(await serverFavourites(page)).toEqual([]);
 
     // When
     await page.reload();
 
     // Then
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
-    await expectFavourite(page, 'milk', false);
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
+    await expectFavourite(page, 'Milk', false);
     expect(await serverFavourites(page)).toEqual([]);
   });
 });
@@ -703,48 +702,52 @@ test.describe('Favourite items: keyboard @TEST', () => {
   for (const key of ['Enter', 'Space'] as const) {
     test(`${key} on the menu's favourite action toggles the star and focus stays on the menu button after the row moves`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, `Favourite keys ${key}`);
-      for (const name of ['apples', 'bread', 'cheese']) {
+      await startWithList(
+        page,
+        syncPair(testInfo).sam,
+        `Favourite keys ${key}`,
+      );
+      for (const name of ['Apples', 'Bread', 'Cheese']) {
         await addItem(page, name);
       }
       await expect
         .poll(() => activeNames(page))
-        .toEqual(['apples', 'bread', 'cheese']);
-      const trigger = itemActionsButton(page, 'cheese');
+        .toEqual(['Apples', 'Bread', 'Cheese']);
+      const trigger = itemActionsButton(page, 'Cheese');
       await tabTo(page, trigger);
 
       // When
       await chooseFavouriteWithKeyboard(
         page,
-        'cheese',
+        'Cheese',
         'Mark as favourite',
         key,
       );
 
       // Then
-      await expectFavourite(page, 'cheese', true);
+      await expectFavourite(page, 'Cheese', true);
       await expect
         .poll(() => activeNames(page))
-        .toEqual(['cheese', 'apples', 'bread']);
+        .toEqual(['Cheese', 'Apples', 'Bread']);
       await expect(trigger).toBeFocused();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      await expect.poll(() => serverFavourites(page)).toEqual(['cheese']);
+      await expect.poll(() => serverFavourites(page)).toEqual(['Cheese']);
 
       // When
       await chooseFavouriteWithKeyboard(
         page,
-        'cheese',
+        'Cheese',
         'Remove favourite',
         key,
       );
 
       // Then
-      await expectFavourite(page, 'cheese', false);
+      await expectFavourite(page, 'Cheese', false);
       await expect
         .poll(() => activeNames(page))
-        .toEqual(['apples', 'bread', 'cheese']);
+        .toEqual(['Apples', 'Bread', 'Cheese']);
       await expect(trigger).toBeFocused();
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await expect.poll(() => serverFavourites(page)).toEqual([]);
@@ -753,15 +756,15 @@ test.describe('Favourite items: keyboard @TEST', () => {
 
   test('the list and the open menu have no axe violations with and without a favourite', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Favourite axe');
-    await addItem(page, 'milk');
-    await addItem(page, 'bread');
-    await expectFavourite(page, 'milk', false);
+    await startWithList(page, syncPair(testInfo).sam, 'Favourite axe');
+    await addItem(page, 'Milk');
+    await addItem(page, 'Bread');
+    await expectFavourite(page, 'Milk', false);
 
     // When
-    await itemActionsButton(page, 'milk').click();
+    await itemActionsButton(page, 'Milk').click();
     await expect(
       page.getByRole('menuitem', { name: 'Mark as favourite', exact: true }),
     ).toBeVisible();
@@ -773,13 +776,13 @@ test.describe('Favourite items: keyboard @TEST', () => {
     await page
       .getByRole('menuitem', { name: 'Mark as favourite', exact: true })
       .click();
-    await expectFavourite(page, 'milk', true);
+    await expectFavourite(page, 'Milk', true);
 
     // Then
     await expectNoAxeViolations(page);
 
     // When
-    await itemActionsButton(page, 'milk').click();
+    await itemActionsButton(page, 'Milk').click();
     await expect(
       page.getByRole('menuitem', { name: 'Remove favourite', exact: true }),
     ).toBeVisible();
@@ -791,7 +794,7 @@ test.describe('Favourite items: keyboard @TEST', () => {
     await page
       .getByRole('menuitem', { name: 'Remove favourite', exact: true })
       .click();
-    await expectFavourite(page, 'milk', false);
+    await expectFavourite(page, 'Milk', false);
 
     // Then
     await expectNoAxeViolations(page);

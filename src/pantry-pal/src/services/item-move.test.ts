@@ -551,6 +551,26 @@ describe('ItemService.move independent fields', () => {
     expect(row(BREAD).nameKey).toBe('sourdough');
   });
 
+  it('title-cases a lower-case rename, propagates it, and replays the same retry', () => {
+    put('milk-party', 'Milk', 4, { listId: LIST_2 });
+    const body = move(1, 'V1', T0, { changes: { name: 'oat milk' } });
+
+    const response = accepted(service.move(H1, LIST_1, MILK, body));
+
+    expect(response.item).toMatchObject({ name: 'Oat Milk', position: 'V1' });
+    expect(row(MILK)).toMatchObject({ name: 'Oat Milk', nameKey: 'oat milk' });
+    expect(row('milk-party')).toMatchObject({
+      name: 'Oat Milk',
+      nameKey: 'oat milk',
+    });
+    const version = counter();
+
+    const replay = accepted(service.move(H1, LIST_1, MILK, body));
+
+    expect(replay.replayed).toBe(true);
+    expect(counter()).toBe(version);
+  });
+
   it('still applies the rename when the move loses the position race', () => {
     service.move(H1, LIST_1, BREAD, move(1, 'V1', T1));
 

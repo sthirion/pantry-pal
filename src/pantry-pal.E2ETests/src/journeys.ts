@@ -123,7 +123,17 @@ export { expect };
 
 /** A name that no other test (or run) uses, so parallel tests never collide on the shared database. */
 export function uniqueName(prefix: string): string {
-  return `${prefix} ${Date.now().toString(36)}${randomInt(36 ** 3).toString(36)}`;
+  return titleCase(
+    `${prefix} ${Date.now().toString(36)}${randomInt(36 ** 3).toString(36)}`,
+  );
+}
+
+/** The app title-cases item names on entry: the first letter of each space-separated word is upper-cased. */
+export function titleCase(name: string): string {
+  return name
+    .split(' ')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 export async function signIn(page: Page, persona: Credentials): Promise<void> {
@@ -185,7 +195,10 @@ export async function chooseListAction(
 }
 
 export async function addItem(page: Page, name: string): Promise<void> {
-  await page.getByRole('combobox', { name: 'Add an item' }).fill(name);
+  const input = page.getByRole('combobox', { name: 'Add an item' });
+  // The form clears itself once the previous add finished; submitting before that drops the click.
+  await expect(input).toHaveValue('');
+  await input.fill(name);
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(
     page.getByRole('button', { name: `Cross off ${name}` }),
@@ -209,13 +222,25 @@ export async function crossOff(page: Page, name: string): Promise<void> {
 export async function renameItem(
   page: Page,
   name: string,
-  renamed: string,
+  typed: string,
+  shown: string = titleCase(typed),
 ): Promise<void> {
   await itemActionsButton(page, name).click();
   await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-  await page.getByLabel(`New name for ${name}`, { exact: true }).fill(renamed);
+  await page.getByLabel(`New name for ${name}`, { exact: true }).fill(typed);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(crossOffButton(page, renamed)).toBeVisible();
+  await expect(
+    crossOffButton(page, shown).or(restoreButton(page, shown)),
+  ).toBeVisible();
+}
+
+/** The saved item names the server suggests for the signed-in household. */
+export async function savedNames(page: Page): Promise<string[]> {
+  const response = await page.request.get('/api/suggestions');
+  const body = (await response.json()) as {
+    suggestions: Array<{ name: string }>;
+  };
+  return body.suggestions.map((suggestion) => suggestion.name);
 }
 
 export async function deleteItem(page: Page, name: string): Promise<void> {

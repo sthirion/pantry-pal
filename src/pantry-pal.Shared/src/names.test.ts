@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { displayName, nameKey } from './names.js';
+import { displayName, isNameChange, nameKey, titleCaseName } from './names.js';
+
+describe('isNameChange', () => {
+  it.each([
+    ['Milk', 'Milk', false],
+    ['Milk', 'milk', false],
+    ['Milk', 'MILK', true],
+    ['milk', 'Milk', true],
+    ['milk', 'milk', false],
+    ['Oat Milk', '  Oat   Milk ', false],
+    ['Oat Milk', 'oat  milk', false],
+    ['Milk', 'Bread', true],
+  ])('stored %j typed %j is %j', (stored, typed, expected) => {
+    expect(isNameChange(stored, typed)).toBe(expected);
+  });
+});
 
 describe('displayName', () => {
   it.each([
@@ -17,6 +32,35 @@ describe('displayName', () => {
 
   it('keeps the decomposed form unchanged', () => {
     expect(displayName('Cafe\u0301')).toBe('Cafe\u0301');
+  });
+});
+
+describe('titleCaseName', () => {
+  const cases: [string, string][] = [
+    ['whole milk', 'Whole Milk'],
+    ['  whole   milk ', 'Whole Milk'],
+    ['BBQ sauce', 'BBQ Sauce'],
+    ['WHOLE MILK', 'WHOLE MILK'],
+    ['semi-skimmed', 'Semi-skimmed'],
+    ["ben's cookies", "Ben's Cookies"],
+    ['2% milk', '2% Milk'],
+    ['éclair', 'Éclair'],
+    ['ßeta', 'ßeta'],
+    ['ılık', 'ılık'],
+    ['ſoup', 'ſoup'],
+    ['ςa', 'ςa'],
+    ['', ''],
+    ['   ', ''],
+    ['😀 smile', '😀 Smile'],
+    ['𐐨ab cd', '𐐀ab Cd'],
+  ];
+
+  it.each(cases)('title-cases %j as %j', (input, expected) => {
+    expect(titleCaseName(input)).toBe(expected);
+  });
+
+  it.each(cases)('keeps the name key of %j', (input) => {
+    expect(nameKey(titleCaseName(input))).toBe(nameKey(input));
   });
 });
 

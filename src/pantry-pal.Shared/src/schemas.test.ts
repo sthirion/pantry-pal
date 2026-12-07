@@ -16,8 +16,10 @@ import {
   movedAtSchema,
   positionSchema,
   preserveSuggestionsBodySchema,
+  putBarcodeBodySchema,
   putItemBodySchema,
   putListBodySchema,
+  renameSuggestionBodySchema,
   removeSubscriptionBodySchema,
   saveSubscriptionBodySchema,
   sinceQuerySchema,
@@ -420,6 +422,44 @@ describe('putItemBodySchema', () => {
   );
 });
 
+describe('item name title case', () => {
+  it('keeps the legacy put name as typed so the service can decide a rename', () => {
+    expect(
+      putItemBodySchema.parse({
+        name: ' whole  milk ',
+        crossedOff: false,
+        changedAt,
+      }).name,
+    ).toBe('whole milk');
+  });
+
+  it('title-cases the rename suggestion name', () => {
+    expect(renameSuggestionBodySchema.parse({ name: 'bbq sauce' }).name).toBe(
+      'Bbq Sauce',
+    );
+  });
+
+  it('title-cases the barcode pairing name', () => {
+    expect(putBarcodeBodySchema.parse({ name: 'semi-skimmed' }).name).toBe(
+      'Semi-skimmed',
+    );
+  });
+
+  it('keeps the length error for an empty rename name', () => {
+    const result = renameSuggestionBodySchema.safeParse({ name: '   ' });
+    expect(result.error?.issues[0]?.message).toBe(
+      'Must be 1 to 200 characters.',
+    );
+  });
+
+  it('does not title-case preserved names', () => {
+    const parsed = preserveSuggestionsBodySchema.parse({
+      names: [{ id: preserveId(1), name: 'whole milk' }],
+    });
+    expect(parsed.names[0]?.name).toBe('whole milk');
+  });
+});
+
 describe('putItemBodySchema favorite', () => {
   const base = { name: 'a', crossedOff: false, changedAt };
 
@@ -455,9 +495,9 @@ describe('itemChangesSchema', () => {
     );
   });
 
-  it('outputs the displayName form of the name', () => {
-    expect(itemChangesSchema.parse({ name: ' Whole   milk ' }).name).toBe(
-      'Whole milk',
+  it('outputs the displayName form of the name without title-casing it', () => {
+    expect(itemChangesSchema.parse({ name: ' whole   milk ' }).name).toBe(
+      'whole milk',
     );
   });
 
@@ -940,6 +980,13 @@ describe('itemMoveBodySchema', () => {
       itemMoveBodySchema.parse(move({ changes: { name: ' Whole   milk ' } }))
         .changes,
     ).toEqual({ name: 'Whole milk' });
+  });
+
+  it('keeps the renamed item as typed, only cleaning whitespace', () => {
+    expect(
+      itemMoveBodySchema.parse(move({ changes: { name: 'oat   MILK' } }))
+        .changes,
+    ).toEqual({ name: 'oat MILK' });
   });
 
   it.each([

@@ -233,11 +233,11 @@ describe('ScanSession name prompt', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(status()).toHaveTextContent('Added "Whole milk" to Weekly.'),
+      expect(status()).toHaveTextContent('Added "Whole Milk" to Weekly.'),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await db.barcodes.get(MILK_CODE)).toMatchObject({
-      name: 'Whole milk',
+      name: 'Whole Milk',
     });
     expect(
       (await db.outbox.orderBy('seq').toArray()).map((e) => e.mutation.kind),
@@ -395,7 +395,9 @@ describe('ScanSession name prompt', () => {
 
     await scan(BREAD_CODE);
     await waitFor(() =>
-      expect(status()).toHaveTextContent(`Added "${markup}" to Weekly.`),
+      expect(status()).toHaveTextContent(
+        'Added "<img Src=x Onerror=alert(1)>" to Weekly.',
+      ),
     );
     await scan(MILK_CODE);
     await user.type(await screen.findByLabelText('Item name'), '<img');

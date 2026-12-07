@@ -101,7 +101,7 @@ test.describe('List readiness @TEST', () => {
     const listName = await startWithList(page, pat, 'Speed');
     const itemNames = Array.from(
       { length: ITEM_COUNT },
-      (_, index) => `item-${String(index + 1).padStart(3, '0')}`,
+      (_, index) => `Item-${String(index + 1).padStart(3, '0')}`,
     );
     await seedItems(
       page,

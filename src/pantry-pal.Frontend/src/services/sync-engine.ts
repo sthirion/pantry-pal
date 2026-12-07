@@ -44,6 +44,7 @@ import {
   remapPendingIds,
   removeEntry,
 } from './outbox';
+import { refreshSuggestions } from './suggestions';
 import {
   type BlockedState,
   listFieldKey,
@@ -427,6 +428,7 @@ export class SyncEngine {
     this.flushing = true;
     this.flushRequested = false;
     let attempt = 0;
+    let renamed = false;
     try {
       while (!this.paused) {
         const entry = await nextSendable();
@@ -452,6 +454,8 @@ export class SyncEngine {
               entry.mutation,
               response as ItemMutationResponse,
             );
+            // The server renames the saved name household-wide; refresh the cached names after the loop.
+            if (entry.mutation.changes.name !== undefined) renamed = true;
           } else if (entry.mutation.kind === 'updateList') {
             await settleListUpdate(
               entry,
@@ -570,6 +574,10 @@ export class SyncEngine {
       }
     } finally {
       this.flushing = false;
+      if (renamed) {
+        // The refresh is best effort: a failure must not undo the settled rename; the next pull retries it.
+        await refreshSuggestions().catch(() => undefined);
+      }
       if (this.flushRequested) await this.flushMutations();
     }
   }

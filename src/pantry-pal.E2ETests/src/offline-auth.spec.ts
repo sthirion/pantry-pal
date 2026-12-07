@@ -114,7 +114,7 @@ async function serverListItems(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Signs in, creates a list with one item (`milk`) and leaves the page on it. */
+/** Signs in, creates a list with one item (`Milk`) and leaves the page on it. */
 async function startWithMilk(
   page: Page,
   persona: Credentials,
@@ -122,8 +122,8 @@ async function startWithMilk(
 ): Promise<{ listName: string; listId: string }> {
   const listName = await startWithList(page, persona, prefix);
   const listId = new URL(page.url()).pathname.split('/').pop() ?? '';
-  await seedItems(page, [{ name: 'milk' }]);
-  await expect(crossOffButton(page, 'milk')).toBeVisible();
+  await seedItems(page, [{ name: 'Milk' }]);
+  await expect(crossOffButton(page, 'Milk')).toBeVisible();
   return { listName, listId };
 }
 
@@ -149,8 +149,8 @@ async function queueChangesThenLoseSession(
 ) {
   const list = await startWithMilk(page, persona, prefix);
   await goOffline(page);
-  await crossOff(page, 'milk');
-  await addItem(page, 'eggs');
+  await crossOff(page, 'Milk');
+  await addItem(page, 'Eggs');
   await expect(page.getByText('2 changes waiting to sync')).toBeVisible();
   await page.context().clearCookies();
   return list;
@@ -180,7 +180,7 @@ test.describe('Offline launch with a verified session @TEST', () => {
     await page.reload();
 
     // Then
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
     await expect(offlineIcon(page)).toBeVisible();
     await expect(signInHeading(page)).toHaveCount(0);
     await expect(page.getByText(SESSION_ERROR)).toHaveCount(0);
@@ -227,7 +227,7 @@ test.describe('Offline launch with a verified session @TEST', () => {
     await page.clock.fastForward('03:00:00');
 
     // Then
-    await expect(crossOffButton(page, 'milk')).toBeVisible();
+    await expect(crossOffButton(page, 'Milk')).toBeVisible();
     await expect(page.getByText(SESSION_EXPIRED)).toHaveCount(0);
     await expect(signInHeading(page)).toHaveCount(0);
   });
@@ -243,12 +243,12 @@ test.describe('Offline expiry @TEST', () => {
     await waitForOfflineShell(page);
     const expiresAt = await sessionExpiry(page);
     await goOffline(page);
-    await crossOff(page, 'milk');
+    await crossOff(page, 'Milk');
     await expect(page.getByText('1 change waiting to sync')).toBeVisible();
     await page.clock.install({ time: new Date(expiresAt - 60_000) });
     await page.reload();
     await expect(
-      crossOffButton(page, 'milk').or(
+      crossOffButton(page, 'Milk').or(
         page.getByRole('button', { name: 'Restore milk' }),
       ),
     ).toBeVisible();
@@ -315,7 +315,7 @@ test.describe('Server unavailable is not a sign-in failure @TEST', () => {
       await answered;
 
       // Then
-      await expect(crossOffButton(page, 'milk')).toBeVisible();
+      await expect(crossOffButton(page, 'Milk')).toBeVisible();
       await expect(signInHeading(page)).toHaveCount(0);
       await expect(page.getByText(SESSION_ERROR)).toHaveCount(0);
       expect(await idbRecords(page, 'sessions')).toEqual(cachedBefore);
@@ -352,7 +352,7 @@ test.describe('Server unavailable is not a sign-in failure @TEST', () => {
     const sam = syncPair(testInfo).sam;
     await startWithMilk(page, sam, 'No household');
     await goOffline(page);
-    await crossOff(page, 'milk');
+    await crossOff(page, 'Milk');
     await expect(page.getByText('1 change waiting to sync')).toBeVisible();
     let writes = 0;
     await page.route('**/api/lists/**', (route) => {
@@ -386,7 +386,7 @@ test.describe('Server unavailable is not a sign-in failure @TEST', () => {
     const sam = syncPair(testInfo).sam;
     const { listId } = await startWithMilk(page, sam, 'Reconnect 503');
     await goOffline(page);
-    await crossOff(page, 'milk');
+    await crossOff(page, 'Milk');
     await expect(page.getByText('1 change waiting to sync')).toBeVisible();
     await page.route('**/api/**', (route) =>
       route.fulfill({ status: 503, body: 'Unavailable' }),
@@ -414,7 +414,7 @@ test.describe('Server unavailable is not a sign-in failure @TEST', () => {
     await checkedAgain;
     await expect
       .poll(() => serverListItems(page, listId), { timeout: 10_000 })
-      .toEqual([{ name: 'milk', crossedOff: true }]);
+      .toEqual([{ name: 'Milk', crossedOff: true }]);
     await expect(waitingToSync(page)).toHaveCount(0, { timeout: 10_000 });
     await expect(signInHeading(page)).toHaveCount(0);
   });
@@ -428,8 +428,8 @@ test.describe('Reconnecting @TEST', () => {
     const sam = syncPair(testInfo).sam;
     const { listId } = await startWithMilk(page, sam, 'Reconnect ok');
     await goOffline(page);
-    await crossOff(page, 'milk');
-    await addItem(page, 'eggs');
+    await crossOff(page, 'Milk');
+    await addItem(page, 'Eggs');
     await expect(page.getByText('2 changes waiting to sync')).toBeVisible();
 
     const sessionRefreshed = page.waitForResponse(
@@ -444,8 +444,8 @@ test.describe('Reconnecting @TEST', () => {
     await expect
       .poll(() => serverListItems(page, listId), { timeout: 10_000 })
       .toEqual([
-        { name: 'eggs', crossedOff: false },
-        { name: 'milk', crossedOff: true },
+        { name: 'Eggs', crossedOff: false },
+        { name: 'Milk', crossedOff: true },
       ]);
     await expect.poll(() => idbRecords(page, 'sessions')).toHaveLength(1);
     await expect(waitingToSync(page)).toHaveCount(0, { timeout: 10_000 });
@@ -476,8 +476,8 @@ test.describe('Reconnecting @TEST', () => {
     await expect
       .poll(() => serverListItems(page, listId), { timeout: 10_000 })
       .toEqual([
-        { name: 'eggs', crossedOff: false },
-        { name: 'milk', crossedOff: true },
+        { name: 'Eggs', crossedOff: false },
+        { name: 'Milk', crossedOff: true },
       ]);
   });
 
@@ -507,7 +507,7 @@ test.describe('Reconnecting @TEST', () => {
     expect(await idbRecords(page, 'outbox')).toHaveLength(2);
     const samElsewhere = await openPersonaPage(sam);
     expect(await serverListItems(samElsewhere, listId)).toEqual([
-      { name: 'milk', crossedOff: false },
+      { name: 'Milk', crossedOff: false },
     ]);
   });
 });
@@ -538,7 +538,7 @@ test.describe('Live updates after an outage @TEST', () => {
     const { listName, listId } = await startWithMilk(page, sam, 'Live updates');
     const housemate = await openPersonaPage(sam);
     await openList(housemate, listName);
-    await expect(crossOffButton(housemate, 'milk')).toBeVisible();
+    await expect(crossOffButton(housemate, 'Milk')).toBeVisible();
     const isEvents = (url: string) => new URL(url).pathname === '/api/events';
     const isSync = (url: string) => new URL(url).pathname === '/api/sync';
 
@@ -584,14 +584,14 @@ test.describe('Live updates after an outage @TEST', () => {
     let reloaded = false;
     page.on('framenavigated', () => (reloaded = true));
     const startedBeforePush = syncsStarted;
-    await addItem(housemate, 'eggs');
+    await addItem(housemate, 'Eggs');
     await expect
       .poll(() => serverListItems(housemate, listId))
-      .toContainEqual({ name: 'eggs', crossedOff: false });
+      .toContainEqual({ name: 'Eggs', crossedOff: false });
 
     // Then a pull that started after the push, which only the stream can trigger, shows the change
     await expect.poll(() => syncsStarted).toBeGreaterThan(startedBeforePush);
-    await expect(crossOffButton(page, 'eggs')).toBeVisible();
+    await expect(crossOffButton(page, 'Eggs')).toBeVisible();
     expect(reloaded).toBe(false);
   });
 });
@@ -642,7 +642,7 @@ test.describe('A different user on the same device (online) @TEST', () => {
     ).toEqual([]);
     const samElsewhere = await openPersonaPage(sam);
     expect(await serverListItems(samElsewhere, listId)).toEqual([
-      { name: 'milk', crossedOff: false },
+      { name: 'Milk', crossedOff: false },
     ]);
   });
 });
@@ -679,7 +679,7 @@ test.describe('Signing out @TEST', () => {
     const sam = syncPair(testInfo).sam;
     await startWithMilk(page, sam, 'Offline sign-out');
     await goOffline(page);
-    await crossOff(page, 'milk');
+    await crossOff(page, 'Milk');
     await expect(page.getByText('1 change waiting to sync')).toBeVisible();
 
     // When

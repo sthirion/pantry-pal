@@ -1018,6 +1018,22 @@ describe('ManageItemsPage rename', () => {
     expect(init.headers).toMatchObject({ 'X-Pantry-Household': 'h1' });
   });
 
+  it('sends and announces the title-cased name for a lower-case typed name', async () => {
+    serverRenames([saved('Milk', 3)], () =>
+      json(200, { suggestion: saved('Whole Milk', 3) }),
+    );
+
+    await edit('Milk', 'whole  milk');
+
+    expect(
+      await screen.findByText('“Milk” renamed to “Whole Milk”'),
+    ).toBeInTheDocument();
+    const [, init] = fetchMock.mock.calls.find(
+      ([, options]) => (options as RequestInit).method === 'PATCH',
+    ) as [string, RequestInit];
+    expect(init.body).toBe(JSON.stringify({ name: 'Whole Milk' }));
+  });
+
   it('keeps the editor open and names the lists that already hold the new name', async () => {
     serverRenames([saved('Mlik')], () =>
       json(409, {
@@ -1072,6 +1088,43 @@ describe('ManageItemsPage rename', () => {
 
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(requests().filter((r) => r.startsWith('PATCH'))).toEqual([]);
+  });
+
+  it('closes without a request when the typed text equals the saved name', async () => {
+    serverRenames([saved('Milk')], () => json(500));
+
+    await edit('Milk', '  Milk ');
+
+    await waitFor(() => expect(renameButton('Milk')).toHaveFocus());
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(requests().filter((r) => r.startsWith('PATCH'))).toEqual([]);
+  });
+
+  it('sends and announces nothing when the typed lower-case text title-cases to the saved name', async () => {
+    serverRenames([saved('Milk')], () => json(500));
+
+    await edit('Milk', 'milk');
+
+    await waitFor(() => expect(renameButton('Milk')).toHaveFocus());
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText(/renamed to/)).toBeNull();
+    expect(requests().filter((r) => r.startsWith('PATCH'))).toEqual([]);
+  });
+
+  it('still renames when only the case changes to upper case', async () => {
+    serverRenames([saved('Milk')], () =>
+      json(200, { suggestion: saved('MILK') }),
+    );
+
+    await edit('Milk', 'MILK');
+
+    await waitFor(() =>
+      expect(requests()).toContain('PATCH /api/suggestions/Milk'),
+    );
+    const [, init] = fetchMock.mock.calls.find(
+      ([, options]) => (options as RequestInit).method === 'PATCH',
+    ) as [string, RequestInit];
+    expect(init.body).toBe(JSON.stringify({ name: 'MILK' }));
   });
 
   it('closes without a request on Escape and returns focus to the name', async () => {

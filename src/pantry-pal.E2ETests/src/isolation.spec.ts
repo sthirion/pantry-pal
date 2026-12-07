@@ -142,7 +142,7 @@ test.describe('Household data isolation through the API @TEST', () => {
     expect(body.items.map((i) => i.listId)).not.toContain(list.id);
     const text = JSON.stringify(body);
     expect(text).not.toContain(list.name);
-    expect(text).not.toContain('secret sauce');
+    expect(text).not.toContain('Secret Sauce');
     await joPage.context().close();
   });
 
@@ -214,6 +214,6 @@ test.describe('Household data isolation through the API @TEST', () => {
 
     // Then
     expect(response.status()).toBe(401);
-    expect(await response.text()).not.toContain('secret sauce');
+    expect(await response.text()).not.toContain('Secret Sauce');
   });
 });

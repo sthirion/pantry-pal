@@ -30,6 +30,7 @@ import {
 import type { UpdateItemMutation } from './outbox.types';
 import { cancelPreservation } from './preservedNames';
 import { SyncEngine } from './sync-engine';
+import * as suggestions from './suggestions';
 import { resetNotices, useSyncNotices } from './syncNotices';
 
 beforeEach(async () => {
@@ -1499,6 +1500,23 @@ describe('item updates', () => {
     expect(await db.items.get('i1')).toEqual(server);
   });
 
+  it('settles an accepted rename even when refreshing the saved names fails', async () => {
+    const refresh = vi
+      .spyOn(suggestions, 'refreshSuggestions')
+      .mockRejectedValue(new Error('offline'));
+    await db.items.put(rowOf('i1'));
+    await rename('i1', 'Renamed');
+    const server = crossedRow('i1', { name: 'Renamed', itemRevision: 15 });
+    const { engine } = makeEngine(() =>
+      accepted(server, { appliedFields: ['name'] }),
+    );
+    await expect(engine.flush()).resolves.toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.items.get('i1')).toEqual(server);
+    refresh.mockRestore();
+  });
+
   it('sends the next edit of an item only after the first is accepted, based on the returned revision', async () => {
     await db.items.put(rowOf('i1'));
     await crossOff('i1');
@@ -2437,6 +2455,107 @@ describe('favourite changes', () => {
     expect(queued.favoriteChangedAt).toEqual(expect.any(String));
     expect(await db.outbox.count()).toBe(0);
     expect(await db.items.get('i1')).toEqual(server);
+  });
+
+  it('refreshes the cached saved names once a queued rename is accepted, so the old name is gone', async () => {
+    await db.items.put(rowOf('i1', { name: 'Milk' }));
+    await db.suggestions.put({
+      name: 'Milk',
+      nameKey: 'milk',
+      useCount: 3,
+      lastUsedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            suggestions: [
+              {
+                name: 'Oat Milk',
+                useCount: 3,
+                lastUsedAt: '2026-01-02T00:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+    await db.outbox.add({
+      mutation: {
+        id: 'm1',
+        kind: 'updateItem',
+        listId: 'l1',
+        itemId: 'i1',
+        baseItemRevision: 14,
+        changes: { name: 'Oat Milk' },
+      } satisfies UpdateItemMutation,
+    } as never);
+    const { engine } = makeEngine(() =>
+      accepted(rowOf('i1', { name: 'Oat Milk', itemRevision: 15 })),
+    );
+
+    await engine.flush();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/suggestions',
+      expect.anything(),
+    );
+    expect((await db.suggestions.toArray()).map((s) => s.name)).toEqual([
+      'Oat Milk',
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('refreshes the saved names exactly once for two accepted renames in one flush', async () => {
+    await db.items.bulkPut([rowOf('i1'), rowOf('i2')]);
+    const refresh = vi
+      .spyOn(suggestions, 'refreshSuggestions')
+      .mockResolvedValue(undefined as never);
+    for (const [id, name] of [
+      ['i1', 'Oat Milk'],
+      ['i2', 'Soy Milk'],
+    ] as const) {
+      await db.outbox.add({
+        mutation: {
+          id: `m-${id}`,
+          kind: 'updateItem',
+          listId: 'l1',
+          itemId: id,
+          baseItemRevision: 14,
+          changes: { name },
+        } satisfies UpdateItemMutation,
+      } as never);
+    }
+    const { engine } = makeEngine((path) =>
+      accepted(
+        rowOf(path.endsWith('i1') ? 'i1' : 'i2', {
+          name: path.endsWith('i1') ? 'Oat Milk' : 'Soy Milk',
+          itemRevision: 15,
+        }),
+      ),
+    );
+
+    await engine.flush();
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    refresh.mockRestore();
+  });
+
+  it('does not refresh the saved names after an edit that leaves the name alone', async () => {
+    await db.items.put(rowOf('i1'));
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    await saveFavorite('i1', true);
+    const { engine } = makeEngine(() =>
+      accepted(rowOf('i1', { favorite: true, itemRevision: 15 })),
+    );
+
+    await engine.flush();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('sends an explicit unfavourite as false with its own action time', async () => {

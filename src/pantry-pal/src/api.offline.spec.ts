@@ -159,8 +159,8 @@ describe('Offline store, outbox and sync engine against the API', () => {
         name: 'Milk',
         crossedOff: false,
       });
-      await saveItem(listId, { name: 'Oat milk', crossedOff: false }, itemId);
-      await saveItem(listId, { name: 'Oat milk', crossedOff: true }, itemId);
+      await saveItem(listId, { name: 'Oat Milk', crossedOff: false }, itemId);
+      await saveItem(listId, { name: 'Oat Milk', crossedOff: true }, itemId);
       const { engine } = makeEngine();
 
       // When
@@ -168,7 +168,7 @@ describe('Offline store, outbox and sync engine against the API', () => {
 
       // Then
       const [row] = serverItems();
-      expect(row.name).toBe('Oat milk');
+      expect(row.name).toBe('Oat Milk');
       expect(row.crossedOffAt).not.toBeNull();
       expect(await pendingCount()).toBe(0);
     });

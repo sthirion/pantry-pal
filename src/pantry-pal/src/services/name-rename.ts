@@ -10,6 +10,7 @@ import {
   listItem,
   shoppingList,
 } from '../db/schema.js';
+import { recordSuggestion } from './item-access.js';
 import type { Outcome } from './item-access.js';
 import { recordItemChange } from './item-journal.js';
 
@@ -51,6 +52,82 @@ function liveItems(tx: AppTransaction, householdId: string, key: string) {
     .all();
 }
 
+/** The live barcode pairings whose name has this key but is not already written as `name`. */
+function findPairings(
+  tx: AppTransaction,
+  householdId: string,
+  key: string,
+  name: string,
+) {
+  return tx
+    .select()
+    .from(barcodePairing)
+    .where(
+      and(
+        eq(barcodePairing.householdId, householdId),
+        isNull(barcodePairing.deletedAt),
+      ),
+    )
+    .all()
+    .filter((row) => nameKey(row.name) === key && row.name !== name);
+}
+
+/** Writes `name` to the items under `version` and journals each as a name change; items already so named are skipped. */
+function renameLiveItems(
+  tx: AppTransaction,
+  now: number,
+  householdId: string,
+  items: (typeof listItem.$inferSelect)[],
+  name: string,
+  version: number,
+): void {
+  const newKey = nameKey(name);
+  for (const item of items.filter((row) => row.name !== name)) {
+    const itemRevision = item.itemRevision + 1;
+    tx.update(listItem)
+      .set({
+        name,
+        nameKey: newKey,
+        version,
+        itemRevision,
+        updatedAt: Math.max(now, item.updatedAt),
+      })
+      .where(
+        and(eq(listItem.id, item.id), eq(listItem.householdId, householdId)),
+      )
+      .run();
+    recordItemChange(tx, {
+      householdId,
+      itemId: item.id,
+      itemRevision,
+      mutationId: randomUUID(),
+      fields: ['name'],
+      createdAt: now,
+    });
+  }
+}
+
+function renamePairings(
+  tx: AppTransaction,
+  now: number,
+  householdId: string,
+  pairings: (typeof barcodePairing.$inferSelect)[],
+  name: string,
+  version: number,
+): void {
+  for (const pairing of pairings) {
+    tx.update(barcodePairing)
+      .set({ name, version, updatedAt: now })
+      .where(
+        and(
+          eq(barcodePairing.householdId, householdId),
+          eq(barcodePairing.barcode, pairing.barcode),
+        ),
+      )
+      .run();
+  }
+}
+
 /** Moves the saved name to its new key, folding in the usage of a name already saved under that key. */
 function renameSaved(
   tx: AppTransaction,
@@ -83,6 +160,60 @@ function renameSaved(
     useCount: row.useCount,
     lastUsedAt: new Date(row.lastUsedAt).toISOString(),
   };
+}
+
+/**
+ * Carries an in-list rename of `renamedItemId` (already written under `version`, from `oldKey` to `name`) to the
+ * household's managed item: every other live entry with the old key, the saved name and the barcode pairings.
+ * A list that already holds the new name keeps its old entry; the old saved name and pairings then stay because
+ * they are still in use, and only the new saved name is recorded as a use.
+ */
+export function propagateItemRename(
+  tx: AppTransaction,
+  now: number,
+  householdId: string,
+  renamedItemId: string,
+  oldKey: string,
+  name: string,
+  version: number,
+): void {
+  const newKey = nameKey(name);
+  const others = liveItems(tx, householdId, oldKey).filter(
+    ({ item }) => item.id !== renamedItemId,
+  );
+  const taken =
+    newKey === oldKey
+      ? new Set<string>()
+      : new Set(
+          liveItems(tx, householdId, newKey).map(({ item }) => item.listId),
+        );
+  const renamable = others.filter(({ item }) => !taken.has(item.listId));
+  const stillInUse = renamable.length < others.length;
+
+  renameLiveItems(
+    tx,
+    now,
+    householdId,
+    renamable.map(({ item }) => item),
+    name,
+    version,
+  );
+
+  if (stillInUse) {
+    recordSuggestion(tx, householdId, newKey, name, now);
+    return;
+  }
+  renamePairings(
+    tx,
+    now,
+    householdId,
+    findPairings(tx, householdId, oldKey, name),
+    name,
+    version,
+  );
+  const saved = findSaved(tx, householdId, oldKey);
+  if (saved) renameSaved(tx, saved, name);
+  else recordSuggestion(tx, householdId, newKey, name, now);
 }
 
 /**
@@ -120,56 +251,16 @@ export function renameName(
     }
   }
 
-  const renamedItems = items.filter(({ item }) => item.name !== name);
-  const pairings = tx
-    .select()
-    .from(barcodePairing)
-    .where(
-      and(
-        eq(barcodePairing.householdId, householdId),
-        isNull(barcodePairing.deletedAt),
-      ),
-    )
-    .all()
-    .filter((row) => nameKey(row.name) === key && row.name !== name);
+  const renamedItems = items
+    .map(({ item }) => item)
+    .filter((item) => item.name !== name);
+  const pairings = findPairings(tx, householdId, key, name);
   const version =
     renamedItems.length + pairings.length > 0 ? nextVersion(tx) : undefined;
 
   if (version !== undefined) {
-    for (const { item } of renamedItems) {
-      const itemRevision = item.itemRevision + 1;
-      tx.update(listItem)
-        .set({
-          name,
-          nameKey: newKey,
-          version,
-          itemRevision,
-          updatedAt: Math.max(now, item.updatedAt),
-        })
-        .where(
-          and(eq(listItem.id, item.id), eq(listItem.householdId, householdId)),
-        )
-        .run();
-      recordItemChange(tx, {
-        householdId,
-        itemId: item.id,
-        itemRevision,
-        mutationId: randomUUID(),
-        fields: ['name'],
-        createdAt: now,
-      });
-    }
-    for (const pairing of pairings) {
-      tx.update(barcodePairing)
-        .set({ name, version, updatedAt: now })
-        .where(
-          and(
-            eq(barcodePairing.householdId, householdId),
-            eq(barcodePairing.barcode, pairing.barcode),
-          ),
-        )
-        .run();
-    }
+    renameLiveItems(tx, now, householdId, renamedItems, name, version);
+    renamePairings(tx, now, householdId, pairings, name, version);
   }
 
   return {

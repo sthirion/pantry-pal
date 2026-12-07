@@ -10,7 +10,6 @@ import {
   itemActionsButton,
   joinList,
   restoreButton,
-  sam,
   seedItems,
   serverItems,
   startWithList,
@@ -102,31 +101,31 @@ async function displayedNames(page: Page): Promise<string[]> {
 test.describe('Rename an item from its menu: keyboard @TEST', () => {
   test('opens the editor from the keyboard, selects the name and returns focus after saving', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
 
     // When
-    await openRenameWithKeyboard(page, 'milk');
+    await openRenameWithKeyboard(page, 'Milk');
 
     // Then
-    await expectWholeNameSelected(nameInput(page, 'milk'));
+    await expectWholeNameSelected(nameInput(page, 'Milk'));
 
     // When
     await page.keyboard.type('oat milk');
     await page.keyboard.press('Enter');
 
     // Then
-    await expect(crossOffButton(page, 'oat milk')).toBeFocused();
-    await expect(nameInput(page, 'milk')).toHaveCount(0);
-    await expect(itemActionsButton(page, 'oat milk')).toHaveAttribute(
+    await expect(crossOffButton(page, 'Oat Milk')).toBeFocused();
+    await expect(nameInput(page, 'Milk')).toHaveCount(0);
+    await expect(itemActionsButton(page, 'Oat Milk')).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     await expect
       .poll(() => serverItems(page))
-      .toEqual([{ name: 'oat milk', crossedOff: false }]);
+      .toEqual([{ name: 'Oat Milk', crossedOff: false }]);
   });
 
   const dismissals: Array<{
@@ -144,23 +143,23 @@ test.describe('Rename an item from its menu: keyboard @TEST', () => {
   for (const { label, dismiss } of dismissals) {
     test(`${label} discards the typed name and returns focus to the cross-off button`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
-      await startWithList(page, sam, 'Rename');
-      await addItem(page, 'milk');
-      await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
-      await openRenameWithKeyboard(page, 'milk');
-      await expectWholeNameSelected(nameInput(page, 'milk'));
+      await startWithList(page, syncPair(testInfo).sam, 'Rename');
+      await addItem(page, 'Milk');
+      await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
+      await openRenameWithKeyboard(page, 'Milk');
+      await expectWholeNameSelected(nameInput(page, 'Milk'));
       await page.keyboard.type('never saved');
 
       // When
       await dismiss(page);
 
       // Then
-      await expect(crossOffButton(page, 'milk')).toBeFocused();
-      await expect(nameInput(page, 'milk')).toHaveCount(0);
-      await expect(crossOffButton(page, 'never saved')).toHaveCount(0);
-      await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
+      await expect(crossOffButton(page, 'Milk')).toBeFocused();
+      await expect(nameInput(page, 'Milk')).toHaveCount(0);
+      await expect(crossOffButton(page, 'Never Saved')).toHaveCount(0);
+      await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
     });
   }
 });
@@ -168,77 +167,77 @@ test.describe('Rename an item from its menu: keyboard @TEST', () => {
 test.describe('Rename an item from its menu: touch @TEST', () => {
   test('renaming a crossed-off item by tapping keeps it crossed off and focuses its restore button', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'bread');
-    await crossOff(page, 'bread');
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Bread');
+    await crossOff(page, 'Bread');
 
     // When
-    await itemActionsButton(page, 'bread').tap();
+    await itemActionsButton(page, 'Bread').tap();
     await renameButton(page).tap();
-    await expectWholeNameSelected(nameInput(page, 'bread'));
-    await nameInput(page, 'bread').fill('rye bread');
+    await expectWholeNameSelected(nameInput(page, 'Bread'));
+    await nameInput(page, 'Bread').fill('rye bread');
     await saveButton(page).tap();
 
     // Then
-    await expect(restoreButton(page, 'rye bread')).toBeFocused();
-    await expect(crossOffButton(page, 'rye bread')).toHaveCount(0);
+    await expect(restoreButton(page, 'Rye Bread')).toBeFocused();
+    await expect(crossOffButton(page, 'Rye Bread')).toHaveCount(0);
     await expect
       .poll(() => serverItems(page))
-      .toEqual([{ name: 'rye bread', crossedOff: true }]);
+      .toEqual([{ name: 'Rye Bread', crossedOff: true }]);
   });
 });
 
 test.describe('Rename an item from its menu: validation @TEST', () => {
   test('an empty name shows an alert and keeps the editor open', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
-    await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
-    await openRenameWithKeyboard(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
+    await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
+    await openRenameWithKeyboard(page, 'Milk');
 
     // When
-    await nameInput(page, 'milk').fill('   ');
+    await nameInput(page, 'Milk').fill('   ');
     await saveButton(page).click();
 
     // Then
     await expect(alertWith(page, 'Enter an item name.')).toBeVisible();
-    await expect(nameInput(page, 'milk')).toBeVisible();
-    await expect(nameInput(page, 'milk')).toHaveAttribute(
+    await expect(nameInput(page, 'Milk')).toBeVisible();
+    await expect(nameInput(page, 'Milk')).toHaveAttribute(
       'aria-invalid',
       'true',
     );
-    await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
+    await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
   });
 
   test('a duplicate name shows an alert, keeps the editor open and accepts a corrected name', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
-    await addItem(page, 'bread');
-    await openRenameWithKeyboard(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
+    await addItem(page, 'Bread');
+    await openRenameWithKeyboard(page, 'Milk');
 
     // When
-    await nameInput(page, 'milk').fill('bread');
+    await nameInput(page, 'Milk').fill('bread');
     await page.keyboard.press('Enter');
 
     // Then
     await expect(
       alertWith(page, 'This list already has an item with this name.'),
     ).toBeVisible();
-    await expect(nameInput(page, 'milk')).toBeVisible();
+    await expect(nameInput(page, 'Milk')).toBeVisible();
 
     // When
-    await nameInput(page, 'milk').fill('butter');
+    await nameInput(page, 'Milk').fill('butter');
     await page.keyboard.press('Enter');
 
     // Then
-    await expect(crossOffButton(page, 'butter')).toBeFocused();
+    await expect(crossOffButton(page, 'Butter')).toBeFocused();
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });
@@ -246,38 +245,41 @@ test.describe('Rename an item from its menu: validation @TEST', () => {
 test.describe('Rename an item from its menu: name length @TEST', () => {
   test('a 201-character name shows an alert, keeps the editor open and leaves the stored name unchanged', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
-    await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
-    await openRenameWithKeyboard(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
+    await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
+    await openRenameWithKeyboard(page, 'Milk');
 
     // When
-    await nameInput(page, 'milk').fill('a'.repeat(201));
+    await nameInput(page, 'Milk').fill('a'.repeat(201));
     await page.keyboard.press('Enter');
 
     // Then
     await expect(
       alertWith(page, 'An item name can have at most 200 characters.'),
     ).toBeVisible();
-    await expect(nameInput(page, 'milk')).toBeVisible();
-    await expect(nameInput(page, 'milk')).toHaveAttribute(
+    await expect(nameInput(page, 'Milk')).toBeVisible();
+    await expect(nameInput(page, 'Milk')).toHaveAttribute(
       'aria-invalid',
       'true',
     );
-    await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
+    await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
   });
 
-  test('a 200-character name is accepted and stored', async ({ page }) => {
+  test('a 200-character name is accepted and stored', async ({
+    page,
+  }, testInfo) => {
     // Given
-    const longName = 'a'.repeat(200);
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
-    await openRenameWithKeyboard(page, 'milk');
+    const typedName = 'a'.repeat(200);
+    const longName = `A${'a'.repeat(199)}`;
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
+    await openRenameWithKeyboard(page, 'Milk');
 
     // When
-    await nameInput(page, 'milk').fill(longName);
+    await nameInput(page, 'Milk').fill(typedName);
     await page.keyboard.press('Enter');
 
     // Then
@@ -290,11 +292,11 @@ test.describe('Rename an item from its menu: name length @TEST', () => {
 test.describe('Rename an item from its menu: unchanged name @TEST', () => {
   test('saving the same name closes the editor and sends no edit', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Rename');
-    await addItem(page, 'milk');
-    await expectSynced(page, [{ name: 'milk', crossedOff: false }]);
+    await startWithList(page, syncPair(testInfo).sam, 'Rename');
+    await addItem(page, 'Milk');
+    await expectSynced(page, [{ name: 'Milk', crossedOff: false }]);
     const edits: Request[] = [];
     page.on('request', (request) => {
       if (request.method() !== 'PUT' || !request.url().includes('/items/')) {
@@ -305,35 +307,35 @@ test.describe('Rename an item from its menu: unchanged name @TEST', () => {
     });
 
     // When
-    await openRenameWithKeyboard(page, 'milk');
+    await openRenameWithKeyboard(page, 'Milk');
     await page.keyboard.press('Enter');
 
     // Then
-    await expect(nameInput(page, 'milk')).toHaveCount(0);
-    await expect(crossOffButton(page, 'milk')).toBeFocused();
+    await expect(nameInput(page, 'Milk')).toHaveCount(0);
+    await expect(crossOffButton(page, 'Milk')).toBeFocused();
     await expect.poll(() => outboxSize(page)).toBe(0);
 
     // When
-    await openRenameWithKeyboard(page, 'milk');
+    await openRenameWithKeyboard(page, 'Milk');
     await page.keyboard.type('  milk ');
     await page.keyboard.press('Enter');
 
     // Then
-    await expect(nameInput(page, 'milk')).toHaveCount(0);
-    await expect(crossOffButton(page, 'milk')).toBeFocused();
+    await expect(nameInput(page, 'Milk')).toHaveCount(0);
+    await expect(crossOffButton(page, 'Milk')).toBeFocused();
     await expect.poll(() => outboxSize(page)).toBe(0);
 
     // When a real rename proves the request observer works
-    await openRenameWithKeyboard(page, 'milk');
+    await openRenameWithKeyboard(page, 'Milk');
     await page.keyboard.type('oat milk');
     await page.keyboard.press('Enter');
 
     // Then only that rename reached the server
-    await expect(crossOffButton(page, 'oat milk')).toBeFocused();
-    await expectSynced(page, [{ name: 'oat milk', crossedOff: false }]);
+    await expect(crossOffButton(page, 'Oat Milk')).toBeFocused();
+    await expectSynced(page, [{ name: 'Oat Milk', crossedOff: false }]);
     expect(edits).toHaveLength(1);
     expect(edits[0]!.postDataJSON()).toMatchObject({
-      changes: { name: 'oat milk' },
+      changes: { name: 'Oat Milk' },
     });
   });
 });
@@ -351,7 +353,7 @@ test.describe('Rename an item from its menu: deleted by another member @TEST', (
     const listName = await startWithList(page, samMember, 'Remote delete');
     await seedItems(
       page,
-      ['apples', 'bananas', 'cherries']
+      ['Apples', 'Bananas', 'Cherries']
         .slice(0, itemCount)
         .map((name) => ({ name })),
     );
@@ -401,7 +403,7 @@ test.describe('Rename an item from its menu: deleted by another member @TEST', (
 
     // Then
     await expect(crossOffButton(page, target)).toHaveCount(0);
-    await expect(crossOffButton(page, 'typed but never saved')).toHaveCount(0);
+    await expect(crossOffButton(page, 'Typed But Never Saved')).toHaveCount(0);
     await expect
       .poll(async () => (await serverItems(page)).map(({ name }) => name))
       .toEqual([order[0]!, order[2]!].sort());
@@ -459,13 +461,13 @@ test.describe('Rename an item from its menu: deleted by another member @TEST', (
 test.describe('Rename an item from its menu: accessibility and layout @TEST', () => {
   test('the open menu and the open editor have no axe violations', async ({
     page,
-  }) => {
+  }, testInfo) => {
     // Given
-    await startWithList(page, sam, 'Axe rename');
-    await addItem(page, 'milk');
+    await startWithList(page, syncPair(testInfo).sam, 'Axe rename');
+    await addItem(page, 'Milk');
 
     // When
-    await itemActionsButton(page, 'milk').click();
+    await itemActionsButton(page, 'Milk').click();
     await expect(renameButton(page)).toBeVisible();
 
     // Then
@@ -473,13 +475,13 @@ test.describe('Rename an item from its menu: accessibility and layout @TEST', ()
 
     // When
     await renameButton(page).click();
-    await expectWholeNameSelected(nameInput(page, 'milk'));
+    await expectWholeNameSelected(nameInput(page, 'Milk'));
 
     // Then
     await expectNoAxeViolations(page);
 
     // When
-    await nameInput(page, 'milk').fill('');
+    await nameInput(page, 'Milk').fill('');
     await page.keyboard.press('Enter');
     await expect(alertWith(page, 'Enter an item name.')).toBeVisible();
 
@@ -493,15 +495,15 @@ test.describe('Rename an item from its menu: accessibility and layout @TEST', ()
   ]) {
     test(`the menu and the editor stay reachable without horizontal scrolling at ${viewport.label}`, async ({
       page,
-    }) => {
+    }, testInfo) => {
       // Given
       const name =
-        'Organic extra virgin olive oil, cold pressed, one litre bottle, family size';
+        'Organic Extra Virgin Olive Oil, Cold Pressed, One Litre Bottle, Family Size';
       await page.setViewportSize({
         width: viewport.width,
         height: viewport.height,
       });
-      await startWithList(page, sam, 'Layout rename');
+      await startWithList(page, syncPair(testInfo).sam, 'Layout rename');
       await addItem(page, name);
       const withinViewport = async (control: Locator) => {
         await control.scrollIntoViewIfNeeded();

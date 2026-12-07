@@ -293,7 +293,7 @@ describe('ItemRow rename from the menu', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(onRename).toHaveBeenCalledWith(item, 'Oat milk');
+    expect(onRename).toHaveBeenCalledWith(item, 'Oat Milk');
     expect(
       screen.getByRole('button', { name: 'Cross off Oat milk' }),
     ).toHaveFocus();
@@ -331,6 +331,25 @@ describe('ItemRow rename from the menu', () => {
     },
   );
 
+  it('does not rename when the typed text equals the saved name apart from spacing', async () => {
+    const { user, onRename } = setup();
+    const input = await openRename(user, 'Milk');
+    await user.clear(input);
+    await user.type(input, '  Milk {Enter}');
+
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the typed lower-case text title-cases to the saved name', async () => {
+    const { user, onRename } = setup();
+    const input = await openRename(user, 'Milk');
+    await user.clear(input);
+    await user.type(input, 'milk{Enter}');
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
   it('still renames when only the case changes', async () => {
     const { user, onRename } = setup();
     const input = await openRename(user, 'Milk');
@@ -363,7 +382,7 @@ describe('ItemRow rename from the menu', () => {
     expect(onRename).not.toHaveBeenCalled();
 
     await attempt('a'.repeat(200));
-    expect(onRename).toHaveBeenCalledWith(item, 'a'.repeat(200));
+    expect(onRename).toHaveBeenCalledWith(item, `A${'a'.repeat(199)}`);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -526,7 +545,7 @@ describe('ItemRow favourite', () => {
     const input = screen.getByRole('textbox');
     await user.clear(input);
     await user.type(input, 'Oat milk{Enter}');
-    expect(onRename).toHaveBeenCalledWith(favourite, 'Oat milk');
+    expect(onRename).toHaveBeenCalledWith(favourite, 'Oat Milk');
     expect(onRename.mock.calls[0]![0].favorite).toBe(true);
   });
 });

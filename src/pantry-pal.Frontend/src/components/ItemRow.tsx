@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { displayName } from '@pantry-pal/shared';
+import { displayName, isNameChange, titleCaseName } from '@pantry-pal/shared';
 import type { ItemTransferAction, ListItem } from '@pantry-pal/shared';
 import type { DestinationList, ItemLock } from '../hooks/useTransfers';
 import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
@@ -172,8 +172,10 @@ export function ItemRow({
       return;
     }
     setError(null);
-    const next = displayName(name);
-    if (next !== item.name) await onRename(item, next);
+    // Only a typed difference from the stored text is a rename; it is sent title-cased.
+    if (isNameChange(item.name, displayName(name))) {
+      await onRename(item, titleCaseName(name));
+    }
     closeEditor();
   };
 

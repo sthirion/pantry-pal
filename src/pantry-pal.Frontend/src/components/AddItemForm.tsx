@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { displayName } from '@pantry-pal/shared';
+import { titleCaseName } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
 import { useSuggestionPool } from '../hooks/useSuggestionPool';
 import {
@@ -67,7 +67,7 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
     onHighlight(null);
     const existing = findItemByName(rawName, items);
     if (existing === undefined) {
-      await onAdd(displayName(rawName));
+      await onAdd(titleCaseName(rawName));
     } else if (existing.crossedOffAt !== null) {
       await onRestore(existing);
     } else {
