@@ -52,9 +52,13 @@ Run each command on its own (no `&&` or `;` chaining) — they match the termina
 
 Never force-push.
 
+**Lint preflight** — before staging or committing, run the **Lint** command for every stack touched. Stop and report if lint/Prettier fails or dependencies are missing so lint cannot run. Never commit or push an unlinted change.
+
+**Mandatory lint preflight** — before `git add`, `git commit`, `git push`, or PR creation, run the **Lint** command for every stack touched. All lint/Prettier checks must pass. If lint fails or cannot run because dependencies are missing, stop and report; never commit or publish a branch with an unverified lint gate. Do not use `--fix` to conceal a failure.
+
 ### Step 1: Compose the PR Body
 
-Follow `.github/skills/pr-create/SKILL.md` for the title convention, body sections, and the 2400-character budget. Write the body to `.github/memorybank/stories/<storyId>/pr-body.md` (gitignored — never committed) with the file-edit tools — never with a terminal heredoc or `Set-Content`, which prompt for approval. Use the file-edit tools only for that file. Do **not** add a "Changes" / file list section or restate the story's acceptance criteria — the PR's Files view shows every change, and `scm.mjs pr-create` links the work item for you. When the task includes a **Review guide**, put its lines first under Testing Notes, word for word; shorten your own summary, not the guide, to stay within the budget.
+Follow `.github/skills/pr-create/SKILL.md` for the title convention, body sections, and the 2400-character budget. First run `node .github/scripts/test/test.mjs list --scope created --out .github/memorybank/stories/<storyId>/tests-added.md` (auto-approved) for the **Tests Added** section the skill describes. Write the body to `.github/memorybank/stories/<storyId>/pr-body.md` (gitignored — never committed) with the file-edit tools — never with a terminal heredoc or `Set-Content`, which prompt for approval. Use the file-edit tools only for that file. Do **not** add a "Changes" / file list section or restate the story's acceptance criteria — the PR's Files view shows every change, and `scm.mjs pr-create` links the work item for you. When the task includes a **Review guide**, put its lines first under Testing Notes, word for word; shorten your own summary, not the guide, to stay within the budget.
 
 `<storyId>` is the id passed in the task, or (standalone) parsed from the current branch name `feature/<storyId>-...`.
 

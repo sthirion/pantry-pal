@@ -11,3 +11,6 @@ scratchpad/
 # New files under .github stay local; files already tracked there are unaffected. Workflows are still picked up.
 .github/*
 !.github/workflows/
+
+# Claude Code personal settings
+.claude/settings.local.json

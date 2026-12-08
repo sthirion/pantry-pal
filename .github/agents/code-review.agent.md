@@ -32,12 +32,6 @@ handoffs:
   - label: Address Frontend Feedback
     agent: code-frontend
     prompt: Address the code review feedback above in the frontend implementation. Fix all MUST items before creating a PR.
-  - label: Register API Test Cases in the ticket tracker
-    agent: test-api
-    prompt: The code review is approved. Please register tracker test cases for the new/changed integration tests above. Ask the user for permission before creating.
-  - label: Register E2E Test Cases in the ticket tracker
-    agent: test-e2e
-    prompt: The code review is approved. Please register tracker test cases for the new/changed E2E tests above. Ask the user for permission before creating.
   - label: Create Pull Request
     agent: pr-create
     prompt: Create a pull request for the reviewed and approved changes above.
@@ -69,7 +63,7 @@ When the task says you are running as a subagent of `@story`:
 - Review only the scope the task names: application code and unit tests, or test code.
 - You may run in parallel with `@test-review`; judge test-code quality, not test adequacy.
 - Take the change set from the `changed-files.md` file listed under **Artifacts** in the Handoff Context (see **Step 1**).
-- Do not post PR threads, do not use handoffs, and skip **Post-Review: Tracker Test Case Registration**.
+- Do not post PR threads, do not use handoffs, and skip **Post-Review: Next Step**.
 - For application-code scope, add an **AC implementation check**: break each acceptance criterion in the story plan into its concrete constraints (each rule, limit, status code, state transition), and cite the file:line that enforces each one. A constraint with no enforcing code is Must Fix; partial enforcement is Must Fix with the gap named. Proving the behavior works is the tests' job — you prove the code for it exists. Fill in the **AC Implementation** table in the report.
 - Never estimate coverage. Report the number the implementing agent measured, or "not measured".
 - Run the regression check (**Step 2b**): the impacted `unit` and `integration` suites (or `frontend`) for application-code scope; no test run for test-code scope (see Step 2b), and never E2E.
@@ -134,6 +128,9 @@ Run the tests the change impacts to confirm it broke nothing: the implementing a
   - A lint or type error in changed code → **Must Fix**; lint findings in files the change did not touch are notes.
   - An audit finding in a dependency the change added or upgraded → **Must Fix**; any other audit finding is a note.
 - If a suite cannot run (missing environment, tooling error), report "not run" with the reason — never report it as passed.
+- Exit 4 (no tests selected) and exit 3 (tool missing) are not success evidence. A gate can advance only after the suite is runnable in the current worktree and exits 0, or after a documented pre-existing/non-change failure with confidence LOW.
+- Exit code 4 (`no tests selected`), exit code 3 (`tooling missing`), or an empty/none/unsupported regression run is **not evidence of pass**. A gate cannot advance until the relevant suite is runnable and returns 0, or an explicit pre-existing/non-change failure is documented with confidence LOW.
+- Do not accept a lint/Prettier run that was not actually run in the current worktree or reported as unavailable. A missing dependency or empty test selection is a Must Fix evidence gap for application-code gates.
 
 ### Step 2c: Drift Check
 
@@ -211,16 +208,9 @@ Format each thread's `body` as:
 
 Only post Must Fix and Should Fix items as PR threads. Keep Consider items in the local report.
 
-## Post-Review: Tracker Test Case Registration
+## Post-Review: Next Step
 
-After the review verdict is **APPROVED** or **APPROVED WITH SUGGESTIONS** (and all Must Fix items are resolved):
-
-1. Check if the change includes **new or modified integration tests** or **E2E tests** (see `.github/project-config.md` for test project locations).
-2. If yes, **remind the user** that tracker test cases should be registered before creating the PR.
-3. Offer the appropriate handoff:
-   - **"Register API Test Cases"** → hands off to `@test-api`
-   - **"Register E2E Test Cases"** → hands off to `@test-e2e`
-4. After test case registration (or if no tests were added), proceed with **"Create Pull Request"** → `@pr-create`.
+After the review verdict is **APPROVED** or **APPROVED WITH SUGGESTIONS** (and all Must Fix items are resolved), proceed with **"Create Pull Request"** → `@pr-create`.
 
 ## Ticket Tracker Context
 
