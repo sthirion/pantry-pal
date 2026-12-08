@@ -108,7 +108,7 @@ Read `.github/skills/test-runner/SKILL.md`, then run only the tests you wrote or
 
 To iterate on one failing test, add `--filter "<test name>"`. Never run the whole suite or a stack test command directly. Fix all failures before handing off to code review.
 
-Before you return, run your stack's **Format** command from `.github/project-config.md` on the files you changed (list them explicitly; never a folder or `.`), when one is listed, so only formatted files reach review.
+Before you return, run your stack's **Format** command from `.github/project-config.md` on the files you changed (list them explicitly; never a folder or `.`), when one is listed, so only formatted files reach review. Then run the stack's **Lint** command and stop on any changed-code ESLint or Prettier failure. Never hand off unlinted test code.
 
 ## Test Structure Convention
 

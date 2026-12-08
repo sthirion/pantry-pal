@@ -39,6 +39,17 @@ The body you write (everything passed via `--body-file`) is capped at **2400 cha
 
 In a `@story` run, the task includes a **Review guide**: put its lines first under Testing Notes, word for word, and shorten your own summary, not the guide, to stay within the budget. Otherwise Testing Notes are only for non-obvious testing.
 
+## Version Bump
+
+The app version lives only in the root `package.json` (the workspace packages stay at `0.0.0`). Bump it in the same commit as the code, and mirror it in the root `package-lock.json` (the top-level `version` and the `""` package entry):
+
+- `fix` (bug fix): patch, e.g. `1.20.0` to `1.20.1`
+- `feat` (new feature): minor, e.g. `1.20.1` to `1.21.0`
+- Never bump the major version without asking the user
+- `chore`, `test`, `refactor` and docs-only changes: no bump
+
+Mention the new version in the PR summary (for example "Patch release 1.20.1").
+
 ## Title Format
 
 `[type]: concise description` — where type is `feat`, `fix`, `test`, `refactor`, or `chore`.

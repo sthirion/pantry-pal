@@ -158,7 +158,7 @@ Read `.github/skills/test-runner/SKILL.md`, then run only the specs you wrote or
 
 A spec that fails in any repetition is flaky: fix it and run again; never raise retries or timeouts to hide it. Report the repetitions and any flaky spec you fixed. To iterate on one failing test, add `--filter "<test title or @tag>"`. Never run the whole suite or a stack test command directly. E2E coverage is not measured, so there is no coverage to report. Fix all failures before handing off to code review.
 
-Before you return, run your stack's **Format** command from `.github/project-config.md` on the files you changed (list them explicitly; never a folder or `.`), when one is listed, so only formatted files reach review.
+Before you return, run your stack's **Format** command from `.github/project-config.md` on the files you changed (list them explicitly; never a folder or `.`), when one is listed, so only formatted files reach review. Then run the stack's **Lint** command and stop on any changed-code ESLint or Prettier failure. Never hand off unlinted E2E code.
 
 ## Ticket Tracker Context
 

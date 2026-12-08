@@ -434,6 +434,13 @@ After each gated phase, invoke the reviewer subagent(s) with the same Handoff Co
 | 2 | REFINE | As 3 — but if this phase was already retried once, escalate instead |
 | 1 | REJECT | Stop and escalate |
 
+**Lint/build/test evidence gate.** Before advancing a gated implementation or PR, require:
+- Implementer build (when configured) PASS
+- Implementer lint PASS
+- Implementer unit tests relevant to changed behavior PASS
+- Code-review impacted unit/integration/frontend suites PASS, or a documented explicit pre-existing/non-change failure with confidence LOW
+- Exit code 4 (no tests selected) or exit code 3 (tooling/dependency missing) is not PASS and is Must Fix evidence until rerun in a usable worktree
+
 **Change set.** Before invoking the reviewers of a gate, run the **Change set for a review gate** command from **Git Operations** and list `.github/memorybank/stories/{storyId}/changed-files.md` under **Artifacts** in the Handoff Context. Nothing is committed until `pr-create`, so reviewers get the change set from this file (committed, uncommitted and untracked work), never from raw git or search. Run it again before every re-review after a REFINE.
 
 **Two reviewers per gate (phases 2 and 4).** Invoke both reviewers in the same response so

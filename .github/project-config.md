@@ -216,3 +216,4 @@ under `.github/instructions/` with an `applyTo` glob, rather than listing them a
 - No paid services: every dependency must be open source and self-hostable.
 - Node.js 22 everywhere (`.nvmrc`, CI, production server); `better-sqlite3` is a native module, so do not mix major versions.
 - Every table carries a `household_id` so multi-family support needs no schema rewrite.
+- App version: the root `package.json` is the single source of truth (workspace packages stay at `0.0.0`). Every PR that changes behavior bumps it in the same commit, with the root `package-lock.json` mirrored: patch for `fix`, minor for `feat`, never major without asking. See the `pr-create` skill.
