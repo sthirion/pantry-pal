@@ -166,3 +166,7 @@ The back icon uses [Font Awesome Free](https://fontawesome.com/) by Fonticons,
 Inc., licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The [Font Awesome Free license](src/pantry-pal.Frontend/public/licenses/font-awesome-free.txt)
 is also included in the deployed app under `/licenses/`.
+
+## License
+
+[MIT](LICENSE)
