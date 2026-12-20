@@ -35,9 +35,36 @@ The body you write (everything passed via `--body-file`) is capped at **2400 cha
 
 - Unit: 42/42 passing
 - Integration: 8/8 passing
+
+## Tests Added
+
+| Suite | File | Test |
+| --- | --- | --- |
+| integration | `src/items.spec.ts` | Items API › POST /items › rejects a duplicate name |
 ```
 
 In a `@story` run, the task includes a **Review guide**: put its lines first under Testing Notes, word for word, and shorten your own summary, not the guide, to stay within the budget. Otherwise Testing Notes are only for non-obvious testing.
+
+## Version Bump
+
+The app version lives only in the root `package.json` (the workspace packages stay at `0.0.0`). Bump it in the same commit as the code, and mirror it in the root `package-lock.json` (the top-level `version` and the `""` package entry):
+
+- `fix` (bug fix): patch, e.g. `1.20.0` to `1.20.1`
+- `feat` (new feature): minor, e.g. `1.20.1` to `1.21.0`
+- Never bump the major version without asking the user
+- `chore`, `test`, `refactor` and docs-only changes: no bump
+
+Mention the new version in the PR summary (for example "Patch release 1.20.1").
+
+## Tests Added
+
+List the tests this change adds or modifies, so the PR records what is covered (the tracker has no test cases, so this is the traceability record). Generate the list; never type it:
+
+```text
+node .github/scripts/test/test.mjs list --scope created --out .github/memorybank/stories/<storyId>/tests-added.md
+```
+
+It reads the test titles from the changed test files of every suite (no tests run) and writes a markdown table. Exit 4 means no test files changed: omit the section. Paste the table under `## Tests Added` when it fits the budget; otherwise write one line per test file instead (`` `src/items.spec.ts` — 6 tests ``). The table never replaces the Testing Notes results.
 
 ## Title Format
 

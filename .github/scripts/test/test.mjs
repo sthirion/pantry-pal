@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // test.mjs - the one deterministic way agents run tests. Same flags, same output, every time.
 //   node test.mjs <suite> --scope created|related|impacted|all [--repeat <2-5>] [--coverage] [--filter <expr>] [--base <ref>] [--json]
+//   node test.mjs list [<suite>...] --scope created|all [--format md|csv|json] [--base <ref>] [--out <file>]
 // Suites live in scripts/test/suites/<suite>.json (user-owned); each names a runner adapter in
 // scripts/test/runners/<runner>.mjs (provided by the stack module). Agents read the short summary,
 // never the raw log or the coverage XML.
@@ -12,11 +13,16 @@ import { parseArgs, UsageError } from '../adlc-lib/args.mjs';
 import { runFixedCommand, runCapture } from '../adlc-lib/exec.mjs';
 import { getChangedFiles, changedLinesFor, matchesAny, normalizePath } from '../adlc-lib/changed-files.mjs';
 import { diffCoverage, renderCoverage } from '../adlc-lib/coverage.mjs';
+import { parseTests, renderInventory } from '../adlc-lib/test-inventory.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const EXIT = Object.freeze({ PASS: 0, FAIL: 1, USAGE: 2, MISSING: 3, NOTHING_SELECTED: 4, TIMEOUT: 5 });
 const SCOPES = ['created', 'related', 'impacted', 'all'];
+const LIST_SCOPES = ['created', 'all'];
+const LIST_FORMATS = ['md', 'csv', 'json'];
+// --out writes the inventory next to the story's other run-time files only.
+const LIST_OUT_RE = /^\.github\/memorybank\/stories\/[\w.-]+\/[\w.-]+\.(?:md|csv|json)$/;
 const REPEAT_RE = /^[2-5]$/;
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 /** The working directory with the casing the file system reports. Some shells start node in `c:\...` (lower-case
@@ -48,7 +54,15 @@ Usage:
   --filter <expr>   narrow further, e.g. to one failing test
   --base <ref>      branch the work started from (default: main)
 
-Exit codes: 0 pass, 1 failures (including flaky tests), 2 usage/config (including --repeat on a runner without it), 3 runner or tool missing, 4 no tests selected, 5 timeout`;
+Exit codes: 0 pass, 1 failures (including flaky tests), 2 usage/config (including --repeat on a runner without it), 3 runner or tool missing, 4 no tests selected, 5 timeout
+
+  node test.mjs list [<suite>...] --scope created|all [--format md|csv|json] [--base <ref>] [--out <file>]
+
+  Lists the tests (describe path and title) in the suites' test files, read from the source
+  without running anything: --scope created for the test files this work added or changed (the
+  PR's "Tests added" section), --scope all for every test file. Without suite names it lists every
+  suite. --out writes to .github/memorybank/stories/<id>/<name>.md|csv|json instead of printing.
+  Exit codes: 0 listed, 2 usage, 4 no tests found`;
 
 async function defaultLoadSuite(name) {
   const file = path.join(__dirname, 'suites', `${name}.json`);
@@ -61,6 +75,14 @@ async function defaultLoadSuite(name) {
       throw new UsageError(`unknown suite "${name}". Available: ${available.join(', ') || '(none; select a stack module that provides test suites)'}`);
     }
     throw new UsageError(`suite "${name}" is not valid JSON: ${err.message}`);
+  }
+}
+
+async function defaultListSuites() {
+  try {
+    return (await readdir(path.join(__dirname, 'suites'))).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
+  } catch {
+    return [];
   }
 }
 
@@ -107,10 +129,85 @@ function render(summary, json) {
   return lines.join('\n');
 }
 
+/** `test.mjs list`: a human-readable inventory of the tests, read statically from the files. */
+export async function list(argv, {
+  cwd = process.cwd(), exec = runFixedCommand, loadSuite = defaultLoadSuite, listSuites = defaultListSuites,
+  log = console.log, logErr = console.error,
+} = {}) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs(argv, {
+      scope: { type: 'string' }, format: { type: 'string' }, base: { type: 'string' }, out: { type: 'string' },
+    }));
+    if (!LIST_SCOPES.includes(values.scope)) throw new UsageError(`list: --scope is required: ${LIST_SCOPES.join(' | ')}`);
+    if (values.format !== undefined && !LIST_FORMATS.includes(values.format)) throw new UsageError(`list: --format must be ${LIST_FORMATS.join(' | ')}`);
+    if (values.out !== undefined && !LIST_OUT_RE.test(normalizePath(values.out))) throw new UsageError('list: --out must be .github/memorybank/stories/<id>/<name>.md|csv|json');
+    for (const name of positionals) if (!NAME_RE.test(name)) throw new UsageError(`list: invalid suite name "${name}"`);
+  } catch (err) {
+    if (err instanceof UsageError) { logErr(`test.mjs: ${err.message}`); return EXIT.USAGE; }
+    throw err;
+  }
+
+  const names = positionals.length > 0 ? positionals : await listSuites();
+  let candidates;
+  try {
+    if (values.scope === 'created') {
+      const changed = await getChangedFiles(exec, { base: values.base ?? 'main' });
+      candidates = [...changed.files.keys()];
+    } else {
+      candidates = [];
+      for (const args of [['ls-files'], ['ls-files', '--others', '--exclude-standard']]) {
+        const r = await exec('git', args);
+        for (const l of (r?.stdout ?? '').split(/\r?\n/)) if (l.trim()) candidates.push(normalizePath(l.trim()));
+      }
+    }
+  } catch (err) {
+    logErr(`test.mjs: ${err.message}`);
+    return EXIT.USAGE;
+  }
+
+  const rows = [];
+  const seen = new Set();
+  for (const name of names) {
+    let suite;
+    try {
+      suite = await loadSuite(name);
+    } catch (err) {
+      if (err instanceof UsageError) { logErr(`test.mjs: ${err.message}`); return EXIT.USAGE; }
+      throw err;
+    }
+    for (const file of candidates.filter((f) => matchesAny(suite.testFileGlobs ?? [], f)).sort()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      let source;
+      try { source = await readFile(path.join(cwd, file), 'utf8'); } catch { continue; } // deleted in this change
+      for (const t of parseTests(file, source)) rows.push({ suite: name, file, ...t });
+    }
+  }
+
+  if (rows.length === 0) {
+    log(`RESULT NONE no tests found in ${values.scope === 'created' ? 'the test files this work added or changed' : 'the test files'} of: ${names.join(', ') || '(no suites)'}`);
+    return EXIT.NOTHING_SELECTED;
+  }
+  const text = renderInventory(rows, values.format ?? 'md');
+  if (values.out) {
+    const dest = path.join(cwd, values.out);
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, `${text}\n`);
+    log(`WROTE ${normalizePath(values.out)} (${rows.length} tests in ${new Set(rows.map((r) => r.file)).size} files)`);
+  } else {
+    log(text);
+  }
+  return EXIT.PASS;
+}
+
 export async function run(argv, {
   cwd = canonicalCwd(), exec = runFixedCommand, capture = runCapture,
   loadSuite = defaultLoadSuite, loadRunner = defaultLoadRunner, log = console.log, logErr = console.error,
+  listSuites = defaultListSuites,
 } = {}) {
+  if (argv[0] === 'list') return list(argv.slice(1), { cwd, exec, loadSuite, listSuites, log, logErr });
   let values;
   let positionals;
   try {

@@ -352,7 +352,7 @@ Otherwise, follow the D11 create flow:
 
 ### Creating a Bug
 
-When the user asks you to log a bug (phrases like "create a bug", "log a defect", "file a bug"), read `.github/skills/ado-create-bug/SKILL.md` (or your tracker's equivalent create-bug skill) for content conventions (severity/priority defaults, repro-steps format, accessibility bug details). Project/tracker defaults come from `.github/scripts/tracker/tracker.config.json` and are resolved automatically by the script — **do not ask for project, org, or area path**.
+When the user asks you to log a bug (phrases like "create a bug", "log a defect", "file a bug"), read `.github/skills/gh-create-issue/SKILL.md` for content conventions (severity/priority defaults, repro-steps format, accessibility bug details). Project/tracker defaults come from `.github/scripts/tracker/tracker.config.json` and are resolved automatically by the script — **do not ask for project, org, or area path**.
 
 **Before creating**, use `vscode_askQuestions` to collect the following — only ask what is not already provided by the user:
 

@@ -118,9 +118,9 @@ Begin the autonomous story workflow. Every phase is delegated to a subagent and 
 
 | Flag     | Role                  | Phases executed                                                                                              |
 | -------- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `--full` | Full flow (exception) | Requirements → implementation (parallel gate) → tests (parallel gate) → test-case registration → PR          |
+| `--full` | Full flow (exception) | Requirements → implementation (parallel gate) → tests (parallel gate) → PR          |
 | `--dev`  | Developer             | Requirements → implementation (parallel gate) → draft PR → **stop**                                          |
-| `--qe`   | QE                    | Go to the story branch → tests (parallel gate) → test-case registration → PR (ready)                         |
+| `--qe`   | QE                    | Go to the story branch → tests (parallel gate) → PR (ready)                         |
 
 The role flag is optional. Without one (including a bare work item ID) the role is inferred from the story plan — see step 1. `--full` is never inferred; it runs only when typed, and an explicit flag always wins.
 
@@ -294,7 +294,6 @@ Full text: `requirements.md` in this folder. Keep only this summary here.
 <!-- [ ] E2E tests written            ← include for frontend or full-stack scope -->
 
 [ ] Code reviewed (test code) ← omit entirely if no integration/E2E tests apply; ticked when the phase 4 gate approves
-[ ] Test cases registered (or skipped) ← omit entirely if no integration/E2E tests apply
 [ ] PR ready
 
 ## Review Gate Status
@@ -342,12 +341,6 @@ Everything between these checkpoints runs without pausing. Use `vscode/askQuesti
 3. **Set-aside changes cannot be moved or restored**: a switch blocked by local changes, a stash that is not this story's on top, or a pop conflict. Show the stash name and the commands to finish by hand; never drop the stash.
 4. **Blocking open questions** returned by a subagent that you cannot answer from the story, the plan, or the codebase; no story branch for `--qe` or `/resume`, several story branches, or origin unreachable; the story changed mid-run in a way that affects scope (see **Re-fetching `context.md`**); `--qe` started while the plan shows implementation incomplete, or an explicit `--dev` started while the plan shows the dev phase complete.
 5. **Human Escalation** (see below).
-6. **Test-case registration** (phase 5; only for scopes with integration or E2E tests). After the phase 4 gate approves, run the `--dry-run` command in **Test-case registration** below for each `tracker-testcases-<api|e2e>.json` the test agents wrote, then ask with `vscode/askQuestions`. Show the preview table and the suite name (from `memorybank/project-info.md`). Options: **Register**, **Change suite**, **Skip**.
-   - **Register**: run the `--expect-hash` command with the hash from the preview. Record the created test case IDs in the plan.
-   - **Change suite**: ask for the suite ID, then run `--dry-run` again with it and ask again.
-   - **Skip**: record the skip in the plan.
-
-   This approval is the human gate for the story-scoped, auto-approved `testcase create` commands. Never run the `--expect-hash` command without it.
 
 ---
 
@@ -364,7 +357,7 @@ You are running as a subagent of @story. Work autonomously:
 - Read `.github/skills/agent-handoff/SKILL.md` (Subagent Mode) first.
 - Do not ask the user questions and do not use handoffs — list anything you cannot resolve under "Open Questions".
 - Do not write to the ticket tracker, and do not commit or push (unless the task below says so).
-- Write only the files this task covers. Under `.github/memorybank/stories/{storyId}/` that means only the files the task names (for example `tracker-testcases-<api|e2e>.json`).
+- Write only the files this task covers. Under `.github/memorybank/stories/{storyId}/` that means only the files the task names.
 - Run one terminal command per call: no `;`, `&&` or pipes. Run tests only with `node .github/scripts/test/test.mjs`.
 
 ## Task
@@ -398,8 +391,7 @@ After every subagent returns, record its result in the story plan (status checkb
 | 1 | Requirements | `--full`, `--dev` | `requirements` | `requirements-review` | `requirements.md` written by `@requirements`, plus a short summary (AC IDs and titles, Required matrix categories, open questions) and the tracker verdict (**Needed** or **Not needed**). Do not update the tracker story yourself — record the result in the story plan; `@story` decides whether the tracker needs updating and handles it at Human Checkpoint 1. |
 | 2 | Implementation | `--full`, `--dev` | By scope: `code-backend`, `code-frontend` (full-stack: backend first, then frontend), `assistant` (chore) | `code-review` (gate mode, application code + unit tests, runs the unit and integration tests the change impacts via `test.mjs --scope impacted`, plus lint, type-check and audit; no build, no E2E) **and** `test-review` (unit level) — invoked in parallel; none for chore | Files changed, the build result (when the stack builds before tests), unit tests added and their results, measured coverage, mutation results (score + surviving mutants) when enabled, or the `break check:` lines when it is disabled. Pass the mutation results or break checks to `test-review`. |
 | 3 | Draft PR | `--dev` | `pr-create` — commit, push, create a **draft** PR, link the work item; the task includes the **Review guide** | — | PR URL. **Dev flow ends** — apply **Story Plan Cleanup**. |
-| 4 | Tests | `--full`, `--qe` | By scope: `test-api` (backend), `test-e2e` (frontend), both for full-stack — in parallel, see **Full-stack tests**; skip for chore. In subagent mode they write `.github/memorybank/stories/{storyId}/tracker-testcases-<api\|e2e>.json` and never call the tracker. | `test-review` (integration/E2E level) **and** `code-review` (gate mode, integration and E2E test code only; runs no tests and never re-runs E2E, because the test agents ran their own tests, E2E three times; only when a test agent reports changing non-test files it runs `--scope impacted` for those suites) — invoked in parallel | Test files added, test results (E2E: the repetitions and any flaky spec fixed), AC-to-test mapping, the `tracker-testcases-<api\|e2e>.json` file(s), and the proposed suite ID. |
-| 5 | Test-case registration | `--full`, `--qe` | You, at Human Checkpoint 6 — only for scopes with integration or E2E tests | — | Created test case IDs, or the skip, recorded in the plan. See **Test-case registration**. |
+| 4 | Tests | `--full`, `--qe` | By scope: `test-api` (backend), `test-e2e` (frontend), both for full-stack — in parallel, see **Full-stack tests**; skip for chore. | `test-review` (integration/E2E level) **and** `code-review` (gate mode, integration and E2E test code only; runs no tests and never re-runs E2E, because the test agents ran their own tests, E2E three times; only when a test agent reports changing non-test files it runs `--scope impacted` for those suites) — invoked in parallel | Test files added, test results (E2E: the repetitions and any flaky spec fixed), AC-to-test mapping. |
 | 6 | PR | `--full`, `--qe` | `pr-create` — commit, push, create the PR or update the existing draft's title and body, then mark it ready; link the work item; the task includes the **Review guide** | — | PR URL. Apply **Story Plan Cleanup**. |
 
 *Phase 1 runs before Human Checkpoint 1 (which may not fire at all — see **Human Checkpoints**), as part of `/start`/`/resume` steps 6–8 — not after plan confirmation like phases 2–6.*
@@ -434,6 +426,13 @@ After each gated phase, invoke the reviewer subagent(s) with the same Handoff Co
 | 2 | REFINE | As 3 — but if this phase was already retried once, escalate instead |
 | 1 | REJECT | Stop and escalate |
 
+**Lint/build/test evidence gate.** Before advancing a gated implementation or PR, require:
+- Implementer build (when configured) PASS
+- Implementer lint PASS
+- Implementer unit tests relevant to changed behavior PASS
+- Code-review impacted unit/integration/frontend suites PASS, or a documented explicit pre-existing/non-change failure with confidence LOW
+- Exit code 4 (no tests selected) or exit code 3 (tooling/dependency missing) is not PASS and is Must Fix evidence until rerun in a usable worktree
+
 **Change set.** Before invoking the reviewers of a gate, run the **Change set for a review gate** command from **Git Operations** and list `.github/memorybank/stories/{storyId}/changed-files.md` under **Artifacts** in the Handoff Context. Nothing is committed until `pr-create`, so reviewers get the change set from this file (committed, uncommitted and untracked work), never from raw git or search. Run it again before every re-review after a REFINE.
 
 **Two reviewers per gate (phases 2 and 4).** Invoke both reviewers in the same response so
@@ -448,16 +447,6 @@ If any reviewer reports confidence LOW, escalate regardless of rating.
 
 **Full-stack tests (phase 4)**: `test-api` and `test-e2e` write to different projects and run different suites, so invoke both in the same step instead of one after the other. Give each only its own scope in the task and tell it not to edit the other's files. Then run the phase 4 gate once on the combined result. Route Must Fix findings by the folder of the cited file: integration project → `test-api`, E2E project → `test-e2e`, both in the same step when both have findings. Phase 2 stays sequential for full-stack: the frontend builds on the backend. They share one terminal: tell each in its task that the other is running, to act only on the output of its own commands, and never to delete, revert or edit the other's files.
 
-### Test-case registration
-
-Phase 5 registers the integration and E2E tests as tracker test cases for traceability. It runs once the phase 4 gate approves, for each `.github/memorybank/stories/{storyId}/tracker-testcases-<api|e2e>.json` the test agents wrote. The test agents only write these files and propose a suite ID; they never call the tracker.
-
-| Purpose | Command |
-| --- | --- |
-| Preview (no writes) | `node .github/scripts/tracker/tracker.mjs testcase create --input .github/memorybank/stories/{storyId}/tracker-testcases-{api\|e2e}.json --link-to {storyId} --suite {suiteId} --dry-run` |
-| Register (after approval) | `node .github/scripts/tracker/tracker.mjs testcase create --input .github/memorybank/stories/{storyId}/tracker-testcases-{api\|e2e}.json --link-to {storyId} --suite {suiteId} --expect-hash {hash}` |
-
-Run **Preview** for each file and ask at Human Checkpoint 6. The hash covers the target suite, so a changed suite needs a new preview. Register only the files the human approved. The command writes each created test case's `id` and `url` back into the file, and a rerun skips rows that already have an `id`, so a partial failure never creates duplicates. Record the created IDs, or the skip, in the plan and tick **Test cases registered (or skipped)**. Skip this phase for chore scope and for scopes without integration or E2E tests.
 
 ### Retry Policy
 
@@ -495,7 +484,6 @@ Note: integration test and E2E test checkboxes are **only present when the story
 - `[ ] Integration tests written` (backend or full-stack scope)
 - `[ ] E2E tests written` (frontend or full-stack scope)
 - `[ ] Code reviewed (test code)`
-- `[ ] Test cases registered (or skipped)`
 
 **Fully complete state (delete the plan):**
 All checkboxes that are **present** in the status section are `[x]` — including only the test lines that were included for this story's scope.

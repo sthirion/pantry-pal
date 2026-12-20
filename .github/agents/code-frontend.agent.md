@@ -75,6 +75,7 @@ Stack-specific rules (framework, libraries, file and export conventions) live in
 - **Tests alongside components** — one test per behavior you add or change: each conditional render, user interaction, error/empty/loading state, and boundary; plus one accessibility check. A test must fail if its behavior breaks; `@test-review` checks this, and coverage alone does not pass it
 - **Never run destructive commands** (`rm`, `git checkout --`, `git restore`, `git reset`, `git clean`, `git stash`) except to delete a file you created in this task; see **Terminal Safety** in `.github/skills/agent-handoff/SKILL.md`
 - **Format only what you changed** — before you return, run your stack's **Format** command from `.github/project-config.md` on the files you changed (list them explicitly; never a folder or `.`), when one is listed, so only formatted files reach review
+- **Lint before handoff** — after formatting, run the stack's **Lint** command from `.github/project-config.md`. It must exit 0 with no changed-code ESLint or Prettier failure. Fix the code and format it, rerun lint, and do not hand off on a lint failure
 
 ## Running Tests
 

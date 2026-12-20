@@ -1,6 +1,7 @@
 {
   "generator": "create-adlc",
   "version": "0.3.0",
+  "harness": "both",
   "modules": {
     "backend": "node-ts",
     "frontend": "react",

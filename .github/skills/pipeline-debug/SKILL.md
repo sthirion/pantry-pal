@@ -39,7 +39,6 @@ The invoking agent must have these tools registered:
 | `ado/pipelines_build_log` | `list` | List the logs available for a build |
 | `ado/pipelines_build_log` | `get_content` | Retrieve a specific step's log (use its line-range parameters for large logs) |
 | `ado/pipelines_build` | `get_changes` | Get commits associated with the build |
-| `ado/testplan_show_test_results_from_build_id` | — | Get structured test results (test name, error, stack trace) |
 
 ---
 
@@ -78,7 +77,7 @@ Based on the failed step name and any initial error info, categorize into one of
 
 ### If category is `test-failure`:
 
-1. Call `ado/testplan_show_test_results_from_build_id` with `outcomes: ['Failed']`
+1. Fetch the failed test step's log (see the next section) and find the failing tests in the test runner's output
 2. For each failed test, note: test name, error message, stack trace
 3. Search the local codebase for the failing test file
 4. Read the relevant test code and the source code it exercises

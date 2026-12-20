@@ -37,7 +37,8 @@ A soft dependency — agents function without it.
 `create-adlc` writes terminal auto-approve rules to `.vscode/settings.json`
 (`chat.tools.terminal.autoApprove`): the git commands `@story`, `@feature`, and
 `pr-create` use, the build and mutation-test commands of your selected stack, and the test
-runner (`test.mjs`, scopes `created`, `related` and `impacted`; never `all`). If
+runner (`test.mjs`, scopes `created`, `related` and `impacted`; never `all`, with bounded
+`--repeat` values of 2-5). If
 `.vscode/settings.json` already existed, the CLI leaves it untouched and prints the rules
 to merge yourself.
 
@@ -112,7 +113,6 @@ requirements → requirements-review        # each step runs as a subagent;
 code-backend / code-frontend               # REFINE verdicts loop back (max 2 retries)
   → code-review (gate) || test-review (unit)
 test-api || test-e2e → test-review (integration/E2E) || code-review (test code)
-test-case registration                     # you pick the suite: Register / Change suite / Skip
 pr-create                                  # commit, push, PR, link work item
 ```
 
@@ -123,8 +123,7 @@ one go and only runs when typed. `@story` pauses only for:
 approving a tracker story update
 (only when the refined acceptance criteria differ from the tracker; it shows the assumptions and
 open questions behind them), a scope that is still undeterminable after requirements, set-aside
-changes that cannot be moved or restored, blocking open questions, registering test cases in the tracker (when the story has
-integration or E2E tests), and review gate escalations. A story that fails the
+changes that cannot be moved or restored, blocking open questions, and review gate escalations. A story that fails the
 Clarity Gate does not pause: it goes straight into requirements.
 
 ### Full Feature Workflow
@@ -342,17 +341,14 @@ you selected; `scripts/tracker/tracker.config.json` holds your org, project and 
 never overwritten.
 
 ```sh
-node .github/scripts/tracker/tracker.mjs auth-check              # also fetch, search, create, update, comment, link, testcase create
+node .github/scripts/tracker/tracker.mjs auth-check              # also fetch, search, create, update, comment, link
 node .github/scripts/scm/scm.mjs pr-create --title "<t>" --body-file <f.md> --work-items 7
 node .github/scripts/scm/scm.mjs changed-files --lines           # change set for reviewers; local, no sign-in
 node .github/scripts/scm/scm.mjs branch-create feature/7-add-widget   # branch from origin/main; local
 ```
 
 Batch `create` is two steps: a `--dry-run` preview prints a hash, then `--expect-hash <hash>`
-creates exactly what you approved. `testcase create` works the same way and adds `--plan` /
-`--suite` / `--area` to pick the target test suite and area path (the config keeps only the
-defaults); the hash covers the suite and area, so changing either needs a new preview, and
-`--dry-run` needs no sign-in. Created bugs and stories get the configured area
+creates exactly what you approved. Created bugs and stories get the configured area
 path and the current sprint (Azure DevOps).
 
 `scm.mjs changed-files` lists committed, uncommitted and untracked files with their changed line
@@ -369,6 +365,13 @@ summary instead of raw logs.
 
 ```sh
 node .github/scripts/test/test.mjs <suite> --scope created|related|impacted [--repeat <2-5>] [--coverage] [--filter "<expr>"]
+```
+
+To see which tests a change adds, without running anything (the PR's **Tests Added** table, or a
+CSV/JSON export for a test-management tool):
+
+```sh
+node .github/scripts/test/test.mjs list [<suite>...] --scope created|all [--format md|csv|json] [--out .github/memorybank/stories/<id>/tests-added.md]
 ```
 
 - **Suites** (`unit`, `integration`, `frontend`, `e2e`) are JSON files in `.github/scripts/test/suites/`

@@ -1,6 +1,7 @@
 {
   "recommendations": [
     "GitHub.copilot-chat",
+    "anthropic.claude-code",
     "dbaeumer.vscode-eslint",
     "ms-playwright.playwright"
   ]
