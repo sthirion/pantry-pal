@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import type { SyncResponse } from '@pantry-pal/shared';
+import { documentedAck } from '../test/acks';
 import { ApiError } from './apiClient';
 import { clearAllStores, db, getMeta, markResync, setMeta } from './db';
 import { enqueue } from './outbox';
@@ -20,7 +21,7 @@ function makeEngine(handler: Handler) {
   const request = vi.fn(async (path: string, init?: Init) => {
     const result = await handler(path, init);
     if (result instanceof Error) throw result;
-    return result;
+    return result === undefined ? documentedAck(path, init) : result;
   });
   const engine = new SyncEngine({
     request: request as never,
@@ -113,14 +114,14 @@ describe('settling an accepted write', () => {
     changedAt: AT,
   };
   const serverItem = itemRow('server-milk', 'a', 'Milk', { version: 9 });
-  const merged = { item: serverItem, mergedFromId: 'milk' };
+  const merged = { item: serverItem, applied: true, mergedFromId: 'milk' };
 
   it('keeps the entry, rows and later changes when a later change cannot be remapped, then resends it', async () => {
     await enqueueAll(putItem, laterDelete);
     const before = await dump();
     const spy = failWrite(db.outbox, 'put');
     const { engine, request } = makeEngine((path, init) =>
-      init?.method === 'PUT' ? merged : {},
+      init?.method === 'PUT' ? merged : undefined,
     );
 
     await expect(engine.flush()).rejects.toThrow('boom');
@@ -165,6 +166,7 @@ describe('settling an accepted write', () => {
     );
     const { engine } = makeEngine(() => ({
       list: listRow('server-a', 'Market', { version: 9 }),
+      applied: true,
       mergedFromId: 'a',
     }));
 
@@ -174,10 +176,24 @@ describe('settling an accepted write', () => {
   });
 
   const moved = { position: 'a5', movedAt: AT };
-  const listResponse = { list: listRow('a', 'Market', { version: 9 }) };
+  const listResponse = {
+    list: listRow('a', 'Market', { version: 9 }),
+    applied: true,
+  };
   const itemResponse = {
     item: itemRow('milk', 'a', 'Milk', { version: 9 }),
+    applied: true,
   };
+  const moveOutcome = {
+    moveRevision: 'm',
+    version: 9,
+    applied: true,
+    appliedFields: ['position'],
+    conflicts: [],
+    replayed: false,
+  };
+  const listMoveResponse = { ...listResponse, ...moveOutcome, listRevision: 1 };
+  const itemMoveResponse = { ...itemResponse, ...moveOutcome, itemRevision: 1 };
 
   /** A write after the queue removal: the server row, or (with no row) the removal itself. */
   const laterWrite = (response: object) => {
@@ -198,9 +214,12 @@ describe('settling an accepted write', () => {
       },
       listResponse,
     ],
-    [{ id: 'm', kind: 'deleteList', listId: 'a', changedAt: AT }, listResponse],
+    [
+      { id: 'm', kind: 'deleteList', listId: 'a', changedAt: AT },
+      { ...listResponse, applied: false },
+    ],
     [putItem, itemResponse],
-    [laterDelete, itemResponse],
+    [laterDelete, { ...itemResponse, applied: false }],
     [
       {
         id: 'm',
@@ -218,7 +237,7 @@ describe('settling an accepted write', () => {
         baseListRevision: 1,
         ...moved,
       },
-      listResponse,
+      listMoveResponse,
     ],
     [
       {
@@ -229,14 +248,18 @@ describe('settling an accepted write', () => {
         baseItemRevision: 1,
         ...moved,
       },
-      itemResponse,
+      itemMoveResponse,
     ],
   ])('commits and rolls back %o as a whole', async (mutation, response) => {
     await enqueueAll(mutation, unrelated);
     const before = await dump();
     const spy = laterWrite(response);
     const { engine } = makeEngine((path) =>
-      path === '/api/lists/other-list' ? new ApiError(401) : response,
+      path === '/api/lists/other-list'
+        ? new ApiError(401)
+        : 'list' in response || 'item' in response
+          ? response
+          : undefined,
     );
 
     await expect(engine.flush()).rejects.toThrow('boom');
@@ -265,6 +288,13 @@ describe('settling an accepted write', () => {
   };
   const winner = {
     list: listRow('a', 'Market', { version: 9, position: 'c0' }),
+    moveRevision: 'm',
+    listRevision: 1,
+    version: 9,
+    applied: false,
+    appliedFields: [],
+    conflicts: [{ field: 'position', attemptedValue: 'a5', serverValue: 'c0' }],
+    replayed: false,
   };
 
   it('stores the winning row of a lost list move that was pulled while the move was queued', async () => {
@@ -289,7 +319,12 @@ describe('settling an accepted write', () => {
     const { engine } = makeEngine((_path, init) =>
       (init?.body as { moveRevision: string }).moveRevision === 'm2'
         ? new ApiError(401)
-        : winner,
+        : {
+            ...winner,
+            applied: true,
+            appliedFields: ['position'],
+            conflicts: [],
+          },
     );
 
     await engine.flush();

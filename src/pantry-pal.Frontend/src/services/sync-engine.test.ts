@@ -8,6 +8,7 @@ import type {
   ShoppingList,
   SyncResponse,
 } from '@pantry-pal/shared';
+import { documentedAck } from '../test/acks';
 import { ApiError } from './apiClient';
 import { isOnline, reportServerReachable } from './connectivity';
 import {
@@ -43,7 +44,10 @@ beforeEach(async () => {
 const list = (id: string, name = id, version = 1): ShoppingList => ({
   id,
   name,
+  favorite: false,
+  color: null,
   version,
+  listRevision: 1,
   updatedAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null,
 });
@@ -78,7 +82,8 @@ function makeEngine(
       const result = handler(path, init);
       if (result instanceof Error) throw result;
       if (typeof result === 'function') return result(init);
-      return result;
+      // `undefined` stands for the documented success of that request.
+      return result === undefined ? documentedAck(path, init) : result;
     },
   );
   const sleep = vi.fn(async () => undefined);
@@ -104,11 +109,11 @@ describe('flush', () => {
     let inFlight = 0;
     let maxInFlight = 0;
     const { engine, request } = makeEngine(() => undefined);
-    request.mockImplementation(async () => {
+    request.mockImplementation(async (path, init) => {
       maxInFlight = Math.max(maxInFlight, ++inFlight);
       await new Promise((r) => setTimeout(r, 1));
       inFlight--;
-      return undefined;
+      return documentedAck(path, init);
     });
     await engine.flush();
     expect(request.mock.calls.map(([p]) => p)).toEqual([
@@ -1127,7 +1132,7 @@ describe('preserved name batch resilience', () => {
   );
 
   it.each<[string, (names: Names) => unknown]>([
-    ['an empty body', () => undefined],
+    ['a body that is JSON null', () => null],
     ['a body without results', () => ({})],
     ['results that are not a list', () => ({ results: 'added' })],
     ['an empty result list', () => ({ results: [] })],
@@ -1288,7 +1293,10 @@ describe('triggers', () => {
   }
   const settle = () => new Promise((r) => setTimeout(r, 20));
 
-  function start(handler = () => snapshot()) {
+  function start(
+    handler: (path: string) => unknown = (path) =>
+      path.startsWith('/api/sync') ? snapshot() : undefined,
+  ) {
     const { source, listeners } = makeSource();
     const ctx = makeEngine(handler);
     const engine = new SyncEngine({

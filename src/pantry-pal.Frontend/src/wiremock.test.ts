@@ -166,6 +166,6 @@ describe('frontend client against stubbed responses', () => {
   it('resolves the sign-out stub', async () => {
     stubFetch(find('Sign out'));
 
-    await expect(authService.signOut()).resolves.toEqual({ success: true });
+    await expect(authService.signOut()).resolves.toBeUndefined();
   });
 });

@@ -62,6 +62,9 @@ if it fails, the notice stays.
 
 A row with another queued change is not overwritten; a list keeps the fields that are still queued.
 
+Every response is validated as a whole before its transaction starts (`responses.ts`), for settlements, pulls,
+preserved names and the saved-name actions alike. An unreadable one starts no transaction.
+
 ### Sending preserved names
 
 Names kept for suggestions are not in the outbox. The device sends the `pending` rows of `preservedNames` in
@@ -119,6 +122,7 @@ clear the alert. The ids and held creates are written when `resume` next runs (a
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Request, or its response is lost                     | The entry stays queued and is sent again with the same identity. The server may already have committed it; it is not assumed rolled back.                     |
 | Server transaction                                   | Nothing changed on the server; the entry stays queued and is retried.                                                                                         |
+| Unreadable `2xx` response                            | Nothing is written. The entry, names or cursor stay as they were, the sync alert says so, and the request is retried.                                         |
 | Settlement or undo on the device                     | Nothing is written. The entry stays queued, the sync alert offers a retry, and the change is sent again.                                                      |
 | Pull after an undo (offline, `5xx` or a local write) | The marker stays, also across a restart, so every later pull requests a full snapshot. A pull removes only the marker that existed when its request was sent. |
 | Applying a pull                                      | Rows and cursor are unchanged and the alert stays until a later pull is applied.                                                                              |

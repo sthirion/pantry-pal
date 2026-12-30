@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './apiClient';
+import { InvalidResponseError } from './invalidResponse';
 import { notificationService } from './notificationService';
 import {
   clearQueuedPushRemoval,
@@ -232,5 +233,18 @@ describe('flushPushRemovals', () => {
     await flushPushRemovals();
 
     expect(remove).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('an unreadable removal answer', () => {
+  it('keeps the removal queued', async () => {
+    queuePushRemoval('https://push.example/a');
+    vi.spyOn(notificationService, 'removeSubscription').mockRejectedValue(
+      new InvalidResponseError(),
+    );
+
+    await flushPushRemovals();
+
+    expect(queued()).toEqual(['https://push.example/a']);
   });
 });

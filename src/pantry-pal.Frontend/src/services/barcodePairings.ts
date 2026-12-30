@@ -5,6 +5,8 @@ import type {
 } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
 import { db, getMeta } from './db';
+import { expectNoContent, expectResponse } from './invalidResponse';
+import { isPairingResponse } from './responses';
 
 async function householdHeader(): Promise<Record<string, string>> {
   const household = await getMeta<string>('householdId');
@@ -26,9 +28,14 @@ export async function savePairing(input: string, name: string): Promise<void> {
   const barcode = canonical(input);
   const headers = await householdHeader();
   const body: PutBarcodeBody = { name };
-  const response = await apiRequest<PutBarcodePairingResponse>(
-    `/api/barcodes/${barcode}`,
-    { method: 'PUT', body, headers },
+  const response = expectResponse(
+    await apiRequest<unknown>(`/api/barcodes/${barcode}`, {
+      method: 'PUT',
+      body,
+      headers,
+    }),
+    (value): value is PutBarcodePairingResponse =>
+      isPairingResponse(value, barcode),
   );
   await db.barcodes.put(response.pairing);
 }
@@ -41,10 +48,12 @@ export async function removePairing(input: string): Promise<void> {
   const barcode = canonical(input);
   const headers = await householdHeader();
   try {
-    await apiRequest<void>(`/api/barcodes/${barcode}`, {
-      method: 'DELETE',
-      headers,
-    });
+    expectNoContent(
+      await apiRequest<unknown>(`/api/barcodes/${barcode}`, {
+        method: 'DELETE',
+        headers,
+      }),
+    );
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error;
   }

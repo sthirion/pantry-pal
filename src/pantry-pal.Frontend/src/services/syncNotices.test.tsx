@@ -20,6 +20,7 @@ describe('syncNotices', () => {
       droppedStatus: null,
       authRequired: false,
       syncError: false,
+      unreadable: false,
       transferSuccess: null,
     });
   });
@@ -45,6 +46,7 @@ describe('syncNotices', () => {
       droppedStatus: 400,
       authRequired: true,
       syncError: false,
+      unreadable: false,
       transferSuccess: null,
     });
 
@@ -53,6 +55,7 @@ describe('syncNotices', () => {
       droppedStatus: 400,
       authRequired: false,
       syncError: false,
+      unreadable: false,
       transferSuccess: null,
     });
   });

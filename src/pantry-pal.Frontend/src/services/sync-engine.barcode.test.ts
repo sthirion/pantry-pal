@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncResponse } from '@pantry-pal/shared';
+import { documentedAck } from '../test/acks';
 import { ApiError } from './apiClient';
 import { reportServerReachable } from './connectivity';
 import { clearAllStores, db, setMeta } from './db';
@@ -28,7 +29,9 @@ function makeEngine(handler: (path: string, init?: unknown) => unknown) {
   const request = vi.fn(async (path: string, init?: unknown) => {
     const result = handler(path, init);
     if (result instanceof Error) throw result;
-    return result;
+    return result === undefined
+      ? documentedAck(path, init as { method?: string; body?: unknown })
+      : result;
   });
   const sleep = vi.fn(async () => undefined);
   const onAuthRequired = vi.fn();
@@ -139,7 +142,7 @@ describe('replaying a queued pairing', () => {
     await applyScan({ barcode: CODE, name: 'Milk', listId: null, pair: true });
     let calls = 0;
     const { engine, sleep } = makeEngine(() =>
-      ++calls === 1 ? undefined : { pairing: pairing('Milk'), version: 9 },
+      ++calls === 1 ? {} : { pairing: pairing('Milk'), version: 9 },
     );
 
     await engine.flush();

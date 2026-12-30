@@ -91,13 +91,18 @@ function retrySync(): void {
     // A failed refresh leaves the alert up.
     void refreshSuggestions().catch(() => undefined);
   }
-  void syncEngine.sync().catch(reportSyncFailure);
+  void syncEngine.retry().catch(reportSyncFailure);
 }
 
 export function SyncAlerts() {
   const { t } = useTranslation();
-  const { droppedStatus, authRequired, syncError, transferSuccess } =
-    useSyncNotices();
+  const {
+    droppedStatus,
+    authRequired,
+    syncError,
+    unreadable,
+    transferSuccess,
+  } = useSyncNotices();
 
   return (
     <>
@@ -107,9 +112,9 @@ export function SyncAlerts() {
           <Link to="/sign-in">{t('sync.signInLink')}</Link>
         </p>
       )}
-      {syncError && (
+      {(syncError || unreadable) && (
         <p role="alert" className="error-text">
-          {t('sync.failure')}{' '}
+          {t(unreadable ? 'sync.unreadable' : 'sync.failure')}{' '}
           <button
             type="button"
             className="button button--secondary"

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ItemMutationResponse } from '@pantry-pal/shared';
+import { documentedAck } from '../test/acks';
 import { ApiError } from './apiClient';
 import { clearAllStores, db } from './db';
 import { enqueue } from './outbox';
@@ -20,7 +21,7 @@ function makeEngine(handler: Handler) {
     async (path: string, init?: { method?: string; body?: unknown }) => {
       const result = handler(path, init);
       if (result instanceof Error) throw result;
-      return result;
+      return result === undefined ? documentedAck(path, init) : result;
     },
   );
   const sleep = vi.fn(async () => undefined);

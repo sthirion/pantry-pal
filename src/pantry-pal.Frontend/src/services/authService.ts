@@ -1,6 +1,7 @@
 import { ApiError, apiRequest } from './apiClient';
 import type { MeResponse } from './auth.types';
 import { db } from './db';
+import { expectResponse } from './invalidResponse';
 
 export interface SignInCredentials {
   readonly email: string;
@@ -37,24 +38,34 @@ export function isSessionPayload(value: unknown): value is MeResponse {
     string,
     unknown
   >;
-  const idOf = (entity: unknown) =>
+  const fieldOf = (entity: unknown, field: string) =>
     typeof entity === 'object' && entity !== null
-      ? (entity as { id?: unknown }).id
+      ? (entity as Record<string, unknown>)[field]
       : undefined;
   return (
-    isNonEmptyString(idOf(user)) &&
-    isNonEmptyString(idOf(household)) &&
+    isNonEmptyString(fieldOf(user, 'id')) &&
+    typeof fieldOf(user, 'name') === 'string' &&
+    typeof fieldOf(user, 'email') === 'string' &&
+    isNonEmptyString(fieldOf(household, 'id')) &&
+    typeof fieldOf(household, 'name') === 'string' &&
     typeof sessionExpiresAt === 'string' &&
     Number.isFinite(Date.parse(sessionExpiresAt))
   );
 }
 
+const isSignedOut = (value: unknown): value is { success: true } =>
+  typeof value === 'object' &&
+  value !== null &&
+  (value as { success?: unknown }).success === true;
+
 const isDefinitiveRejection = (error: unknown): boolean =>
   error instanceof ApiError && (error.status === 401 || error.status === 403);
 
 async function fetchVerifiedMe(): Promise<MeResponse> {
-  const me = await apiRequest<unknown>('/api/me');
-  if (!isSessionPayload(me)) throw new SyntaxError('Invalid session body');
+  const me = expectResponse(
+    await apiRequest<unknown>('/api/me'),
+    isSessionPayload,
+  );
   await db.sessions.put({ id: 'current', me });
   return me;
 }
@@ -87,7 +98,16 @@ export const authService = {
     apiRequest<unknown>('/api/auth/sign-in/email', {
       method: 'POST',
       body: credentials,
+      // `/api/me` verifies the sign-in, so this body is never read.
+      ignoreBody: true,
     }),
-  signOut: () =>
-    apiRequest<unknown>('/api/auth/sign-out', { method: 'POST', body: {} }),
+  signOut: async (): Promise<void> => {
+    expectResponse(
+      await apiRequest<unknown>('/api/auth/sign-out', {
+        method: 'POST',
+        body: {},
+      }),
+      isSignedOut,
+    );
+  },
 };

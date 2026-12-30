@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiBytesRequest, apiRequest } from './apiClient';
 import { isOnline, reportServerReachable } from './connectivity';
+import { InvalidResponseError } from './invalidResponse';
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response);
@@ -27,16 +28,43 @@ describe('apiRequest', () => {
   });
 
   it('serialises the body with a JSON content type', async () => {
-    const fetchMock = stubFetch(new Response('', { status: 200 }));
+    const fetchMock = stubFetch(new Response('{}', { status: 200 }));
     await apiRequest('/api/x', { method: 'POST', body: { k: 'v' } });
     const init = fetchMock.mock.calls[0]![1] as RequestInit;
     expect(init.body).toBe('{"k":"v"}');
     expect(init.headers).toMatchObject({ 'Content-Type': 'application/json' });
   });
 
-  it('resolves undefined for an empty body', async () => {
-    stubFetch(new Response('', { status: 200 }));
+  it('resolves undefined for a 204', async () => {
+    stubFetch(new Response(null, { status: 204 }));
     await expect(apiRequest('/api/x')).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['an empty 200', '', 200],
+    ['an empty 201', '', 201],
+    ['an HTML page', '<html>SECRET-MARKER</html>', 200],
+  ])(
+    'rejects %s as an invalid response without quoting it',
+    async (_kind, body, status) => {
+      stubFetch(new Response(body, { status }));
+
+      const error = await apiRequest('/api/x').catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(error).toBeInstanceOf(InvalidResponseError);
+      expect(String((error as Error).stack)).not.toContain('SECRET-MARKER');
+      expect((error as Error).cause).toBeUndefined();
+      expect(isOnline()).toBe(true);
+    },
+  );
+
+  it('never reads a body the caller ignores', async () => {
+    stubFetch(new Response('<html>portal</html>', { status: 200 }));
+    await expect(
+      apiRequest('/api/x', { ignoreBody: true }),
+    ).resolves.toBeUndefined();
   });
 
   it('sends a FormData body as is, leaving the multipart content type to the browser', async () => {
