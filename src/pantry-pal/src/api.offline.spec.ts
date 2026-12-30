@@ -6,6 +6,7 @@ import {
   clearAllStores,
   db,
   getMeta,
+  markResync,
   setMeta,
 } from '../../pantry-pal.Frontend/src/services/db.js';
 import {
@@ -418,10 +419,11 @@ describe('Offline store, outbox and sync engine against the API', () => {
         updatedAt: new Date(NOW).toISOString(),
         deletedAt: null,
       });
+      await markResync();
       const { engine } = makeEngine();
 
       // When
-      await engine.pull({ replace: true });
+      await engine.pull();
 
       // Then
       expect((await db.lists.toArray()).map((l) => l.id)).toEqual([listId]);
