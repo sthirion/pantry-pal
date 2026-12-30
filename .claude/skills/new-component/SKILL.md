@@ -8,16 +8,16 @@ description: "React component implementation following Atomic Design. Use when c
 ## Atomic Design Structure
 
 ```text
-src/MyApp.Frontend/src/components/
+src/pantry-pal.Frontend/src/components/
 ├── atoms/        # Basic building blocks (Button, Input, Label, Icon)
 ├── molecules/    # Simple combinations (FormField, SearchBar, StatusBadge)
 ├── organisms/    # Complex components (PolicyCard, AuditTable, NavigationHeader)
 └── templates/    # Page layouts (DashboardLayout, DetailPageLayout)
 
-src/MyApp.Frontend/src/pages/     # Page-level components
-src/MyApp.Frontend/src/hooks/     # Custom React hooks (use*.ts)
-src/MyApp.Frontend/src/services/  # API client services
-src/MyApp.Frontend/src/types/     # TypeScript types (*.types.ts)
+src/pantry-pal.Frontend/src/pages/     # Page-level components
+src/pantry-pal.Frontend/src/hooks/     # Custom React hooks (use*.ts)
+src/pantry-pal.Frontend/src/services/  # API client services
+src/pantry-pal.Frontend/src/types/     # TypeScript types (*.types.ts)
 ```
 
 ## Component Pattern

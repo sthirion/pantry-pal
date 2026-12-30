@@ -52,9 +52,7 @@ Run each command on its own (no `&&` or `;` chaining) — they match the termina
 
 Never force-push.
 
-**Lint preflight** — before staging or committing, run the **Lint** command for every stack touched. Stop and report if lint/Prettier fails or dependencies are missing so lint cannot run. Never commit or push an unlinted change.
-
-**Mandatory lint preflight** — before `git add`, `git commit`, `git push`, or PR creation, run the **Lint** command for every stack touched. All lint/Prettier checks must pass. If lint fails or cannot run because dependencies are missing, stop and report; never commit or publish a branch with an unverified lint gate. Do not use `--fix` to conceal a failure.
+**Lint preflight** — before `git add`, `git commit`, `git push`, or PR creation, run the **Lint** command for every stack touched. All lint/Prettier checks must pass. If lint fails or cannot run because dependencies are missing, stop and report; never commit or publish a branch with an unverified lint gate. Do not use `--fix` to conceal a failure.
 
 ### Step 1: Compose the PR Body
 

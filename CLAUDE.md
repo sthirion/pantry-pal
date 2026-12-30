@@ -27,6 +27,7 @@ Supporting agents: `@requirements` (story analysis/refinement), `@plan` (archite
 Each agent owns one phase, uses a model tuned to its task, and has a minimal set of scoped tools.
 Nothing is written to your ticket tracker or Git without explicit approval. For `/story`,
 confirming the Story Plan is that approval for the branch, commits, push, and PR it describes.
+Typing `/story start <ids> --auto` also approves merging that run's green PRs, only with `scm.mjs pr-merge`.
 
 ## Development Process
 

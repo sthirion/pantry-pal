@@ -1,7 +1,7 @@
 ---
 name: plan
 description: "Architecture and technical design agent. Read-only exploration of the codebase and libraries to produce technical designs, ADRs, and implementation patterns. Does not write code."
-model: opus
+model: inherit
 tools: Read, Grep, Glob, WebFetch, mcp__context7__*
 ---
 

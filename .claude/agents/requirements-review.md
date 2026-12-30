@@ -1,7 +1,7 @@
 ---
 name: requirements-review
 description: "Review subagent that checks @requirements output for quality, completeness, and testability. Produces a standardized rating and recommends routing (approve, refine, or escalate). Read-only — never modifies files."
-model: opus
+model: inherit
 tools: Read, Grep, Glob, mcp__github__get_issue, mcp__github__list_issues, mcp__github__search_issues, mcp__github__get_issue_comments
 ---
 

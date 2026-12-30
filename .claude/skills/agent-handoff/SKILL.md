@@ -65,7 +65,7 @@ used directly: keep the intake order above (conversation, plan, ask the user).
 For any multi-step task, call your todo-list tool at the start. Mark each item **in-progress**
 before starting it and **completed** immediately after finishing it. Do not batch completions
 at the end; the list is how the user follows a long-running task. As a subagent of `/story` you
-may skip it: nobody follows your progress live (see **Subagent Mode**).
+may skip it; the **Progress** command of the handoff is what gets followed (see **Subagent Mode**).
 
 ## Running Tests
 
