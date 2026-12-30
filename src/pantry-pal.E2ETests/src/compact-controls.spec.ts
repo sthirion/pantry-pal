@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, MARKET_ID, openMarketList, test } from './fixtures.js';
+import {
+  expect,
+  listDefaults,
+  MARKET_ID,
+  openMarketList,
+  test,
+} from './fixtures.js';
 
 test.describe('Compact list controls @TEST', () => {
   test('keeps the account menu usable with long names at 320px', async ({
@@ -105,6 +111,7 @@ test.describe('Compact list controls @TEST', () => {
           full: true,
           lists: [
             {
+              ...listDefaults,
               id: MARKET_ID,
               name,
               version: 1,

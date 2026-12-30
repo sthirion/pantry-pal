@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, MARKET_ID, test } from './fixtures.js';
+import { expect, listDefaults, MARKET_ID, test } from './fixtures.js';
 
 const longName =
   'A very long shopping list title that exceeds the available space';
@@ -14,6 +14,7 @@ async function openLongList(page: Page) {
         full: true,
         lists: [
           {
+            ...listDefaults,
             id: MARKET_ID,
             name: longName,
             version: 1,
@@ -80,6 +81,7 @@ test.describe('Sticky list header @TEST', () => {
           version: 1,
           full: true,
           lists: Array.from({ length: 30 }, (_, index) => ({
+            ...listDefaults,
             id: `list-${index}`,
             name: `List ${String(index).padStart(2, '0')}`,
             version: 1,

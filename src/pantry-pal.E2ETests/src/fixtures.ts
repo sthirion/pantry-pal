@@ -16,8 +16,12 @@ interface MockItem {
   deletedAt: string | null;
 }
 
+/** The fields of a server list that a mock does not vary. */
+export const listDefaults = { favorite: false, color: null, listRevision: 1 };
+
 const mockLists = [
   {
+    ...listDefaults,
     id: MARKET_ID,
     name: 'Market',
     version: 3,
@@ -195,28 +199,50 @@ export const test = base.extend<Fixtures>({
                 error: { code: 'not_found', message: 'Not found.' },
               });
         }
-        // A created item joins the state, so later mutations and syncs know it.
+        // Accepted creates answer with the row, like the server. A created item also joins the
+        // state, so later mutations and syncs know it.
         if (
-          target &&
           api.writeStatus === 204 &&
           typeof body === 'object' &&
           body !== null &&
           'name' in body &&
-          typeof body.name === 'string' &&
-          !items.some(({ id }) => id === target[2])
+          typeof body.name === 'string'
         ) {
-          syncVersion += 1;
-          items.push({
-            id: target[2]!,
-            listId: target[1]!,
-            name: body.name,
-            crossedOffAt:
-              'crossedOff' in body && body.crossedOff === true ? now : null,
-            version: syncVersion,
-            itemRevision: 1,
-            updatedAt: now,
-            deletedAt: null,
-          });
+          if (target) {
+            let item = items.find(({ id }) => id === target[2]);
+            const created = !item;
+            if (!item) {
+              syncVersion += 1;
+              item = {
+                id: target[2]!,
+                listId: target[1]!,
+                name: body.name,
+                crossedOffAt:
+                  'crossedOff' in body && body.crossedOff === true ? now : null,
+                version: syncVersion,
+                itemRevision: 1,
+                updatedAt: now,
+                deletedAt: null,
+              };
+              items.push(item);
+            }
+            return json(created ? 201 : 200, { item, applied: true });
+          }
+          const listId = pathname.match(/^\/api\/lists\/([^/]+)$/)?.[1];
+          if (listId) {
+            syncVersion += 1;
+            return json(201, {
+              list: {
+                ...listDefaults,
+                id: listId,
+                name: body.name,
+                version: syncVersion,
+                updatedAt: now,
+                deletedAt: null,
+              },
+              applied: true,
+            });
+          }
         }
         return api.writeStatus === 204
           ? route.fulfill({ status: 204 })
