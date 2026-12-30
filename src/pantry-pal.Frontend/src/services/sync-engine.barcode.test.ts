@@ -342,7 +342,7 @@ describe('pulling while a pairing is queued', () => {
       snapshot({ full: true, barcodes: [pairing('Other')] }),
     );
 
-    await engine.pull({ replace: true });
+    await engine.pull();
 
     expect((await db.barcodes.get(CODE))?.name).toBe('Milk');
   });
@@ -362,7 +362,7 @@ describe('pulling while a pairing is queued', () => {
     await db.barcodes.put(pairing('Stale'));
     const { engine } = makeEngine(() => snapshot({ full: true }));
 
-    await engine.pull({ replace: true });
+    await engine.pull();
 
     expect(await db.barcodes.count()).toBe(0);
   });

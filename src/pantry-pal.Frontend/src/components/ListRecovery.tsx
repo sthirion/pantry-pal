@@ -2,6 +2,8 @@ import { memo, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ListField } from '@pantry-pal/shared';
 import type { ListReviewView } from '../hooks/useListRecovery';
+import { useSaveFailure } from '../hooks/useSaveFailure';
+import { NotSavedAlert } from './NotSavedAlert';
 import { isListColor } from '../services/listsView';
 import type { ListFieldValue } from '../services/outbox.types';
 
@@ -40,6 +42,7 @@ export const ListRecovery = memo(function ListRecovery({
 }: Props) {
   const { t } = useTranslation();
   const headingId = useId();
+  const save = useSaveFailure<string>();
   if (entries.length === 0) return null;
 
   const fallbackName = t('lists.recovery.unnamedList');
@@ -133,7 +136,9 @@ export const ListRecovery = memo(function ListRecovery({
                     { name, field },
                   )}
                   aria-describedby={describedBy}
-                  onClick={() => void onDismiss(view.key)}
+                  onClick={() =>
+                    void save.attempt(view.key, () => onDismiss(view.key))
+                  }
                 >
                   {t(
                     conflict
@@ -151,7 +156,9 @@ export const ListRecovery = memo(function ListRecovery({
                     { name, field },
                   )}
                   aria-describedby={describedBy}
-                  onClick={() => void onResubmit(view.key)}
+                  onClick={() =>
+                    void save.attempt(view.key, () => onResubmit(view.key))
+                  }
                 >
                   {t(
                     conflict
@@ -160,6 +167,7 @@ export const ListRecovery = memo(function ListRecovery({
                   )}
                 </button>
               </div>
+              {save.failed === view.key && <NotSavedAlert />}
             </li>
           );
         })}

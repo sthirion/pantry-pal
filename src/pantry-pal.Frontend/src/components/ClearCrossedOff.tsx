@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as trashIcon from '@fortawesome/free-solid-svg-icons/faTrashCan';
 import { useTranslation } from 'react-i18next';
+import { useSaveFailure } from '../hooks/useSaveFailure';
+import { NotSavedAlert } from './NotSavedAlert';
 
 interface Props {
   /** How many crossed-off items would be cleared; the button is hidden at zero. */
@@ -18,6 +20,7 @@ export function ClearCrossedOff({ count, headingId, title, onConfirm }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  const save = useSaveFailure<'clear'>();
   const open = confirming && count > 0;
 
   useEffect(() => {
@@ -30,6 +33,7 @@ export function ClearCrossedOff({ count, headingId, title, onConfirm }: Props) {
   }, [open]);
 
   const close = () => {
+    save.reset();
     restoreFocus.current = true;
     setConfirming(false);
   };
@@ -74,14 +78,14 @@ export function ClearCrossedOff({ count, headingId, title, onConfirm }: Props) {
           }}
         >
           <p>{t('items.clear.confirm', { count })}</p>
+          {save.failed && <NotSavedAlert />}
           <div className="list-row__actions">
             <button
               ref={confirmRef}
               type="button"
               className="button"
               onClick={async () => {
-                await onConfirm();
-                close();
+                if (await save.attempt('clear', onConfirm)) close();
               }}
             >
               {t('items.clear.confirmButton')}

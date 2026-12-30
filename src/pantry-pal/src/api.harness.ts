@@ -40,6 +40,8 @@ export interface HarnessOptions {
   eventHub?: HouseholdEventHub;
   /** Fixed server clock in epoch milliseconds. */
   now?: () => number;
+  /** Extra environment for `loadConfig`, such as the `VAPID_*` keys that turn push on. */
+  env?: Record<string, string>;
 }
 
 export interface Harness {
@@ -155,6 +157,7 @@ export async function boot(
     BETTER_AUTH_SECRET: 'harness-secret-harness-secret-harness-secret',
     ...(withStatic && { STATIC_DIR: staticDir }),
     ...(production && { NODE_ENV: 'production' }),
+    ...options.env,
   });
   const calls = { echo: 0 };
   const sqlite = openSqlite(config.dbPath);

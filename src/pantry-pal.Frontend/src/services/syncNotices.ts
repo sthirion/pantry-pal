@@ -36,12 +36,40 @@ export function clearAuthRequired(): void {
   if (state.authRequired) set({ ...state, authRequired: false });
 }
 
+/**
+ * What can fail on its own: sending or settling a change, applying a pulled response, and refreshing the saved
+ * names. Each is cleared only by its own success; the alert stays while any of them is still failing.
+ */
+export type SyncFailureSource = 'send' | 'pull' | 'names';
+
+const failing = new Set<SyncFailureSource>();
+
+function publishFailures(): void {
+  const syncError = failing.size > 0;
+  if (state.syncError !== syncError) set({ ...state, syncError });
+}
+
+export function reportSourceFailure(source: SyncFailureSource): void {
+  failing.add(source);
+  publishFailures();
+}
+
+export function clearSourceFailure(source: SyncFailureSource): void {
+  failing.delete(source);
+  publishFailures();
+}
+
+export function hasSourceFailure(source: SyncFailureSource): boolean {
+  return failing.has(source);
+}
+
+/** Takes no argument, so it can be passed straight to `catch`. */
 export function reportSyncFailure(): void {
-  if (!state.syncError) set({ ...state, syncError: true });
+  reportSourceFailure('send');
 }
 
 export function clearSyncFailure(): void {
-  if (state.syncError) set({ ...state, syncError: false });
+  clearSourceFailure('send');
 }
 
 export function reportTransferSuccess(
@@ -56,6 +84,7 @@ export function dismissDropped(): void {
 }
 
 export function resetNotices(): void {
+  failing.clear();
   set(INITIAL);
 }
 

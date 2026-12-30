@@ -8,9 +8,11 @@ import { useOfflineNotice } from '../hooks/useOfflineNotice';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { clearAllStores, db } from '../services/db';
 import { saveList } from '../services/mutations';
+import * as suggestions from '../services/suggestions';
 import { syncEngine } from '../services/sync-engine';
 import {
   reportDropped,
+  reportSourceFailure,
   reportSyncFailure,
   requireAuth,
   resetNotices,
@@ -127,6 +129,25 @@ describe('SyncStatus', () => {
     await user.click(screen.getByRole('button', { name: 'Try syncing again' }));
     expect(retry).toHaveBeenCalledOnce();
     retry.mockRestore();
+  });
+
+  it('refreshes the saved names on retry while their cache is out of date', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(syncEngine, 'sync').mockResolvedValue();
+    const refresh = vi
+      .spyOn(suggestions, 'refreshSuggestions')
+      .mockResolvedValue();
+    renderStatus();
+
+    act(() => reportSyncFailure());
+    await user.click(screen.getByRole('button', { name: 'Try syncing again' }));
+    expect(refresh).not.toHaveBeenCalled();
+    act(() => reportSourceFailure('names'));
+    screen.getByRole('button', { name: 'Try syncing again' }).focus();
+    await user.keyboard('{Enter}');
+
+    expect(refresh).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
   });
 
   it('reports a dropped change and lets the user dismiss it', async () => {

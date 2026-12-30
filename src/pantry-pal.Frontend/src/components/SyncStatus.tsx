@@ -3,8 +3,10 @@ import { Link } from 'react-router';
 import {
   useSyncNotices,
   dismissDropped,
+  hasSourceFailure,
   reportSyncFailure,
 } from '../services/syncNotices';
+import { refreshSuggestions } from '../services/suggestions';
 import { syncEngine } from '../services/sync-engine';
 import type { OfflineNotice } from '../hooks/useOfflineNotice';
 import type { SyncStatus as Status } from '../hooks/useSyncStatus';
@@ -83,6 +85,15 @@ export function SyncStatus({
     </div>
   );
 }
+
+function retrySync(): void {
+  if (hasSourceFailure('names')) {
+    // A failed refresh leaves the alert up.
+    void refreshSuggestions().catch(() => undefined);
+  }
+  void syncEngine.sync().catch(reportSyncFailure);
+}
+
 export function SyncAlerts() {
   const { t } = useTranslation();
   const { droppedStatus, authRequired, syncError, transferSuccess } =
@@ -102,7 +113,7 @@ export function SyncAlerts() {
           <button
             type="button"
             className="button button--secondary"
-            onClick={() => void syncEngine.sync().catch(reportSyncFailure)}
+            onClick={retrySync}
           >
             {t('sync.retry')}
           </button>

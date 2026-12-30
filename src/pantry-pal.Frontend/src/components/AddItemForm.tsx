@@ -3,6 +3,7 @@ import type { FormEvent, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { titleCaseName } from '@pantry-pal/shared';
 import type { ListItem } from '@pantry-pal/shared';
+import { useSaveFailure } from '../hooks/useSaveFailure';
 import { useSuggestionPool } from '../hooks/useSuggestionPool';
 import {
   findItemByName,
@@ -11,6 +12,7 @@ import {
 } from '../services/itemsView';
 import { matchSuggestions } from '../services/suggestions';
 import { ItemSuggestions } from './ItemSuggestions';
+import { NotSavedAlert } from './NotSavedAlert';
 
 interface Props {
   items: readonly ListItem[];
@@ -33,6 +35,7 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
   const errorId = useId();
   const listboxId = useId();
   const pool = useSuggestionPool();
+  const save = useSaveFailure<'add'>();
   const suggestions = useMemo(
     () => (dismissed ? [] : matchSuggestions(name, pool, items)),
     [dismissed, name, pool, items],
@@ -64,14 +67,20 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
       return;
     }
     setError(null);
+    save.reset();
     onHighlight(null);
     const existing = findItemByName(rawName, items);
-    if (existing === undefined) {
-      await onAdd(titleCaseName(rawName));
-    } else if (existing.crossedOffAt !== null) {
-      await onRestore(existing);
-    } else {
+    if (existing !== undefined && existing.crossedOffAt === null) {
       onHighlight(existing.id);
+    } else if (
+      !(await save.attempt('add', () =>
+        existing === undefined
+          ? onAdd(titleCaseName(rawName))
+          : onRestore(existing),
+      ))
+    ) {
+      inputRef.current?.focus();
+      return;
     }
     setName('');
     setHighlighted(-1);
@@ -152,6 +161,7 @@ export function AddItemForm({ items, onAdd, onRestore, onHighlight }: Props) {
             {error}
           </p>
         )}
+        {save.failed && <NotSavedAlert />}
       </div>
       <button
         type="submit"

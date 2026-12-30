@@ -10,7 +10,7 @@ import { compareNames } from './manageNames';
 import { removeLocalName } from './nameDeletion';
 import { nextSendable } from './outbox';
 import { syncEngine } from './sync-engine';
-import { reportSyncFailure } from './syncNotices';
+import { reportSourceFailure, reportSyncFailure } from './syncNotices';
 
 /** How long a rename waits for a sync; the engine itself keeps retrying for as long as it takes. */
 export const SYNC_WAIT_MS = 10_000;
@@ -77,10 +77,21 @@ export async function renameSavedName(
   }
   // The rename is committed: a failed pull is reported as a sync problem, not as a failed rename.
   await syncWithinLimit();
-  await removeLocalName(name);
-  await db.suggestions.put({
-    ...suggestion,
-    nameKey: nameKey(suggestion.name),
-  });
+  try {
+    await db.transaction(
+      'rw',
+      [db.suggestions, db.preservedNames, db.meta],
+      async () => {
+        await removeLocalName(name);
+        await db.suggestions.put({
+          ...suggestion,
+          nameKey: nameKey(suggestion.name),
+        });
+      },
+    );
+  } catch {
+    // The old names stay until a refresh of the saved names succeeds.
+    reportSourceFailure('names');
+  }
   return { kind: 'renamed' };
 }

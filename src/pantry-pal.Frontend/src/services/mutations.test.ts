@@ -49,6 +49,21 @@ describe('mutations', () => {
     expect(await db.lists.get('l')).toBeUndefined();
   });
 
+  it('leaves the item and the queue unchanged when an item write cannot be queued', async () => {
+    const id = await saveItem('l', { name: 'milk', crossedOff: false });
+    const row = await db.items.get(id);
+    const queued = await queue();
+    const spy = vi
+      .spyOn(db.outbox, 'add')
+      .mockRejectedValueOnce(new Error('boom'));
+
+    await expect(removeItem('l', id)).rejects.toThrow('boom');
+    spy.mockRestore();
+
+    expect(await db.items.get(id)).toEqual(row);
+    expect(await queue()).toEqual(queued);
+  });
+
   it('removeList soft-deletes the list and its items only', async () => {
     await setMeta('householdId', 'h1');
     const list = await saveList('L');

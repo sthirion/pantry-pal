@@ -6,6 +6,7 @@ import type {
 } from '@pantry-pal/shared';
 import { apiRequest } from './apiClient';
 import { db } from './db';
+import { clearSourceFailure } from './syncNotices';
 
 export const MAX_SUGGESTIONS_SHOWN = 8;
 
@@ -22,6 +23,7 @@ export async function refreshSuggestions(): Promise<void> {
       suggestions.map((s) => ({ ...s, nameKey: nameKey(s.name) })),
     );
   });
+  clearSourceFailure('names');
 }
 
 export interface KnownNames {

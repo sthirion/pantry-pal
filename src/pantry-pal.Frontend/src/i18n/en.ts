@@ -3,6 +3,7 @@ export const en = {
   common: {
     loading: 'Loading…',
     retry: 'Try again',
+    notSaved: 'Your change was not saved. Please try again.',
   },
   signIn: {
     title: 'Sign in',
