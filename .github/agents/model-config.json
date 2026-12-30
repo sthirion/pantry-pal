@@ -38,6 +38,11 @@
       "notes": "Test adequacy gate (unit and integration/E2E); different model family from the implementers"
     },
     {
+      "name": "security-review",
+      "primary": "review",
+      "notes": "Security gate on sensitive stories; different model family from the implementers"
+    },
+    {
       "name": "code-backend",
       "primary": "standard",
       "notes": "Backend implementation"

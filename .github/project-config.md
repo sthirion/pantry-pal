@@ -63,10 +63,12 @@
   - Better Auth's optional peers cause Vitest/Vite tooling to appear in the production audit. The exception in [the audit gate](scripts/audit.mjs) requires the exact reviewed tooling paths/versions and lockfile `devOptional: true`; additional advisories, changed paths/versions, production dependency classification, and expiry remain blocking.
   - On 2026-11-18, the reviewed version at `node_modules/vite` changed from `8.3.7` to `8.3.8` to match the lockfile. The tooling scope and expiry are unchanged.
   - This is **not a vulnerability fix**. Four moderate findings in Drizzle Kit's esbuild chain remain visible under the existing high-severity threshold. Replace the exception with patched dependencies when available, verify the raw audit, then remove the exception; do not renew it automatically.
+- **Node's built-in test runner**: a suite uses it with `"runner": "node-test"`, the only switch; new suites use `vitest` (E2E: `playwright`). Suite fields: `project` (folder the tests run in), `testFileGlobs`, `sourceGlobs`, `timeoutSeconds`, and `relatedFallback`: `"all"` runs every test file when no test imports a changed source file. Impacted tests are found through relative imports. It reports no coverage and does not support `--repeat`.
 - **Format**: `npx prettier --write <changed files>` (Prettier). Make the `lint` script also run `prettier --check .`, so the review gate catches unformatted files.
 
 ### Backend — Node.js / TypeScript
 
+- **Framework**: Hono.
 - **Test runner**: `node .github/scripts/test/test.mjs unit|integration --scope created|impacted` (suites in `.github/scripts/test/suites/`; unit tests are `*.test.ts`, integration tests `*.spec.ts`). Requires `vitest` in the project, plus `@vitest/coverage-v8` for coverage. If one package holds several Vitest projects, give each suite its own `config`.
 - **Build**: `npm run build`. **Build before tests**: `yes` (the test run does not compile the code).
 - **Lint**: `npm run lint`. **Type-check**: none when `build` is `tsc`; otherwise `npm run typecheck`.
@@ -105,6 +107,9 @@
 
 - Fill in **Owner / Organization** and **Repository** in the Source Control section above.
 - PR creation, reviews, and workflow-run status use the GitHub MCP tools.
+- **Merge method** (`/story --auto` only): `squash` (the repository does not allow merge commits).
+- **Merge bypass** (`/story --auto` only): `admin` (merge your own green PR without the required approval;
+  Sven is the only reviewer of this repository).
 
 ## Project Structure
 
@@ -190,6 +195,18 @@ Agents run only the tests they wrote or changed (`--scope created`); `@code-revi
 Test and coverage output folders (e.g. `TestResults/`, `coverage/`, `test-results/`) are build
 artifacts: add them to `.gitignore`. `@pr-create` stops and reports any that show up as untracked.
 
+## Security Review
+
+Whether `/story` runs the `@security-review` gate on a story, next to the code and test reviews.
+
+- **Mode**: `auto`
+- **Sensitive paths**: `src/pantry-pal/src/auth.ts`, `src/pantry-pal/src/auth-routes.ts`, `src/pantry-pal/src/middleware.ts`, `src/pantry-pal/src/origin-check.ts`
+- **Label**: `security`
+
+**Mode** is `auto` (a changed file under a sensitive path, or the label on the story), `always` or `off`.
+**Sensitive paths** are comma-separated globs in backticks, for example your sign-in, permission and
+middleware folders; a deleted file counts too.
+
 ## Mutation Testing
 
 - **Enabled**: no
@@ -216,3 +233,4 @@ under `.github/instructions/` with an `applyTo` glob, rather than listing them a
 - No paid services: every dependency must be open source and self-hostable.
 - Node.js 22 everywhere (`.nvmrc`, CI, production server); `better-sqlite3` is a native module, so do not mix major versions.
 - Every table carries a `household_id` so multi-family support needs no schema rewrite.
+- App version: the root `package.json` is the single source of truth (workspace packages stay at `0.0.0`). Every PR that changes behavior bumps it in the same commit, with the root `package-lock.json` mirrored: patch for `fix`, minor for `feat`, never major without asking. See the `pr-create` skill.

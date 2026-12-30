@@ -6,10 +6,10 @@
 //
 // Phase 2 added auth-check, pr-create, pr-ready. Phase 5 adds pr-fetch, pr-comment, and
 // build-logs (external-PR review + pipeline debugging) — no capability gating needed, both
-// adapters implement all commands. `branch-create`, `branch-find` and `changed-files` are local
+// adapters implement all commands. `branch-create`, `branch-find`, `changed-files`, `security-scope` and `fix-diff` are local
 // commands: git only, so no adapter, remote target or auth is needed (see LOCAL_COMMANDS).
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, UsageError, requirePositiveIntId } from '../adlc-lib/args.mjs';
 import { EXIT, emit, renderTable, resolveSafePath } from '../adlc-lib/output.mjs';
@@ -20,8 +20,9 @@ import { AuthRequiredError, resolveGitHubAuth, resolveAdoAuth } from '../adlc-li
 import { authHeader, request, requestJson, redactHeaders, HttpError } from '../adlc-lib/http.mjs';
 import { runFixedCommand } from '../adlc-lib/exec.mjs';
 import {
-  SAFE_GLOB_RE, SAFE_REF_RE, formatLineRanges, getChangedFiles, matchesAny, resolveBase,
+  SAFE_GLOB_RE, SAFE_REF_RE, formatLineRanges, getChangedFiles, matchesAny, readFullChanges, resolveBase,
 } from '../adlc-lib/changed-files.mjs';
+import { decideSecurityReview, parseSecurityConfig, readSecurityChanges } from '../adlc-lib/security-scope.mjs';
 import {
   buildWorkItemLinks, assertModelBodyBudget, composeBody, PrBodyError,
 } from '../adlc-lib/pr-body.mjs';
@@ -30,13 +31,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Local commands are git only, so they need no adapter, remote target or auth and dispatch before
 // any of that is resolved. Each entry takes ({ cwd, exec }, args).
-const LOCAL_COMMANDS = { 'branch-create': runBranchCreate, 'branch-find': runBranchFind, 'changed-files': runChangedFiles };
-const KNOWN_COMMANDS = ['auth-check', 'pr-create', 'pr-ready', 'pr-fetch', 'pr-comment', 'build-logs', ...Object.keys(LOCAL_COMMANDS)];
+const LOCAL_COMMANDS = { 'branch-create': runBranchCreate, 'branch-find': runBranchFind, 'stash-restore': runStashRestore, 'changed-files': runChangedFiles, 'security-scope': runSecurityScope, 'fix-diff': runFixDiff };
+const KNOWN_COMMANDS = ['auth-check', 'pr-create', 'pr-ready', 'pr-fetch', 'pr-comment', 'build-logs', 'pr-checks', 'pr-merge', ...Object.keys(LOCAL_COMMANDS)];
 // A story's own folder (plan, context, scratch files) is never part of the change under review.
 const STORY_FOLDER_GLOB = '.github/memorybank/stories/**';
+const METRICS_GLOB = '.github/memorybank/metrics/**';
 const BRANCH_NAME_RE = /^\w[\w./-]*$/;
 const BRANCH_PREFIX_RE = /^\w[\w-]*$/;
 const LS_REMOTE_TIMEOUT_MS = 30_000;
+
+const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const MERGE_METHODS = new Set(['merge', 'squash', 'rebase']);
+// mergeable_state values that allow a merge; blocked, behind, dirty, draft and unknown do not.
+const MERGEABLE_STATES = new Set(['clean', 'has_hooks', 'unstable']);
+const MAX_WAIT_MIN = 9; // stays under a 10-minute terminal timeout; callers poll again
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export async function run(argv, { cwd = process.cwd(), exec = runFixedCommand } = {}) {
   const [command, ...rest] = argv;
@@ -136,6 +145,13 @@ async function dispatch(command, args, deps) {
   if (command === 'pr-fetch') return runPrFetch(deps, args);
   if (command === 'pr-comment') return runPrComment(deps, args);
   if (command === 'build-logs') return runBuildLogs(deps, args);
+  if (command === 'pr-checks' || command === 'pr-merge') {
+    if (!deps.adapter.capabilities?.merge) {
+      console.error(`${command} is not supported for ${deps.adapter.vendor} yet; merge the PR by hand.`);
+      return EXIT.UNSUPPORTED;
+    }
+    return command === 'pr-checks' ? runPrChecks(deps, args) : runPrMerge(deps, args);
+  }
   throw new UsageError(`Unhandled command "${command}"`);
 }
 
@@ -228,6 +244,35 @@ async function runBranchFind({ exec }, args) {
   return EXIT.OK;
 }
 
+/** `stash-restore <storyId>`: pops the top stash only when it is the one /story set aside for this
+ * story, so the command can be auto-approved without ever popping someone else's stash. Exit 1
+ * (nothing popped, or git kept the stash after a conflict) means the human finishes by hand. */
+async function runStashRestore({ exec }, args) {
+  const { positionals } = parseArgs(args, {});
+  if (positionals.length !== 1) throw new UsageError('stash-restore requires exactly one <storyId>');
+  const storyId = requirePositiveIntId(positionals[0], 'stash-restore <storyId>');
+  const message = `adlc: set aside for story ${storyId}`;
+
+  const top = await exec('git', ['stash', 'list', '-1', '--format=%gs']);
+  if (top === null) {
+    console.error('git stash list failed, so nothing was restored.');
+    return EXIT.ERROR;
+  }
+  const subject = top.stdout.trim();
+  if (subject !== message && !subject.endsWith(`: ${message}`)) {
+    console.error(subject
+      ? `Nothing restored: the top stash is "${subject}", not "${message}". See git stash list.`
+      : `Nothing restored: there is no stash. Expected "${message}".`);
+    return EXIT.ERROR;
+  }
+  if (await exec('git', ['stash', 'pop']) === null) {
+    console.error(`git stash pop failed (a conflict, or local changes in the way). The stash "${message}" is kept; check git status.`);
+    return EXIT.ERROR;
+  }
+  console.log(`Restored the changes set aside for story ${storyId}.`);
+  return EXIT.OK;
+}
+
 function changedLinesLabel(changed, file, status) {
   if (status === 'U' || status === 'A') return 'all';
   const lines = changed.lines.get(file);
@@ -256,7 +301,7 @@ async function runChangedFiles({ cwd, exec }, args) {
   const changed = await getChangedFiles(exec, { base: values.base });
   const rows = [...changed.files]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter(([file]) => !matchesAny([STORY_FOLDER_GLOB], file))
+    .filter(([file]) => !matchesAny([STORY_FOLDER_GLOB, METRICS_GLOB], file))
     .filter(([file]) => includes.length === 0 || matchesAny(includes, file))
     .map(([file, status]) => ({ status, file, lines: changedLinesLabel(changed, file, status) }));
 
@@ -274,6 +319,52 @@ async function runChangedFiles({ cwd, exec }, args) {
     content = rows.length > 0 ? `${header}\n${table}` : header;
   }
   await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+async function runSecurityScope({ cwd, exec }, args) {
+  const { positionals } = parseArgs(args);
+  const storyId = requirePositiveIntId(positionals[0], 'storyId');
+  if (positionals.length !== 1) throw new UsageError('security-scope takes one story ID.');
+  const optional = (file) => readFile(path.join(cwd, file), 'utf8').catch((err) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  const folder = `.github/memorybank/stories/${storyId}`;
+  const diff = `${folder}/security-diff.patch`;
+  let decision;
+  try {
+    const config = parseSecurityConfig(await optional('.github/project-config.md'));
+    await mkdir(path.join(cwd, folder), { recursive: true });
+    const files = await readSecurityChanges(exec, { diffPath: path.join(cwd, diff) });
+    decision = decideSecurityReview(config, { files, contextMd: await optional(`${folder}/context.md`) });
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
+  if (!decision) throw new UsageError(`${folder}/context.md is missing, so the story's labels are unknown: run tracker.mjs fetch ${storyId} first.`);
+  console.log(`security-review=${decision.run ? 'yes' : 'no'} reason=${decision.reason}`);
+  console.log(`diff=${diff}`);
+  return EXIT.OK;
+}
+
+// What a CI fix changed since the branch was last pushed, committed or not, removed lines included.
+async function runFixDiff({ cwd, exec }, args) {
+  const { positionals } = parseArgs(args);
+  const storyId = requirePositiveIntId(positionals[0], 'storyId');
+  if (positionals.length !== 1) throw new UsageError('fix-diff takes one story ID.');
+  const diff = `.github/scratch/auto/${storyId}/fix-diff.patch`;
+  const branch = (await exec('git', ['branch', '--show-current']))?.stdout.trim();
+  if (!branch || branch === 'main' || !SAFE_REF_RE.test(branch)) throw new UsageError('fix-diff runs on the story branch.');
+  let files;
+  try {
+    const { ref, mergeBase } = await resolveBase(exec, branch);
+    if (ref !== `origin/${branch}`) throw new Error(`${branch} has no pushed copy to compare with.`);
+    await mkdir(path.dirname(path.join(cwd, diff)), { recursive: true });
+    files = await readFullChanges(exec, { mergeBase, diffPath: path.join(cwd, diff) });
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
+  console.log([`fix-files=${files.length}`, `diff=${diff}`, ...files.map(({ status, file }) => `${status} ${file}`)].join('\n'));
   return EXIT.OK;
 }
 
@@ -466,6 +557,150 @@ async function runBuildLogs({ adapter, ctx, cwd }, args) {
   return EXIT.OK;
 }
 
+/** `success` when at least one check ran and every check passed, `failure` as soon as one
+ * completed without passing, otherwise `pending` (including "no checks reported yet"). */
+export function summarizeChecks(checks) {
+  if (checks.some((c) => c.status === 'completed' && !PASSING_CONCLUSIONS.has(c.conclusion))) return 'failure';
+  if (checks.length === 0 || checks.some((c) => c.status !== 'completed')) return 'pending';
+  return 'success';
+}
+
+async function readPrChecks(adapter, ctx, prId) {
+  const pr = await adapter.getPrMeta(ctx, prId);
+  const checks = pr.state === 'open' && pr.headSha ? await adapter.getChecks(ctx, pr.headSha) : [];
+  return { pr, checks, summary: summarizeChecks(checks) };
+}
+
+/** `pr-checks <id> [--wait-min N] [--interval-sec 30] [--json]`: the CI state of the PR's head
+ * commit. With `--wait-min`, polls until the state is no longer pending or the time is up (at
+ * most 9 minutes, so the call ends before a terminal timeout; call it again to keep waiting).
+ * Read-only; exit 0 whenever the PR could be read: the verdict is the `status=` line. */
+async function runPrChecks({ adapter, ctx, cwd }, args) {
+  const [idArg, ...flagArgs] = args;
+  const prId = requirePositiveIntId(idArg, 'pr-checks <id>');
+  const { values } = parseArgs(flagArgs, {
+    'wait-min': { type: 'string', default: '0' },
+    'interval-sec': { type: 'string', default: '30' },
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+  const waitMin = Number(values['wait-min']);
+  const intervalSec = Number(values['interval-sec']);
+  if (!Number.isFinite(waitMin) || waitMin < 0 || waitMin > MAX_WAIT_MIN) throw new UsageError(`--wait-min must be 0-${MAX_WAIT_MIN}`);
+  if (!Number.isFinite(intervalSec) || intervalSec < 5 || intervalSec > 300) throw new UsageError('--interval-sec must be 5-300');
+  checkOutPath(cwd, values.out);
+
+  const deadline = Date.now() + waitMin * 60_000;
+  let result = await readPrChecks(adapter, ctx, prId);
+  while (result.pr.state === 'open' && result.summary === 'pending' && Date.now() + intervalSec * 1000 <= deadline) {
+    await sleep(intervalSec * 1000);
+    result = await readPrChecks(adapter, ctx, prId);
+  }
+
+  const { pr, checks, summary } = result;
+  const status = pr.state === 'open' ? summary : (pr.merged ? 'merged' : 'closed');
+  if (values.json) {
+    await emit(JSON.stringify({ pr: pr.id, status, headSha: pr.headSha, checks }), { out: values.out, cwd });
+    return EXIT.OK;
+  }
+  const lines = [`status=${status} pr=${pr.id} head=${(pr.headSha ?? '').slice(0, 7)}`];
+  if (checks.length > 0) {
+    lines.push('', renderTable(['check', 'status', 'conclusion', 'runId'], checks.map((c) => [c.name, c.status, c.conclusion ?? '-', c.runId ?? '-'])));
+  }
+  await emit(lines.join('\n'), { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+/** `pr-merge <id> [--method merge] [--target main] [--dry-run] [--json]`: merges the PR only
+ * when it is open, ready (not a draft), targets `--target`, every check on its head commit
+ * passed, and GitHub reports it mergeable. The merge is pinned to the checked head commit.
+ * Refuses (exit 1, with the reason) otherwise. Branch rules are bypassed only when
+ * project-config.md sets **Merge bypass** to `admin`, and then only for a PR that
+ * `bypassRefusal` accepts. */
+async function runPrMerge({ adapter, ctx, cwd }, args) {
+  const [idArg, ...flagArgs] = args;
+  const prId = requirePositiveIntId(idArg, 'pr-merge <id>');
+  const { values } = parseArgs(flagArgs, {
+    method: { type: 'string', default: 'merge' },
+    target: { type: 'string', default: 'main' },
+    'dry-run': { type: 'boolean', default: false },
+    json: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  });
+  if (!MERGE_METHODS.has(values.method)) throw new UsageError('--method must be merge, squash or rebase');
+  checkOutPath(cwd, values.out);
+
+  let result = await readPrChecks(adapter, ctx, prId);
+  // GitHub computes mergeability in the background: null right after a push.
+  for (let i = 0; i < 5 && result.pr.state === 'open' && result.pr.mergeable === null; i++) {
+    await sleep(3000);
+    result = await readPrChecks(adapter, ctx, prId);
+  }
+  const { pr, summary } = result;
+
+  const bypass = pr.mergeableState === 'blocked' && await readMergeBypass(cwd) === 'admin';
+  let refusal = mergeRefusal(pr, summary, values.target, { bypass });
+  if (!refusal && bypass) refusal = bypassRefusal(await adapter.getBypassFacts(ctx, pr), result.checks);
+  if (refusal) {
+    console.error(`Refusing to merge PR #${prId}: ${refusal}`);
+    return EXIT.ERROR;
+  }
+
+  if (values['dry-run']) {
+    const dryHttp = makeDryRunHttp();
+    await adapter.mergePr({ ...ctx, http: dryHttp }, prId, { method: values.method, sha: pr.headSha });
+    await emit(renderDryRun(dryHttp.calls), { out: values.out, cwd });
+    return EXIT.OK;
+  }
+
+  const merged = await adapter.mergePr(ctx, prId, { method: values.method, sha: pr.headSha });
+  if (!merged.merged) {
+    console.error(`GitHub did not merge PR #${prId}.`);
+    return EXIT.ERROR;
+  }
+  const content = values.json
+    ? JSON.stringify({ pr: prId, method: values.method, ...merged })
+    : `Merged PR #${prId} (${values.method}) as ${(merged.sha ?? '').slice(0, 7)}${bypass ? ', with the admin bypass' : ''}.`;
+  await emit(content, { out: values.out, cwd });
+  return EXIT.OK;
+}
+
+/** The **Merge bypass** line of project-config.md: `admin`, or `none` for anything else. */
+async function readMergeBypass(cwd) {
+  const config = await readFile(path.join(cwd, '.github', 'project-config.md'), 'utf8').catch((err) => {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  });
+  const value = /^\s*-\s*\*\*Merge bypass\*\*[^:\r\n]*:\s*`(\w+)`/m.exec(config)?.[1];
+  return value === 'admin' ? 'admin' : 'none';
+}
+
+/** The bypass skips every branch rule, not only the approval, so the others are checked here.
+ * Only the signed-in user's own PR qualifies: anyone else's still needs a review. */
+export function bypassRefusal(facts, checks) {
+  if (!facts.viewer || facts.author !== facts.viewer) {
+    return `it was opened by ${facts.author ?? 'an unknown user'}, not by you; review and merge it by hand`;
+  }
+  const passed = new Set(checks.filter((c) => c.status === 'completed' && PASSING_CONCLUSIONS.has(c.conclusion)).map((c) => c.name));
+  const missing = facts.requiredChecks.filter((name) => !passed.has(name));
+  if (missing.length > 0) return `required checks have not passed: ${missing.join(', ')}`;
+  if (facts.behindBy !== 0) return 'its branch is behind the base branch';
+  if (facts.changesRequested) return 'a review requests changes';
+  if (facts.unresolvedThreads) return 'it has unresolved review threads';
+  return null;
+}
+
+export function mergeRefusal(pr, checksSummary, target, { bypass = false } = {}) {
+  if (pr.state !== 'open') return pr.merged ? 'it is already merged' : 'it is closed';
+  if (pr.isDraft) return 'it is a draft';
+  if (pr.baseRef !== target) return `it targets ${pr.baseRef}, not ${target}`;
+  if (checksSummary !== 'success') return `CI checks are ${checksSummary}`;
+  if (pr.mergeable === false || !(MERGEABLE_STATES.has(pr.mergeableState) || (bypass && pr.mergeableState === 'blocked'))) {
+    return `GitHub reports it not mergeable (state: ${pr.mergeableState}${pr.mergeableState === 'behind' ? '; the branch must be updated with main first' : ''})`;
+  }
+  return null;
+}
+
 async function getCurrentBranch(exec) {
   const result = await exec('git', ['branch', '--show-current']);
   return result?.stdout?.trim() || null;
@@ -558,11 +793,16 @@ Usage:
   node scm.mjs pr-fetch <id> [--out <file>] [--json]
   node scm.mjs pr-comment <id> --input <threads.json> [--json]
   node scm.mjs build-logs <buildId> [--tail 200] [--out <file>] [--json]
+  node scm.mjs pr-checks <id> [--wait-min 0-9] [--interval-sec 30] [--out <file>] [--json]
+  node scm.mjs pr-merge <id> [--method merge|squash|rebase] [--target main] [--dry-run] [--json]
   node scm.mjs branch-create <name> [--base main] [--json]
   node scm.mjs branch-find <storyId> [--prefix feature] [--json]
+  node scm.mjs stash-restore <storyId>
   node scm.mjs changed-files [--base main] [--include <glob>]... [--lines] [--json] [--out <file>]
+  node scm.mjs security-scope <storyId>
+  node scm.mjs fix-diff <storyId>
 
-branch-create, branch-find and changed-files are local (git only): no SCM module, remote or sign-in needed.
+branch-create, branch-find, stash-restore, changed-files, security-scope and fix-diff are local (git only): no SCM module, remote or sign-in needed.
 `);
 }
 
