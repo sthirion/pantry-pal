@@ -134,8 +134,9 @@ hash of the text), so a later edit shows up as stale. Nothing is written to Git.
 `@story /start <ids>... --auto` then delivers those stories one after another, in the order
 you give: the `--full` flow, CI (with at most two fix attempts), merge, back to `main`, next
 story. **Typing the command approves merging every PR of that run.** A PR is merged only when it
-is ready, targets `main`, every check passed and GitHub reports it mergeable; there is no admin
-bypass. Anything that would otherwise ask you something stops the whole run and leaves that story
+is ready, targets `main`, every check passed and GitHub reports it mergeable; the admin bypass
+is used only when `project-config.md` sets **Merge bypass** to `admin`, and then only for your own PR with every
+required check passed, an up-to-date branch and no unresolved thread or change request. Anything that would otherwise ask you something stops the whole run and leaves that story
 as it is. The merge method comes from `project-config.md` (**Merge method**, default `merge`).
 A fix made after a failed CI run is reviewed before it is pushed, like any other change.
 

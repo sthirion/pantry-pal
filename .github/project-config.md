@@ -108,6 +108,8 @@
 - Fill in **Owner / Organization** and **Repository** in the Source Control section above.
 - PR creation, reviews, and workflow-run status use the GitHub MCP tools.
 - **Merge method** (`/story --auto` only): `squash` (the repository does not allow merge commits).
+- **Merge bypass** (`/story --auto` only): `admin` (merge your own green PR without the required approval;
+  Sven is the only reviewer of this repository).
 
 ## Project Structure
 
