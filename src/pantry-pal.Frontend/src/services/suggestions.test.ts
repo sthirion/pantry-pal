@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem, Suggestion } from '@pantry-pal/shared';
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import { clearAllStores, db, setMeta } from './db';
 import {
   buildPool,
@@ -13,8 +13,12 @@ import {
   refreshSuggestions,
   SUGGESTIONS_SERVER_LIMIT,
 } from './suggestions';
+import { hasSourceFailure, reportSourceFailure } from './syncNotices';
 
-vi.mock('./apiClient', () => ({ apiRequest: vi.fn() }));
+vi.mock('./apiClient', async (original) => ({
+  ...(await original<typeof import('./apiClient')>()),
+  apiRequest: vi.fn(),
+}));
 const request = vi.mocked(apiRequest);
 
 const suggestion = (
@@ -288,6 +292,18 @@ describe('refreshSuggestions', () => {
     expect((await db.suggestions.toArray()).map((s) => s.name)).toEqual([
       'kept',
     ]);
+  });
+
+  it('keeps the saved-names alert until a refresh succeeds', async () => {
+    reportSourceFailure('names');
+    request.mockRejectedValueOnce(new ApiError(500));
+
+    await expect(refreshSuggestions()).rejects.toThrow();
+    expect(hasSourceFailure('names')).toBe(true);
+
+    request.mockResolvedValue({ suggestions: [] });
+    await refreshSuggestions();
+    expect(hasSourceFailure('names')).toBe(false);
   });
 });
 

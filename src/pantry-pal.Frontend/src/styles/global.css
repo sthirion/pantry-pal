@@ -1244,6 +1244,12 @@ body::before {
   gap: 0.5rem;
 }
 
+.row-save-error {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+}
+
 .item-row__lock {
   flex: 1 1 100%;
   margin: 0;

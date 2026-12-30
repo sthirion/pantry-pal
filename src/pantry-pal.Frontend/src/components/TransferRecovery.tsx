@@ -1,6 +1,8 @@
 import { memo, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSaveFailure } from '../hooks/useSaveFailure';
 import type { TransferView } from '../hooks/useTransfers';
+import { NotSavedAlert } from './NotSavedAlert';
 
 interface Props {
   readonly transfers: readonly TransferView[];
@@ -35,6 +37,7 @@ export const TransferRecovery = memo(function TransferRecovery({
   const [unavailable, setUnavailable] = useState<ReadonlySet<number>>(
     new Set(),
   );
+  const save = useSaveFailure<number>();
   if (transfers.length === 0) return null;
 
   const retry = async (seq: number) => {
@@ -93,7 +96,9 @@ export const TransferRecovery = memo(function TransferRecovery({
                       aria-label={t('items.transfer.review.keepLabel', {
                         name,
                       })}
-                      onClick={() => void onKeepEdits(view.seq)}
+                      onClick={() =>
+                        void save.attempt(view.seq, () => onKeepEdits(view.seq))
+                      }
                     >
                       {t('items.transfer.review.keep')}
                     </button>
@@ -103,7 +108,11 @@ export const TransferRecovery = memo(function TransferRecovery({
                       aria-label={t('items.transfer.review.revertLabel', {
                         name,
                       })}
-                      onClick={() => void onRevertEffect(view.seq)}
+                      onClick={() =>
+                        void save.attempt(view.seq, () =>
+                          onRevertEffect(view.seq),
+                        )
+                      }
                     >
                       {t('items.transfer.review.revert')}
                     </button>
@@ -118,7 +127,9 @@ export const TransferRecovery = memo(function TransferRecovery({
                         name,
                         list,
                       })}
-                      onClick={() => void onDiscard(view.seq)}
+                      onClick={() =>
+                        void save.attempt(view.seq, () => onDiscard(view.seq))
+                      }
                     >
                       {t('items.transfer.review.cancel')}
                     </button>
@@ -130,13 +141,16 @@ export const TransferRecovery = memo(function TransferRecovery({
                         name,
                         list,
                       })}
-                      onClick={() => void retry(view.seq)}
+                      onClick={() =>
+                        void save.attempt(view.seq, () => retry(view.seq))
+                      }
                     >
                       {t('items.transfer.review.retry')}
                     </button>
                   </>
                 )}
               </div>
+              {save.failed === view.seq && <NotSavedAlert />}
             </li>
           );
         })}

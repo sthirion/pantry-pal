@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import { v7 as uuidv7 } from 'uuid';
 import type {
   BarcodePairing,
   ListItem,
@@ -18,7 +19,7 @@ import type {
 
 export type { OutboxEntry } from './outbox.types';
 
-export type MetaKey = 'cursor' | 'userId' | 'householdId';
+export type MetaKey = 'cursor' | 'userId' | 'householdId' | 'resync';
 
 export interface MetaRecord {
   key: MetaKey;
@@ -174,6 +175,15 @@ export async function setMeta(
   value: string | number,
 ): Promise<void> {
   await db.meta.put({ key, value });
+}
+
+/**
+ * Records that local rows can differ from the server, so every pull replaces them until one succeeds. Each call
+ * stores a new value: a pull clears only the marker it saw before its request. Call inside the transaction that
+ * takes the change back.
+ */
+export async function markResync(): Promise<void> {
+  await setMeta('resync', uuidv7());
 }
 
 /** Clears user data while keeping household-bound names that still need preservation or review. */

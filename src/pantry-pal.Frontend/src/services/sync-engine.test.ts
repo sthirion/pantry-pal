@@ -15,6 +15,7 @@ import {
   clearUserStores,
   db,
   getMeta,
+  markResync,
   PantryDb,
   setMeta,
 } from './db';
@@ -467,7 +468,8 @@ describe('pull', () => {
       deletedAt: null,
     });
     const { engine } = makeEngine(() => snapshot());
-    await engine.pull({ replace: true });
+    await markResync();
+    await engine.pull();
     expect(await db.barcodes.count()).toBe(0);
   });
 

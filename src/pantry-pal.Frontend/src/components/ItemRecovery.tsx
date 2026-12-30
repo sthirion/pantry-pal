@@ -2,6 +2,8 @@ import { memo, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ItemChanges, ItemMutationConflict } from '@pantry-pal/shared';
 import type { BlockedView, ConflictView } from '../hooks/useItemRecovery';
+import { useSaveFailure } from '../hooks/useSaveFailure';
+import { NotSavedAlert } from './NotSavedAlert';
 
 interface Props {
   readonly conflicts: readonly ConflictView[];
@@ -41,6 +43,7 @@ export const ItemRecovery = memo(function ItemRecovery({
 }: Props) {
   const { t } = useTranslation();
   const headingId = useId();
+  const save = useSaveFailure<string | number>();
   const count = conflicts.length + blocked.length;
   if (count === 0) return null;
 
@@ -87,7 +90,11 @@ export const ItemRecovery = memo(function ItemRecovery({
                   type="button"
                   className="button button--secondary"
                   aria-label={t('items.recovery.conflict.keepLabel', { name })}
-                  onClick={() => void onKeepServer(view.mutationId)}
+                  onClick={() =>
+                    void save.attempt(view.mutationId, () =>
+                      onKeepServer(view.mutationId),
+                    )
+                  }
                 >
                   {t('items.recovery.conflict.keep')}
                 </button>
@@ -97,11 +104,16 @@ export const ItemRecovery = memo(function ItemRecovery({
                   aria-label={t('items.recovery.conflict.useMineLabel', {
                     name,
                   })}
-                  onClick={() => void onUseMine(view.mutationId)}
+                  onClick={() =>
+                    void save.attempt(view.mutationId, () =>
+                      onUseMine(view.mutationId),
+                    )
+                  }
                 >
                   {t('items.recovery.conflict.useMine')}
                 </button>
               </div>
+              {save.failed === view.mutationId && <NotSavedAlert />}
             </li>
           );
         })}
@@ -177,7 +189,9 @@ export const ItemRecovery = memo(function ItemRecovery({
                     name,
                   })}
                   aria-describedby={describedBy}
-                  onClick={() => void onDiscard(view.seq)}
+                  onClick={() =>
+                    void save.attempt(view.seq, () => onDiscard(view.seq))
+                  }
                 >
                   {t('items.recovery.blocked.discard')}
                 </button>
@@ -186,11 +200,14 @@ export const ItemRecovery = memo(function ItemRecovery({
                   className="button"
                   aria-label={t('items.recovery.blocked.retryLabel', { name })}
                   aria-describedby={describedBy}
-                  onClick={() => void onRetry(view.seq)}
+                  onClick={() =>
+                    void save.attempt(view.seq, () => onRetry(view.seq))
+                  }
                 >
                   {t('items.recovery.blocked.retry')}
                 </button>
               </div>
+              {save.failed === view.seq && <NotSavedAlert />}
             </li>
           );
         })}

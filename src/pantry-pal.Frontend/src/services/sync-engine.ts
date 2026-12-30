@@ -1,3 +1,4 @@
+import type { Table } from 'dexie';
 import type {
   ItemMutationResponse,
   ItemTransferResponse,
@@ -15,6 +16,7 @@ import {
   clearUserStores,
   db,
   getMeta,
+  markResync,
   requestPersistentStorage,
   setMeta,
 } from './db';
@@ -63,8 +65,10 @@ import {
 } from './transferRecovery';
 import {
   clearAuthRequired,
+  clearSourceFailure,
   clearSyncFailure,
   reportDropped,
+  reportSourceFailure,
   reportSyncFailure,
   requireAuth,
 } from './syncNotices';
@@ -99,7 +103,7 @@ interface SendResult {
   rejection?: ReturnType<typeof parseRejection>;
   listRejection?: ReturnType<typeof parseListRejection>;
   transferBlock?: BlockedState;
-  /** HTTP status of a rejected pairing. */
+  /** HTTP status of a rejected pairing or a dropped change. */
   status?: number;
 }
 
@@ -280,6 +284,17 @@ async function remapLocalId(
       await remapPendingIds(oldId, newId);
     },
   );
+}
+
+/** Takes a rejected change back in one transaction with the resync marker, so the undo survives a failed pull. */
+async function withResync(
+  tables: Table[],
+  writes: () => Promise<unknown>,
+): Promise<void> {
+  await db.transaction('rw', [...tables, db.meta], async () => {
+    await writes();
+    await markResync();
+  });
 }
 
 export class SyncEngine {
@@ -468,12 +483,12 @@ export class SyncEngine {
               entry.mutation,
               response as ItemTransferResponse,
             );
-            if (replayed) await this.pull({ replace: true });
+            if (replayed) await this.pull();
           } else if (entry.mutation.kind === 'putBarcode') {
             await this.settlePairing(entry, response as PairingResponse);
           } else {
-            await removeEntry(entry.seq);
-            await this.applyWriteResult(
+            await this.settleWrite(
+              entry.seq,
               entry.mutation,
               response as WriteResponse | undefined,
             );
@@ -485,27 +500,35 @@ export class SyncEngine {
         } else if (outcome === 'gone') {
           // The list was deleted or never existed: deletion wins and nothing is kept for review.
           attempt = 0;
-          await removeEntry(entry.seq);
-          await this.pull({ replace: true });
+          await withResync([db.outbox], () => removeEntry(entry.seq));
+          await this.pull();
         } else if (outcome === 'blocked-list' && listRejection) {
           attempt = 0;
-          await blockListUpdate(
-            entry,
-            entry.mutation as UpdateListMutation,
-            listRejection,
-          );
-          if (!listRejection.list) await this.pull({ replace: true });
+          const block = () =>
+            blockListUpdate(
+              entry,
+              entry.mutation as UpdateListMutation,
+              listRejection,
+            );
+          if (listRejection.list) {
+            await block();
+          } else {
+            await withResync([db.lists, db.outbox, db.listConflicts], block);
+            await this.pull();
+          }
         } else if (outcome === 'blocked-transfer' && transferBlock) {
           // Nothing was applied; the operation waits for review and a fresh snapshot shows what changed.
           attempt = 0;
-          await blockTransfer(entry, transferBlock);
-          await this.pull({ replace: true });
+          await withResync([db.items, db.outbox], () =>
+            blockTransfer(entry, transferBlock),
+          );
+          await this.pull();
         } else if (outcome === 'missing-create') {
           const mutation = entry.mutation;
           if (!householdId || mutation.kind !== 'putItem') return;
           await db.transaction(
             'rw',
-            [db.lists, db.items, db.outbox, db.preservedNames],
+            [db.lists, db.items, db.outbox, db.preservedNames, db.meta],
             async () => {
               if (this.sessionGeneration !== generation) return;
               const entries = await db.outbox.orderBy('seq').toArray();
@@ -542,12 +565,13 @@ export class SyncEngine {
                 await db.items.delete(item.id);
               }
               await db.outbox.bulkDelete(queued.map(({ seq }) => seq));
+              await markResync();
             },
           );
           attempt = 0;
           if (this.sessionGeneration !== generation) return;
           await this.flushPreservedNames();
-          await this.pull({ replace: true });
+          await this.pull();
         } else if (outcome === 'retry') {
           await this.deps.sleep(backoffDelayMs(attempt));
           if (this.stopRequested) return;
@@ -562,12 +586,16 @@ export class SyncEngine {
           });
         } else if (outcome === 'drop') {
           attempt = 0;
-          await removeEntry(entry.seq);
-          // A rejected clear batch stops the rest of that clear; its items show again and can be cleared again.
-          if (entry.mutation.kind === 'deleteItems') {
-            await cancelClearBatches(entry.mutation);
-          }
-          await this.pull({ replace: true });
+          await withResync([db.outbox, db.items], async () => {
+            await removeEntry(entry.seq);
+            // A rejected clear batch stops the rest of that clear; its items show again and can be cleared again.
+            if (entry.mutation.kind === 'deleteItems') {
+              await cancelClearBatches(entry.mutation);
+            }
+          });
+          // Only now is the change really gone: a failed undo keeps it queued.
+          if (status !== undefined) this.deps.onError(status);
+          await this.pull();
         } else {
           return; // auth: paused
         }
@@ -781,7 +809,7 @@ export class SyncEngine {
             transferBlock: parseTransferRejection(error.status, error.body),
           };
         }
-        this.deps.onError(error.status);
+        return { outcome: action, status: error.status };
       }
       return { outcome: action };
     }
@@ -823,11 +851,17 @@ export class SyncEngine {
     entry: OutboxEntry,
     { blocked, item }: ReturnType<typeof parseRejection>,
   ): Promise<void> {
-    await db.transaction('rw', [db.items, db.outbox], async () => {
-      await db.outbox.update(entry.seq, { blocked });
-      if (item) await db.items.put(item);
-    });
-    if (!item) await this.pull({ replace: true });
+    if (item) {
+      await db.transaction('rw', [db.items, db.outbox], async () => {
+        await db.outbox.update(entry.seq, { blocked });
+        await db.items.put(item);
+      });
+      return;
+    }
+    await withResync([db.outbox], () =>
+      db.outbox.update(entry.seq, { blocked }),
+    );
+    await this.pull();
   }
 
   /** An accepted pairing leaves the queue; the server's row replaces the optimistic one unless a newer pairing of that code is queued. */
@@ -890,6 +924,25 @@ export class SyncEngine {
     );
   }
 
+  /**
+   * An accepted write leaves the queue together with its merged-id remap and the server row. When any of them
+   * fails, the entry stays queued and is sent again.
+   */
+  private async settleWrite(
+    seq: number,
+    mutation: Parameters<SyncEngine['applyWriteResult']>[0],
+    response: WriteResponse | undefined,
+  ): Promise<void> {
+    await db.transaction(
+      'rw',
+      [db.lists, db.items, db.outbox, db.listConflicts],
+      async () => {
+        await removeEntry(seq);
+        await this.applyWriteResult(mutation, response);
+      },
+    );
+  }
+
   /** Takes the server's authoritative row from a write response, unless newer changes are queued. */
   private async applyWriteResult(
     mutation: Exclude<
@@ -902,8 +955,11 @@ export class SyncEngine {
     response: WriteResponse | undefined,
   ): Promise<void> {
     if (!response) return;
+    // A list move answers with the winning row, which a pull may have brought while the move was still queued.
     const isList =
-      mutation.kind === 'putList' || mutation.kind === 'deleteList';
+      mutation.kind === 'putList' ||
+      mutation.kind === 'deleteList' ||
+      mutation.kind === 'moveList';
     const row = isList ? response.list : response.item;
     if (!row) return;
     const requestedId =
@@ -925,27 +981,31 @@ export class SyncEngine {
   }
 
   /**
-   * Pulls changes since the cursor. With `replace` (used after a dropped change)
-   * it fetches a full snapshot and replaces local lists and items.
+   * Pulls changes since the cursor. While the resync marker is set (after a change was taken back) it fetches a
+   * full snapshot and replaces local lists and items.
    */
-  async pull(options: { replace?: boolean } = {}): Promise<void> {
+  async pull(): Promise<void> {
     if (this.pulling) {
       this.pullAgain = true;
-      this.replaceNext ||= options.replace === true;
       return;
     }
     this.pulling = true;
     try {
-      let replace = options.replace === true;
       do {
         this.pullAgain = false;
-        const since = replace ? 0 : ((await getMeta<number>('cursor')) ?? 0);
+        const marker = await getMeta<string>('resync');
+        const since =
+          marker === undefined ? ((await getMeta<number>('cursor')) ?? 0) : 0;
         const response = await this.deps.request<SyncResponse>(
           `/api/sync?since=${since}`,
         );
-        await this.applyPull(response, replace || response.full);
-        replace = this.replaceNext;
-        this.replaceNext = false;
+        try {
+          await this.applyPull(response, marker);
+        } catch {
+          reportSourceFailure('pull');
+          return;
+        }
+        clearSourceFailure('pull');
       } while (this.pullAgain);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -958,13 +1018,15 @@ export class SyncEngine {
     }
   }
 
-  private replaceNext = false;
-
-  /** Writes pulled rows; rows with queued local changes are left for the outbox to settle. */
+  /**
+   * Writes pulled rows; rows with queued local changes are left for the outbox to settle. `marker` is the
+   * resync marker the request was sent with: only that one is cleared.
+   */
   private async applyPull(
     response: SyncResponse,
-    replace: boolean,
+    marker: string | undefined,
   ): Promise<void> {
+    const replace = marker !== undefined || response.full;
     await db.transaction(
       'rw',
       [db.lists, db.items, db.outbox, db.meta, db.listConflicts, db.barcodes],
@@ -1031,6 +1093,12 @@ export class SyncEngine {
           'cursor',
           replace ? response.version : Math.max(cursor, response.version),
         );
+        if (
+          marker !== undefined &&
+          (await getMeta<string>('resync')) === marker
+        ) {
+          await db.meta.delete('resync');
+        }
       },
     );
   }

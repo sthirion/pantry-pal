@@ -4,7 +4,7 @@ import type {
   ItemTransferResponse,
   ListItem,
 } from '@pantry-pal/shared';
-import { db } from './db';
+import { db, markResync } from './db';
 import { isListItem } from './itemRecovery';
 import { pendingTargets } from './outbox';
 import { reportTransferSuccess } from './syncNotices';
@@ -267,9 +267,11 @@ export async function settleTransfer(
 ): Promise<boolean> {
   await db.transaction(
     'rw',
-    [db.items, db.outbox, db.moveReviews, db.listConflicts],
+    [db.items, db.outbox, db.moveReviews, db.listConflicts, db.meta],
     async () => {
       await db.outbox.delete(entry.seq);
+      // A replayed response may describe rows that have moved on, so only a fresh snapshot can be trusted.
+      if (response.replayed) await markResync();
       const pending = await pendingTargets();
       if (!response.replayed) {
         for (const row of [response.source, response.destination]) {

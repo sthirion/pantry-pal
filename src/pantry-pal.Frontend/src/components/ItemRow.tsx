@@ -6,9 +6,11 @@ import type { ItemTransferAction, ListItem } from '@pantry-pal/shared';
 import type { DestinationList, ItemLock } from '../hooks/useTransfers';
 import { useDismissiblePopup } from '../hooks/useDismissiblePopup';
 import { useRowDrag } from '../hooks/useRowDrag';
+import { useSaveFailure } from '../hooks/useSaveFailure';
 import { ITEM_NAME_MAX, validateItemRename } from '../services/itemsView';
 import type { MoveDirection, RowControls } from '../services/ordering';
 import { FlyoutMenu } from './FlyoutMenu';
+import { NotSavedAlert } from './NotSavedAlert';
 import { TransferChooser } from './TransferChooser';
 
 /** Copy and move to another list; omitted where an item cannot be transferred. */
@@ -61,6 +63,7 @@ export function ItemRow({
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>('view');
   const menu = useDismissiblePopup();
+  const save = useSaveFailure<'row'>();
   const [chooser, setChooser] = useState<ItemTransferAction | null>(null);
   const [name, setName] = useState(item.name);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +91,10 @@ export function ItemRow({
     kind: 'item',
     favorite: item.favorite,
     enabled: move !== undefined && mode === 'view' && !recoveryLocked,
-    onDrop: (sourceId, targetId) => move?.onDrop(sourceId, targetId),
+    onDrop: (sourceId, targetId) => {
+      save.reset();
+      move?.onDrop(sourceId, targetId);
+    },
   });
 
   useEffect(() => {
@@ -125,6 +131,7 @@ export function ItemRow({
 
   const step = async (direction: MoveDirection) => {
     if (!move) return;
+    save.reset();
     focusAfterMove.current = true;
     menu.close(true);
     if (!(await move.onStep(item, direction))) focusAfterMove.current = false;
@@ -132,6 +139,7 @@ export function ItemRow({
 
   const toggleFavorite = async () => {
     const favorite = !item.favorite;
+    save.reset();
     focusAfterFavorite.current = favorite;
     menu.close(true);
     try {
@@ -142,12 +150,18 @@ export function ItemRow({
     }
   };
 
+  const remove = async () => {
+    if (!(await save.attempt('row', () => onDelete(item)))) menu.close(true);
+  };
+
   const closeEditor = () => {
+    save.reset();
     returnFocus.current = true;
     setMode('view');
   };
 
   const openChooser = (action: ItemTransferAction) => {
+    save.reset();
     menu.close(false);
     setChooser(action);
   };
@@ -160,6 +174,7 @@ export function ItemRow({
   const startRename = () => {
     setName(item.name);
     setError(null);
+    save.reset();
     menu.close(false);
     setMode('rename');
   };
@@ -173,8 +188,11 @@ export function ItemRow({
     }
     setError(null);
     // Only a typed difference from the stored text is a rename; it is sent title-cased.
-    if (isNameChange(item.name, displayName(name))) {
-      await onRename(item, titleCaseName(name));
+    if (
+      isNameChange(item.name, displayName(name)) &&
+      !(await save.attempt('row', () => onRename(item, titleCaseName(name))))
+    ) {
+      return;
     }
     closeEditor();
   };
@@ -212,6 +230,7 @@ export function ItemRow({
               {error}
             </p>
           )}
+          {save.failed && <NotSavedAlert />}
           <div className="list-row__actions">
             <button type="submit" className="button">
               {t('items.rename.save')}
@@ -262,7 +281,7 @@ export function ItemRow({
           name: item.name,
         })}
         onClick={() => {
-          if (!recoveryLocked) void onToggle(item);
+          if (!recoveryLocked) void save.attempt('row', () => onToggle(item));
         }}
       >
         <span className="item-row__main">
@@ -362,11 +381,12 @@ export function ItemRow({
           type="button"
           role="menuitem"
           className="flyout__item flyout__item--danger"
-          onClick={() => void onDelete(item)}
+          onClick={() => void remove()}
         >
           {t('items.delete.short')}
         </button>
       </FlyoutMenu>
+      {save.failed && <NotSavedAlert className="row-save-error" />}
       {lock && (
         <p id={lockId} role="status" className="muted item-row__lock">
           {t(
