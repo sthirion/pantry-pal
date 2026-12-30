@@ -1,8 +1,50 @@
 {
   "_comment": "Config for scan-drift.mjs and validate-skill-examples.mjs, maintained by @drift. roots: folders to scan, relative to the repo root. patterns: { name (matches the registry row), scope, regex (matched per line), flags, extensions, paths (repo-relative globs the pattern is limited to; * ** ? and a leading ! to exclude), fileRegex (file must also match, e.g. an import), multiline (match regex across the whole file), ignoreComments (skip comment lines), skills }. skillSymbols: per skill, the types/paths/packages its examples reference.",
-  "roots": ["src"],
+  "roots": ["."],
   "candidateMaxAgeDays": 30,
-  "excludeDirs": [".git", "node_modules", "bin", "obj", "dist", "build", "target", "out", "coverage", "generated", ".gradle", ".astro"],
+  "excludeDirs": [".git", "node_modules", "bin", "obj", "dist", "build", "target", "out", "coverage", "generated", ".gradle", ".astro", ".github", ".claude", "data", "test-results", "playwright-report"],
   "patterns": [],
-  "skillSymbols": {}
+  "skillSymbols": {
+    "new-component": {
+      "types": [],
+      "paths": [
+        "src/pantry-pal.Frontend/src/components",
+        "src/pantry-pal.Frontend/src/components/atoms",
+        "src/pantry-pal.Frontend/src/components/molecules",
+        "src/pantry-pal.Frontend/src/components/organisms",
+        "src/pantry-pal.Frontend/src/components/templates",
+        "src/pantry-pal.Frontend/src/pages",
+        "src/pantry-pal.Frontend/src/hooks",
+        "src/pantry-pal.Frontend/src/services",
+        "src/pantry-pal.Frontend/src/types"
+      ],
+      "packages": ["react", "@tanstack/react-query", "@testing-library/react", "vitest"]
+    },
+    "pr-review-node-ts": { "types": [], "paths": [], "packages": ["zod"] },
+    "pr-review-typescript": {
+      "types": ["classNames", "queryKeys"],
+      "paths": [],
+      "packages": ["react", "@tanstack/react-query", "i18next", "date-fns", "yup", "@myorg/ui"]
+    },
+    "test-api-patterns-node-ts": {
+      "types": ["createApp"],
+      "paths": ["src/pantry-pal/src/app.ts"],
+      "packages": ["vitest", "supertest", "nock"]
+    },
+    "test-debug-node-ts": {
+      "types": [],
+      "paths": [".github/scripts/test/test.mjs"],
+      "packages": ["vitest", "nock"]
+    },
+    "test-e2e-patterns": {
+      "types": ["AuthenticatedSessionManager", "TestConfig"],
+      "paths": [
+        "src/pantry-pal.E2ETests/utils/authenticated-session-manager.ts",
+        "src/pantry-pal.E2ETests/utils/test-config.ts",
+        "src/pantry-pal.E2ETests/page-objects"
+      ],
+      "packages": ["@playwright/test", "axe-playwright"]
+    },
+    "wiremock-stubs": { "types": [], "paths": ["src/pantry-pal.Frontend/wiremock"], "packages": [] }
+  }
 }

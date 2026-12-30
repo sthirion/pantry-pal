@@ -1,0 +1,184 @@
+{
+  "lastScan": {
+    "date": "2026-12-30",
+    "commit": "80aead18bb1a4ae96530cd06cd93283f1dcf9291"
+  },
+  "libraries": {
+    "npm:@eslint/js": {
+      "version": "9.39.1",
+      "manifest": "package.json"
+    },
+    "npm:@vitest/coverage-v8": {
+      "version": "5.1.0",
+      "manifest": "package.json"
+    },
+    "npm:eslint": {
+      "version": "9.39.1",
+      "manifest": "package.json"
+    },
+    "npm:eslint-plugin-yml": {
+      "version": "3.10.0",
+      "manifest": "package.json"
+    },
+    "npm:prettier": {
+      "version": "3.6.2",
+      "manifest": "package.json"
+    },
+    "npm:typescript": {
+      "version": "5.9.3",
+      "manifest": "package.json"
+    },
+    "npm:typescript-eslint": {
+      "version": "8.46.4",
+      "manifest": "package.json"
+    },
+    "npm:vitest": {
+      "version": "5.1.0",
+      "manifest": "package.json"
+    },
+    "npm:@hono/node-server": {
+      "version": "^2.1.6",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:@pantry-pal/shared": {
+      "version": "^0.0.0",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:better-auth": {
+      "version": "^1.7.20",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:better-sqlite3": {
+      "version": "^13.0.3",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:drizzle-orm": {
+      "version": "^0.45.4",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:hono": {
+      "version": "^4.13.17",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:sharp": {
+      "version": "^0.35.6",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:web-push": {
+      "version": "^4.0.0",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:zod": {
+      "version": "^4.6.7",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:@types/better-sqlite3": {
+      "version": "^9.6.0",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:@types/node": {
+      "version": "^22.20.5",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:@types/web-push": {
+      "version": "^3.6.4",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:drizzle-kit": {
+      "version": "^0.31.11",
+      "manifest": "src/pantry-pal/package.json"
+    },
+    "npm:@axe-core/playwright": {
+      "version": "^4.14.0",
+      "manifest": "src/pantry-pal.E2ETests/package.json"
+    },
+    "npm:@playwright/test": {
+      "version": "^1.65.1",
+      "manifest": "src/pantry-pal.E2ETests/package.json"
+    },
+    "npm:@fortawesome/free-solid-svg-icons": {
+      "version": "^7.3.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@tanstack/react-query": {
+      "version": "^5.108.0",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:barcode-detector": {
+      "version": "^3.2.5",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:dexie": {
+      "version": "^4.4.7",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:i18next": {
+      "version": "^27.1.5",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:react": {
+      "version": "^19.3.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:react-dom": {
+      "version": "^19.3.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:react-i18next": {
+      "version": "^18.0.2",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:react-router": {
+      "version": "^8.5.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:uuid": {
+      "version": "^11.1.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:zxing-wasm": {
+      "version": "3.1.8",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@testing-library/jest-dom": {
+      "version": "^7.0.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@testing-library/react": {
+      "version": "^16.3.3",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@testing-library/user-event": {
+      "version": "^14.6.12",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@types/react": {
+      "version": "^19.3.0",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@types/react-dom": {
+      "version": "^19.3.0",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:@vitejs/plugin-react": {
+      "version": "^6.3.0",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:axe-core": {
+      "version": "^4.14.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:fake-indexeddb": {
+      "version": "^6.2.8",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:jsdom": {
+      "version": "^31.0.1",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    },
+    "npm:vite": {
+      "version": "^8.3.8",
+      "manifest": "src/pantry-pal.Frontend/package.json"
+    }
+  }
+}
