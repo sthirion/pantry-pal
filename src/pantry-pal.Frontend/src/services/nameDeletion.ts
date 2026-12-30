@@ -2,7 +2,9 @@ import { nameKey } from '@pantry-pal/shared';
 import type { NameInUseError, NameInUseList } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
 import { db, getMeta } from './db';
+import { expectNoContent } from './invalidResponse';
 import { compareNames } from './manageNames';
+import { readNameLists } from './responses';
 
 /** What deleting a saved item name came to. */
 export type DeleteOutcome =
@@ -38,10 +40,7 @@ export async function findListsWithName(
 function nameInUseLists(error: ApiError): readonly NameInUseList[] | null {
   const body = error.body as Partial<NameInUseError> | undefined;
   if (error.status !== 409 || body?.error?.code !== 'name_in_use') return null;
-  const lists = body.error.details?.lists;
-  return Array.isArray(lists)
-    ? lists.map((list) => ({ id: list.id, name: list.name }))
-    : [];
+  return readNameLists(body.error.details?.lists);
 }
 
 /** Forgets the name in the suggestion cache and in this household's preserved names. */
@@ -71,10 +70,12 @@ export async function deleteSavedName(name: string): Promise<DeleteOutcome> {
   const household = await getMeta<string>('householdId');
   if (household === undefined) throw new Error('No household is known.');
   try {
-    await apiRequest<void>(`/api/suggestions/${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-      headers: { 'X-Pantry-Household': household },
-    });
+    expectNoContent(
+      await apiRequest<unknown>(
+        `/api/suggestions/${encodeURIComponent(name)}`,
+        { method: 'DELETE', headers: { 'X-Pantry-Household': household } },
+      ),
+    );
   } catch (error) {
     if (error instanceof ApiError) {
       const lists = nameInUseLists(error);

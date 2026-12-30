@@ -627,6 +627,8 @@ export const en = {
     authRequired: 'Your session has expired. Sign in to keep syncing.',
     signInLink: 'Sign in',
     failure: 'Sync could not finish. Check local storage and try again.',
+    unreadable:
+      'The server sent a response the app could not read. Your local changes are kept.',
     retry: 'Try syncing again',
     dropped:
       "One of your changes couldn't be saved because the server didn't accept it (error {{status}}). Your lists were refreshed from the server.",

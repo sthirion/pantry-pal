@@ -19,6 +19,10 @@ interface Server {
   saveStatus: number;
   removeStatus: number;
   settingsKeyId: string;
+  keyBody?: unknown;
+  settingsBody?: unknown;
+  saveBody?: unknown;
+  removeBody?: unknown;
 }
 
 let server: Server;
@@ -34,24 +38,33 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const path = String(input);
   const method = init?.method ?? 'GET';
   if (path === '/api/notifications/vapid-public-key') {
-    return json(server.keyStatus, {
-      publicKey: PUBLIC_KEY,
-      applicationServerKeyId: 'key-1',
-    });
+    return json(
+      server.keyStatus,
+      server.keyBody ?? {
+        publicKey: PUBLIC_KEY,
+        applicationServerKeyId: 'key-1',
+      },
+    );
   }
   if (path.startsWith('/api/notifications/settings?endpoint=')) {
-    return json(200, {
-      enabled: true,
-      subscriptionId: 's1',
-      applicationServerKeyId: server.settingsKeyId,
-      pendingRemoteRemoval: false,
-    });
+    return json(
+      200,
+      server.settingsBody ?? {
+        enabled: true,
+        subscriptionId: 's1',
+        applicationServerKeyId: server.settingsKeyId,
+        pendingRemoteRemoval: false,
+      },
+    );
   }
   if (path === '/api/notifications/subscriptions' && method === 'POST') {
-    return json(server.saveStatus, { subscriptionId: 's1', enabled: true });
+    return json(
+      server.saveStatus,
+      server.saveBody ?? { subscriptionId: 's1', enabled: true },
+    );
   }
   if (path === '/api/notifications/subscriptions' && method === 'DELETE') {
-    return json(server.removeStatus);
+    return json(server.removeStatus, server.removeBody);
   }
   return json(404);
 }
@@ -486,5 +499,97 @@ describe('accessibility', () => {
     await user.click(notificationSwitch());
 
     expect(await screen.findByRole('alert')).toBeVisible();
+  });
+});
+
+describe('unreadable answers', () => {
+  const ENDPOINT = 'https://push.example/a';
+
+  it('removes the subscription it created when saving answers without an id', async () => {
+    const { state } = setUp();
+    server.saveBody = { enabled: true };
+    const { user } = renderSetting();
+    await settled();
+
+    await user.click(notificationSwitch());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not turn on notifications.',
+    );
+    expect(state.subscription).toBeNull();
+    expect(notificationSwitch()).not.toBeChecked();
+  });
+
+  it('keeps a subscription it did not create when saving answers without an id', async () => {
+    const { state } = setUp({ subscribed: ENDPOINT });
+    server.saveBody = { enabled: true };
+    const { user } = renderSetting();
+    await settled();
+
+    await user.click(notificationSwitch());
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(state.subscription?.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  // Each body would replace the subscription if it were used: it names another key.
+  const badAnswers: [string, Partial<Server>][] = [
+    ['key', { keyBody: { applicationServerKeyId: 'other' } }],
+    [
+      'settings',
+      {
+        settingsBody: {
+          enabled: true,
+          subscriptionId: 's1',
+          applicationServerKeyId: 'key-old',
+          pendingRemoteRemoval: 'no',
+        },
+      },
+    ],
+  ];
+
+  it.each(badAnswers)(
+    'keeps the browser state on screen load for an unreadable %s',
+    async (_case, bodies) => {
+      Object.assign(server, bodies);
+      setUp({ permission: 'granted', subscribed: ENDPOINT });
+
+      renderSetting();
+
+      await waitFor(() => expect(notificationSwitch()).toBeChecked());
+    },
+  );
+
+  it.each(badAnswers)(
+    'reports a failed enable and keeps the existing subscription for an unreadable %s',
+    async (_case, bodies) => {
+      Object.assign(server, bodies);
+      const { state } = setUp({ subscribed: ENDPOINT });
+      const { user } = renderSetting();
+      await settled();
+      const existing = state.subscription!;
+
+      await user.click(notificationSwitch());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not turn on notifications.',
+      );
+      expect(existing.unsubscribe).not.toHaveBeenCalled();
+      expect(requestsTo('POST')).toHaveLength(0);
+    },
+  );
+
+  it('unsubscribes and queues the removal when turning off answers a body', async () => {
+    const { state } = setUp({ permission: 'granted', subscribed: ENDPOINT });
+    server.removeStatus = 200;
+    const { user } = renderSetting();
+    await waitFor(() => expect(notificationSwitch()).toBeChecked());
+
+    await user.click(notificationSwitch());
+
+    await waitFor(() =>
+      expect(localStorage.getItem(QUEUE_KEY)).toBe(JSON.stringify([ENDPOINT])),
+    );
+    expect(state.subscription).toBeNull();
   });
 });

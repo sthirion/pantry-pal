@@ -56,7 +56,7 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   }
   if (path === '/api/auth/sign-out' && method === 'POST') {
     if (server.signOutStatus === 200) server.signedIn = false;
-    return json(server.signOutStatus);
+    return json(server.signOutStatus, { success: true });
   }
   return json(404);
 }

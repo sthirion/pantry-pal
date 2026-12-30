@@ -4,7 +4,6 @@ import type {
   ItemTransferResponse,
   ListItem,
   ListMutationResponse,
-  PreserveSuggestionsResponse,
   PutBarcodePairingResponse,
   ShoppingList,
   SyncResponse,
@@ -20,14 +19,10 @@ import {
   requestPersistentStorage,
   setMeta,
 } from './db';
-import {
-  isItemMutationResponse,
-  lacksFavoriteTime,
-  parseRejection,
-} from './itemRecovery';
+import { InvalidResponseError } from './invalidResponse';
+import { lacksFavoriteTime, parseRejection } from './itemRecovery';
 import {
   blockListUpdate,
-  isListMutationResponse,
   mergePendingFields,
   parseListRejection,
   putServerList,
@@ -46,6 +41,7 @@ import {
   remapPendingIds,
   removeEntry,
 } from './outbox';
+import { isPreserveResponse, parseAck, parseSyncResponse } from './responses';
 import { refreshSuggestions } from './suggestions';
 import {
   type BlockedState,
@@ -59,7 +55,6 @@ import {
 } from './outbox.types';
 import {
   blockTransfer,
-  isItemTransferResponse,
   parseTransferRejection,
   settleTransfer,
 } from './transferRecovery';
@@ -67,9 +62,16 @@ import {
   clearAuthRequired,
   clearSourceFailure,
   clearSyncFailure,
+  clearUnreadable,
+  clearUnreadableAck,
+  clearUnreadableNames,
+  clearUnreadablePull,
   reportDropped,
   reportSourceFailure,
   reportSyncFailure,
+  reportUnreadableAck,
+  reportUnreadableNames,
+  reportUnreadablePull,
   requireAuth,
 } from './syncNotices';
 
@@ -90,6 +92,7 @@ type SendOutcome =
   | 'gone'
   | 'stale'
   | 'rejected-pairing'
+  | 'unreadable'
   | FailureAction;
 
 interface SendResult {
@@ -135,17 +138,6 @@ const defaultDeps: SyncEngineDeps = {
 };
 
 const enc = encodeURIComponent;
-
-type PairingResponse = PutBarcodePairingResponse | undefined;
-
-/** A `200` or `201` that names the pairing that was asked for. */
-function isPairingResponse(
-  response: unknown,
-  mutation: PutBarcodeMutation,
-): response is PutBarcodePairingResponse {
-  const pairing = (response as PutBarcodePairingResponse | undefined)?.pairing;
-  return pairing?.barcode === mutation.barcode;
-}
 
 function toRequest(m: QueuedMutation): {
   path: string;
@@ -310,6 +302,7 @@ export class SyncEngine {
   private started = false;
   private stopRequested = false;
   private cleanups: Array<() => void> = [];
+  private readonly wakers = new Set<() => void>();
   private readonly deps: SyncEngineDeps;
 
   constructor(deps: Partial<SyncEngineDeps> = {}) {
@@ -362,6 +355,26 @@ export class SyncEngine {
     this.sessionHouseholdId = undefined;
     this.cleanups.forEach((cleanup) => cleanup());
     this.cleanups = [];
+    clearUnreadable();
+  }
+
+  /** The member's "try again": ends any running backoff wait, so a held-back request is resent at once. */
+  async retry(): Promise<void> {
+    this.wakers.forEach((wake) => wake());
+    await this.sync();
+  }
+
+  private async backoff(attempt: number): Promise<void> {
+    let wake: () => void = () => undefined;
+    const woken = new Promise<void>((resolve) => {
+      wake = resolve;
+    });
+    this.wakers.add(wake);
+    try {
+      await Promise.race([this.deps.sleep(backoffDelayMs(attempt)), woken]);
+    } finally {
+      this.wakers.delete(wake);
+    }
   }
 
   /** Flushes the outbox first (so local changes land), then pulls. */
@@ -388,6 +401,7 @@ export class SyncEngine {
     const storedUser = await getMeta<string>('userId');
     if (storedUser !== undefined && storedUser !== user.userId) {
       await clearUserStores();
+      clearUnreadable();
     }
     await db.transaction(
       'rw',
@@ -461,6 +475,10 @@ export class SyncEngine {
         if (this.sessionGeneration !== generation || this.stopRequested) {
           return;
         }
+        // Any answer the app could read ends this entry's alert; a network or `401` failure does not.
+        if (!['unreadable', 'retry', 'auth', 'stale'].includes(outcome)) {
+          clearUnreadableAck(entry.mutation.id);
+        }
         if (outcome === 'sent') {
           attempt = 0;
           if (entry.mutation.kind === 'updateItem') {
@@ -485,7 +503,10 @@ export class SyncEngine {
             );
             if (replayed) await this.pull();
           } else if (entry.mutation.kind === 'putBarcode') {
-            await this.settlePairing(entry, response as PairingResponse);
+            await this.settlePairing(
+              entry,
+              response as PutBarcodePairingResponse,
+            );
           } else {
             await this.settleWrite(
               entry.seq,
@@ -572,8 +593,9 @@ export class SyncEngine {
           if (this.sessionGeneration !== generation) return;
           await this.flushPreservedNames();
           await this.pull();
-        } else if (outcome === 'retry') {
-          await this.deps.sleep(backoffDelayMs(attempt));
+        } else if (outcome === 'retry' || outcome === 'unreadable') {
+          if (outcome === 'unreadable') reportUnreadableAck(entry.mutation.id);
+          await this.backoff(attempt);
           if (this.stopRequested) return;
           attempt += 1;
         } else if (outcome === 'blocked' && rejection) {
@@ -629,8 +651,9 @@ export class SyncEngine {
           .limit(MAX_PRESERVE_NAMES)
           .toArray();
         if (batch.length === 0) return;
+        const ids = batch.map(({ id }) => id);
         try {
-          const response = await this.deps.request<PreserveSuggestionsResponse>(
+          const response = await this.deps.request<unknown>(
             '/api/suggestions/preserve-batch',
             {
               method: 'POST',
@@ -639,19 +662,10 @@ export class SyncEngine {
             },
           );
           if (this.sessionGeneration !== generation) return;
-          const statuses = new Map(
-            response?.results?.map(({ id, status }) => [id, status]),
-          );
-          if (
-            response?.results?.length !== batch.length ||
-            statuses.size !== batch.length ||
-            batch.some(
-              ({ id }) =>
-                statuses.get(id) !== 'added' && statuses.get(id) !== 'existing',
-            )
-          ) {
-            throw new Error('Invalid preservation response.');
+          if (!isPreserveResponse(response, batch)) {
+            throw new InvalidResponseError();
           }
+          clearUnreadableNames(ids);
         } catch (error) {
           if (this.sessionGeneration !== generation) return;
           if (error instanceof ApiError && error.status === 401) {
@@ -680,10 +694,12 @@ export class SyncEngine {
                 }
               }
             });
+            clearUnreadableNames(ids);
             attempt = 0;
             continue;
           }
-          await this.deps.sleep(backoffDelayMs(attempt));
+          if (error instanceof InvalidResponseError) reportUnreadableNames(ids);
+          await this.backoff(attempt);
           if (this.stopRequested) return;
           attempt += 1;
           continue;
@@ -746,31 +762,18 @@ export class SyncEngine {
     }
     const { path, init } = toRequest(mutation);
     try {
-      const response = await this.deps.request<
-        | WriteResponse
-        | ItemMutationResponse
-        | ListMutationResponse
-        | ItemTransferResponse
-        | PairingResponse
-        | undefined
-      >(path, init);
-      // An empty or malformed 2xx cannot confirm the edit; retry the same mutation id and payload.
-      if (
-        (mutation.kind === 'putBarcode' &&
-          !isPairingResponse(response, mutation)) ||
-        (mutation.kind === 'updateItem' &&
-          !isItemMutationResponse(response, mutation)) ||
-        (mutation.kind === 'updateList' &&
-          !isListMutationResponse(response, mutation)) ||
-        (mutation.kind === 'transferItem' &&
-          !isItemTransferResponse(response, mutation))
-      ) {
-        return { outcome: 'retry' };
-      }
+      // Nothing is settled until the whole body answers the change; otherwise the same id and payload are resent.
+      const response = parseAck(
+        mutation,
+        await this.deps.request<unknown>(path, init),
+      ) as SendResult['response'];
       return { outcome: 'sent', response };
     } catch (error) {
       if (this.sessionGeneration !== generation || this.stopRequested) {
         return { outcome: 'stale' };
+      }
+      if (error instanceof InvalidResponseError) {
+        return { outcome: 'unreadable' };
       }
       if (!(error instanceof ApiError)) return { outcome: 'retry' }; // network error
       if (mutation.kind === 'putItem' && error.status === 404) {
@@ -867,11 +870,10 @@ export class SyncEngine {
   /** An accepted pairing leaves the queue; the server's row replaces the optimistic one unless a newer pairing of that code is queued. */
   private async settlePairing(
     entry: OutboxEntry,
-    response: PairingResponse,
+    response: PutBarcodePairingResponse,
   ): Promise<void> {
     await db.transaction('rw', [db.outbox, db.barcodes], async () => {
       await db.outbox.delete(entry.seq);
-      if (!response) return;
       if (!(await pendingBarcodes()).has(response.pairing.barcode)) {
         await db.barcodes.put(response.pairing);
       }
@@ -996,9 +998,16 @@ export class SyncEngine {
         const marker = await getMeta<string>('resync');
         const since =
           marker === undefined ? ((await getMeta<number>('cursor')) ?? 0) : 0;
-        const response = await this.deps.request<SyncResponse>(
-          `/api/sync?since=${since}`,
-        );
+        const generation = this.sessionGeneration;
+        const body = await this.deps
+          .request<unknown>(`/api/sync?since=${since}`)
+          .catch((error: unknown) => {
+            // An answer of an ended session raises nothing.
+            if (this.sessionGeneration !== generation) return undefined;
+            throw error;
+          });
+        if (this.sessionGeneration !== generation) return;
+        const response = parseSyncResponse(body);
         try {
           await this.applyPull(response, marker);
         } catch {
@@ -1006,8 +1015,10 @@ export class SyncEngine {
           return;
         }
         clearSourceFailure('pull');
+        clearUnreadablePull();
       } while (this.pullAgain);
     } catch (error) {
+      if (error instanceof InvalidResponseError) reportUnreadablePull();
       if (error instanceof ApiError && error.status === 401) {
         this.paused = true;
         this.deps.onAuthRequired();

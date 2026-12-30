@@ -6,9 +6,11 @@ import type {
 } from '@pantry-pal/shared';
 import { ApiError, apiRequest } from './apiClient';
 import { db, getMeta } from './db';
+import { expectResponse } from './invalidResponse';
 import { compareNames } from './manageNames';
 import { removeLocalName } from './nameDeletion';
 import { nextSendable } from './outbox';
+import { isRenameResponse, readNameLists } from './responses';
 import { syncEngine } from './sync-engine';
 import { reportSourceFailure, reportSyncFailure } from './syncNotices';
 
@@ -29,9 +31,8 @@ function nameOnListLists(error: unknown): NameInUseList[] | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const body = error.body as Partial<NameOnListError> | undefined;
   if (body?.error?.code !== 'name_on_list') return null;
-  return [...body.error.details.lists].sort((a, b) =>
-    compareNames(a.name, b.name),
-  );
+  const lists = readNameLists(body.error.details?.lists);
+  return lists && lists.sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** Sends queued changes and pulls, giving up on waiting after `SYNC_WAIT_MS`. */
@@ -59,13 +60,16 @@ export async function renameSavedName(
   if ((await nextSendable()) !== undefined) return { kind: 'unsynced' };
   let suggestion: Suggestion;
   try {
-    ({ suggestion } = await apiRequest<{ suggestion: Suggestion }>(
-      `/api/suggestions/${encodeURIComponent(name)}`,
-      {
-        method: 'PATCH',
-        headers: { 'X-Pantry-Household': household },
-        body: { name: newName },
-      },
+    ({ suggestion } = expectResponse(
+      await apiRequest<unknown>(
+        `/api/suggestions/${encodeURIComponent(name)}`,
+        {
+          method: 'PATCH',
+          headers: { 'X-Pantry-Household': household },
+          body: { name: newName },
+        },
+      ),
+      isRenameResponse,
     ));
   } catch (error) {
     const lists = nameOnListLists(error);

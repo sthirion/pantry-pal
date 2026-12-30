@@ -1,11 +1,9 @@
 import { nameKey } from '@pantry-pal/shared';
-import type {
-  ListItem,
-  Suggestion,
-  SuggestionsResponse,
-} from '@pantry-pal/shared';
+import type { ListItem, Suggestion } from '@pantry-pal/shared';
 import { apiRequest } from './apiClient';
 import { db } from './db';
+import { expectResponse } from './invalidResponse';
+import { isSuggestionsResponse } from './responses';
 import { clearSourceFailure } from './syncNotices';
 
 export const MAX_SUGGESTIONS_SHOWN = 8;
@@ -15,8 +13,10 @@ export const SUGGESTIONS_SERVER_LIMIT = 2000;
 
 /** Replaces the local suggestion cache with the server's list; rejects (cache untouched) when the request fails. */
 export async function refreshSuggestions(): Promise<void> {
-  const { suggestions } =
-    await apiRequest<SuggestionsResponse>('/api/suggestions');
+  const { suggestions } = expectResponse(
+    await apiRequest<unknown>('/api/suggestions'),
+    isSuggestionsResponse,
+  );
   await db.transaction('rw', db.suggestions, async () => {
     await db.suggestions.clear();
     await db.suggestions.bulkPut(
