@@ -36,10 +36,13 @@ function handle(payload: CreateOrderRequest) { ... }
 
 ```ts
 // ❌ Flag: request body used directly without validation
-const { email } = req.body;
+const { name } = await c.req.json();
 
-// ✅ Use: parse/validate at the boundary
-const { email } = createUserSchema.parse(req.body);
+// ✅ Use: parse/validate at the boundary with parseJsonBody from validation.ts
+import { putListBodySchema } from '@pantry-pal/shared';
+import { parseJsonBody } from '../validation.js';
+
+const { name } = await parseJsonBody(c, putListBodySchema);
 ```
 
 ## Security Checklist

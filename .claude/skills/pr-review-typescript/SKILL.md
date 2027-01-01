@@ -5,7 +5,7 @@ description: "TypeScript and React code review patterns — anti-patterns, compo
 
 # Skill: TypeScript / React Code Review Patterns
 
-Read this skill when reviewing TypeScript/React code changes. It covers common anti-patterns, component-library usage, and React 19+ correctness rules.
+Read this skill when reviewing TypeScript/React code changes. It covers common anti-patterns, styling, and React 19+ correctness rules.
 
 ## TypeScript Anti-Patterns to Flag
 
@@ -80,25 +80,20 @@ const [fullName, setFullName] = useState(`${firstName} ${lastName}`);
 // ✅ Derive in render: const fullName = `${firstName} ${lastName}`;
 ```
 
-## Component Library / Atomic Design Patterns
+## Styling
+
+Styles are plain CSS in `src/styles/`.
 
 ```typescript
-// ✅ Correct: use the project's class-name utility following Atomic Design
-const classes = classNames({
-  atomicLevel: 'molecules',
-  block: 'itemCard',
-  modifiers: ['isSelected', 'isLoading'],
-  props,
-});
+// ✅ Correct: semantic elements with the existing CSS classes
+<button type="button" className="button button--secondary" onClick={close}>
+  {t('items.cancel')}
+</button>
 
-// ❌ Flag: Manual className concatenation instead of the shared utility
-className={`itemCard ${isSelected ? 'itemCard--selected' : ''}`}
+// ❌ Flag: inline styles
+<div style={{ marginTop: 8 }} />
 
-// ✅ Correct: import components from the project's shared component library
-import { Button, Card } from '@myorg/ui';
-
-// ❌ Flag: Direct HTML elements where shared components exist
-<button onClick={...}>Submit</button>  // use <Button> from the component library
+// ❌ Flag: a new class that duplicates one already in src/styles/global.css
 ```
 
 ## i18n / Localization Rules
@@ -107,10 +102,6 @@ import { Button, Card } from '@myorg/ui';
 // ❌ Flag: Hardcoded string in JSX
 <p>No policies found</p>
 // ✅ Use: <p>{t('policies.emptyState')}</p>
-
-// ❌ Flag: Hardcoded date format
-{new Date(policy.effectiveDate).toLocaleDateString()}
-// ✅ Use date-fns with locale: {format(parseISO(policy.effectiveDate), 'PP', { locale })}
 
 // ❌ Flag: Hardcoded currency format
 {`$${amount}`}
@@ -138,7 +129,7 @@ The frontend must **not** contain business logic. All business rules, calculatio
 
 ```typescript
 // ❌ Flag: Business rule validation in frontend
-const canRenew = policy.expirationDate <= addDays(new Date(), 90);
+const canRenew = Date.parse(policy.expirationDate) <= Date.now() + RENEWAL_WINDOW_MS;
 const isEligible = employee.hoursWorked >= 1000 && employee.tenure >= 12;
 const premium = baseRate * coverageMultiplier * ageFactor;
 if (policy.status === "submitted" && user.role === "manager") {
@@ -156,16 +147,14 @@ const nextStatus =
 // ❌ Flag: Domain-specific calculations in frontend
 const proRatedAmount = (annualAmount / 365) * remainingDays;
 
-// ✅ OK: UI-level validation (form UX — instant feedback)
-const schema = Yup.object({
-  email: Yup.string().email().required(),
-  name: Yup.string().max(100).required(),
-  startDate: Yup.date().min(new Date(), "Must be a future date").required(),
-});
+// ✅ OK: UI-level validation (form UX — instant feedback) with the shared Zod schema
+import { putListBodySchema } from "@pantry-pal/shared";
+
+const nameResult = putListBodySchema.shape.name.safeParse(name);
 
 // ✅ OK: Display/presentation logic
 const displayName = `${policy.companyName} (${policy.policyNumber})`;
-const isOverdue = isPast(parseISO(policy.dueDate)); // for visual indicator only
+const isOverdue = Date.parse(policy.dueDate) < Date.now(); // for visual indicator only
 const formattedAmount = n(policy.premium, "currency");
 ```
 
@@ -175,23 +164,22 @@ const formattedAmount = n(policy.premium, "currency");
 
 ```typescript
 // ✅ Correct: queryKey with stable structure, using constants
-import { queryKeys } from "@constants/queryKeys";
+import { authService } from "../services/authService";
+import { QUERY_KEYS } from "../services/queryKeys";
 
 const { data, isLoading, error } = useQuery({
-  queryKey: [queryKeys.policies, searchCriteria],
-  queryFn: () => policyApi.searchPolicies(searchCriteria),
-  staleTime: 5 * 60 * 1000,
-  enabled: !!searchCriteria,
+  queryKey: QUERY_KEYS.me,
+  queryFn: authService.getMe,
 });
 
 // ❌ Flag: Inline string queryKey (typo-prone, hard to invalidate)
-queryKey: ["policies", searchCriteria];
+queryKey: ["me"];
 
 // ✅ Correct: useMutation with optimistic updates where appropriate
 const { mutate } = useMutation({
-  mutationFn: (data: CreatePolicyRequest) => policyApi.create(data),
+  mutationFn: authService.signOut,
   onSuccess: () => {
-    queryClient.invalidateQueries({ queryKey: [queryKeys.policies] });
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.me });
   },
 });
 ```

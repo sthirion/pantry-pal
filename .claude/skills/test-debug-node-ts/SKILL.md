@@ -77,7 +77,7 @@ For API-related failures, also read:
 
 - Your project's API contract definition (see `.github/project-config.md`) — the source of truth
 - The route handler, service, and any error-handling middleware on the path
-- `nock` / mock setups feeding the test
+- Vitest mock and stub setups (`vi.mock`, `vi.fn`, `vi.spyOn`, `vi.stubGlobal`) feeding the test
 
 ---
 
@@ -91,7 +91,7 @@ Group all failures into categories before proposing any fix. Common categories:
 | **Async / await bug**       | Unhandled rejection, test resolves before assertion, missing `await` |
 | **Auth / session**          | 401, 403, missing/expired token, wrong test identity                 |
 | **Validation**              | 400 expected/actual mismatch, schema not applied at boundary         |
-| **Mock / stub mismatch**    | Wrong `nock` URL, mock not reset between tests, leaked spy           |
+| **Mock / stub mismatch**    | Wrong stubbed response, mock not reset between tests, leaked spy     |
 | **Type / compilation**      | `tsc` error, wrong import, type mismatch                             |
 | **Env / config**            | Connection refused, missing env var, wrong base URL                 |
 | **Flaky / timing**          | Passes on retry, shared mutable state, race condition               |
@@ -104,7 +104,7 @@ Present the full categorized list **before** proposing any individual fix:
 | # | Category | Affected Tests | Root Cause (brief) |
 |---|----------|---------------|-------------------|
 | 1 | API contract mismatch | 3 tests | Response uses `policyNumber`, test asserts `policy_number` |
-| 2 | Mock / stub mismatch | 5 tests | nock interceptor not reset in afterEach |
+| 2 | Mock / stub mismatch | 5 tests | `fetch` stub not removed in afterEach |
 
 Ready to work through these one at a time. Start with #1?
 ```
@@ -185,7 +185,7 @@ Do **not** edit any file before receiving an explicit response.
 | Unhandled promise rejection warning       | Wrap in try/catch or assert with `await expect(...).rejects`          |
 | API field name mismatch                   | Check the contract — the response type or the assertion is out of date |
 | Wrong HTTP status (403 vs 404)            | Return 403 for unauthorized resource access; check the middleware      |
-| `nock` interceptor leaks between tests    | `nock.cleanAll()` in `afterEach`; assert `scope.isDone()`             |
+| Global stub leaks between tests           | `vi.unstubAllGlobals()` in `afterEach`                                |
 | Mock not reset                            | `vi.restoreAllMocks()` / `jest.restoreAllMocks()` in `afterEach`      |
 | Validation not triggering                 | Ensure the schema (e.g. zod) parses the body at the route boundary     |
 | Flaky shared state                        | Isolate fixtures per test; avoid module-level mutable state           |
