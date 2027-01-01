@@ -14,7 +14,9 @@
   },
   "scripts": {
     "audit": "node .github/scripts/audit.mjs",
-    "build": "npm run build --workspaces && npm run typecheck --workspace=@pantry-pal/shared",
+    "benchmark": "npm run build && tsc -p src/pantry-pal/benchmark/tsconfig.json && node src/pantry-pal/benchmark/dist/benchmark/main.js",
+    "build": "npm run build --workspaces && npm run typecheck --workspace=@pantry-pal/shared && npm run typecheck:benchmark",
+    "typecheck:benchmark": "tsc -p src/pantry-pal/benchmark/tsconfig.json --noEmit",
     "lint": "eslint . && prettier --check .",
     "test": "vitest run --config=vitest.unit.config.ts && vitest run --config=vitest.integration.config.ts && vitest run --config=vitest.frontend.config.ts",
     "format": "prettier --write ."
