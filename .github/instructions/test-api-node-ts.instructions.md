@@ -28,10 +28,10 @@ Examples:
 ## Frameworks
 
 - **Test runner**: Vitest (or Jest) with `describe` / `it` blocks.
-- **HTTP assertions**: Supertest (`request(app)`) against the app instance (for Hono or Fastify, use the framework's own test helper).
+- **HTTP helper**: Hono `app.request()` against the app instance; use `useHarness` (`src/pantry-pal/src/api.harness.ts`) when a test needs the real server and database.
 - **Assertions**: the runner's `expect`.
 - **Test data**: a builder or factory function — never hardcode magic values inline.
-- **Mocking**: `vi.mock` / `jest.mock` for service/repository substitutes only.
+- **Mocking**: `vi.mock` / `vi.fn` for service boundary substitutes only.
 
 ## Project Location
 

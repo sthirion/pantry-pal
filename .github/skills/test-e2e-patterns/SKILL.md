@@ -1,111 +1,139 @@
 ---
 name: test-e2e-patterns
-description: "Playwright E2E test patterns — authentication, Page Object Model, persona-based testing, and environment tagging. Use when writing end-to-end tests."
+description: "Playwright E2E test patterns — authentication, page helpers, persona-based testing, and environment tagging. Use when writing end-to-end tests."
 ---
 
 # Skill: Playwright E2E Test Patterns
 
-Read this skill when writing Playwright E2E tests. It covers authentication, Page Object Model, persona-based testing, and environment tagging.
+Read this skill when writing Playwright E2E tests. It covers authentication, page helpers, persona-based testing, and environment tagging.
+
+Specs live in `src/pantry-pal.E2ETests/src/`; the paths below are relative to `src/pantry-pal.E2ETests/`. There are two kinds of spec:
+
+- **Journey specs** use `src/journeys.ts` and talk to the real API, seeded by `server/start.mjs`.
+- **Mocked-API specs** use `src/fixtures.ts`, which answers `/api` in the browser.
 
 ## Test Structure
 
 ```typescript
-import { test, expect } from "@playwright/test";
-import { PolicyPage } from "../page-objects/policy.page";
+import {
+  createList,
+  expect,
+  openList,
+  sam,
+  signIn,
+  test,
+  uniqueName,
+} from "./journeys.js";
 
-test.describe("Policy Management", () => {
-  test("should display policy details @TEST @QA @UAT @PROD", async ({
-    page,
-  }) => {
-    // Arrange
-    const policyPage = new PolicyPage(page);
-    await policyPage.goto("test-policy-001");
+test.describe("List management @TEST", () => {
+  test("sam can create and open a list", async ({ page }) => {
+    // Given
+    const name = uniqueName("Weekly");
+    await signIn(page, sam);
 
-    // Act
-    await policyPage.clickSection("full-details");
+    // When
+    await createList(page, name);
+    await openList(page, name);
 
-    // Assert
-    await expect(policyPage.detailsSection).toBeVisible();
+    // Then
+    await expect(page.getByRole("heading", { name })).toBeVisible();
   });
 });
 ```
 
-## Page Object Model
+## Page Helpers
+
+Shared page actions are plain functions. General journey actions (`createList`, `openList`, `addItem`, `crossOff`, ...) are in `src/journeys.ts`. Helpers for one screen go in a module beside the specs, such as `src/barcode-scanner-page.ts`.
 
 ```typescript
-// page-objects/policy.page.ts
-export class PolicyPage {
-  constructor(private page: Page) {}
+import { expect } from "@playwright/test";
+import {
+  mockedTest,
+  openScanner,
+  openScannerScreen,
+  scanner,
+} from "./barcode-scanner-page.js";
 
-  // Locators — prefer data-testid over CSS/text
-  get detailsSection() {
-    return this.page.locator('[data-testid="policy-details"]');
-  }
-  get navigationMenu() {
-    return this.page.locator('[data-testid="policy-nav"]');
-  }
-  get submitButton() {
-    return this.page.locator('[data-testid="submit-btn"]');
-  }
-  get errorMessage() {
-    return this.page.locator('[data-testid="error-message"]');
-  }
+mockedTest("the scanner opens from its settings screen", async ({ page }) => {
+  await openScannerScreen(page);
+  await openScanner(page);
 
-  // Actions
-  async goto(policyId: string) {
-    await this.page.goto(`/app/policy/${policyId}`);
-  }
-
-  async clickSection(sectionName: string) {
-    await this.page.click(`[data-testid="${sectionName}-link"]`);
-  }
-}
+  await expect(scanner(page).dialog).toBeVisible();
+});
 ```
 
-## Authentication — Session Reuse Pattern
+Prefer role and label locators (`getByRole`, `getByLabel`). Use `getByTestId` only when no role or label identifies the element.
+
+## Authentication — Sign-in and Personas
 
 When **E2E authentication** in `.github/project-config.md` is `none`, skip this section and **Persona-Based Testing**: no personas, storage states or auth helpers.
 
-Session reuse delivers 80-90% performance improvement. Always use it.
+The seeded users are in `server/personas.json`. `src/journeys.ts` exports them and the sign-in helpers:
 
-```typescript
-import { AuthenticatedSessionManager } from "../utils/authenticated-session-manager";
-
-// Custom fixture that provides authenticated page
-export const test = base.extend<{ authenticatedPage: Page }>({
-  authenticatedPage: async ({ browser }, use) => {
-    const { page } = await AuthenticatedSessionManager.getAuthenticatedPage(
-      browser,
-      "user", // persona
-      false, // forceReauth: true only for auth-specific tests
-    );
-    await use(page);
-  },
-});
-```
+| Export | Use |
+| --- | --- |
+| `sam`, `alex` | The two members of household A |
+| `jo` | A member of another household |
+| `pat` | Alone in household C, for tests that seed large lists |
+| `syncPair(testInfo)` | `sam` and `alex` of a household only this worker uses |
+| `emptyStatePersona(testInfo)` | A user whose household no test writes to |
+| `signIn(page, persona)` | Signs in through the sign-in form |
+| `openSignedInPage(browser, persona, options)` | Opens a separate signed-in browser context; the caller closes it |
+| `openPersonaPage`, `openAlexPage` | Test fixtures that open and close that context for you |
 
 ## Persona-Based Testing
 
 ```typescript
-import { TestConfig } from "../utils/test-config";
+import {
+  addItem,
+  crossOffButton,
+  expect,
+  jo,
+  openList,
+  sam,
+  startWithList,
+  syncPair,
+  test,
+} from "./journeys.js";
 
-test.describe("Role-Based Access", () => {
-  test("standard user sees own records only", async ({ browser }) => {
-    const { page } = await AuthenticatedSessionManager.getAuthenticatedPage(
-      browser,
-      "user",
-    );
-    // assertions...
-  });
+test("alex sees an item sam adds", async ({ page, openPersonaPage }, testInfo) => {
+  const pair = syncPair(testInfo);
+  const name = await startWithList(page, pair.sam);
+  const alexPage = await openPersonaPage(pair.alex);
+  await openList(alexPage, name);
 
-  test("admin sees all records", async ({ browser }) => {
-    test.skip(!TestConfig.hasPersona("admin"), "Admin persona not configured");
-    const { page } = await AuthenticatedSessionManager.getAuthenticatedPage(
-      browser,
-      "admin",
-    );
-    // assertions...
-  });
+  await addItem(page, "Oat Milk");
+
+  await expect(crossOffButton(alexPage, "Oat Milk")).toBeVisible();
+});
+
+test("another household does not see sam's list", async ({
+  page,
+  openPersonaPage,
+}) => {
+  const name = await startWithList(page, sam, "Private");
+
+  const joPage = await openPersonaPage(jo);
+
+  await expect(joPage.getByRole("link", { name })).toHaveCount(0);
+});
+```
+
+## Mocked API
+
+`test` from `src/fixtures.ts` provides the `api` fixture. The mock is installed only when a test names `api`. Change `api.signedIn`, `api.writeStatus` or `api.networkDown` to steer it. These specs block the service worker.
+
+```typescript
+import { expect, openMarketList, test } from "./fixtures.js";
+
+test("the market list shows its items @TEST", async ({ page, api }) => {
+  void api;
+
+  await openMarketList(page);
+
+  await expect(
+    page.getByRole("button", { name: "Restore bread" }),
+  ).toBeVisible();
 });
 ```
 
@@ -124,17 +152,11 @@ Destructive or write tests should NOT have `@PROD`.
 
 ## Test Data
 
+The journey server's database is shared by parallel tests. Create your own data with `uniqueName(prefix)`, and seed many items through the real API with `seedItems(page, items)`.
+
 ```typescript
-export const TestData = {
-  urls: {
-    home: `${getBaseURL()}/app/`,
-    getPolicyUrl: (id: string) => `${getBaseURL()}/app/policy/${id}`,
-  },
-  policies: {
-    validId: "test-policy-001",
-    notFoundId: "does-not-exist-999",
-  },
-};
+const name = await startWithList(page, sam, "Seeded");
+await seedItems(page, [{ name: "Oat Milk" }, { name: "Bread", crossedOff: true }]);
 ```
 
 ## Required Scenarios Per Feature
@@ -143,40 +165,49 @@ export const TestData = {
 [ ] Happy path — user can complete the primary action end-to-end
 [ ] Auth boundary — unauthenticated user is redirected to login
 [ ] Error state — server error or validation failure shows user-friendly message
-[ ] Accessibility — page passes axe-playwright WCAG 2.1 AA check
+[ ] Accessibility — page passes an `AxeBuilder` WCAG 2.1 AA check
 [ ] Empty state — collection page with no data shows empty state message
 ```
 
 ## Accessibility Check Pattern
 
 ```typescript
-import { injectAxe, checkA11y } from "axe-playwright";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "./fixtures.js";
 
-test("page passes WCAG 2.1 AA @TEST @QA", async ({ page }) => {
-  await page.goto("/app/");
-  await injectAxe(page);
-  await checkA11y(page, null, {
-    detailedReport: true,
-    detailedReportOptions: { html: true },
-  });
+test("sign-in screen passes WCAG 2.1 AA @TEST", async ({ page, api }) => {
+  api.signedIn = false;
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+
+  expect(results.violations).toEqual([]);
 });
 ```
 
 ## API + UI Correlation Pattern
 
 ```typescript
-test("policy details from API match UI display", async ({ page, request }) => {
-  const policyId = TestData.policies.validId;
+import {
+  addItem,
+  expect,
+  sam,
+  serverItems,
+  startWithList,
+  test,
+} from "./journeys.js";
 
-  // Fetch from API directly
-  const apiResponse = await request.get(`/api/policies/${policyId}`);
-  const policyData = await apiResponse.json();
+test("an added item reaches the server", async ({ page }) => {
+  await startWithList(page, sam);
 
-  // Verify UI shows same data
-  await page.goto(TestData.urls.getPolicyUrl(policyId));
-  await expect(page.locator('[data-testid="policy-number"]')).toHaveText(
-    policyData.policyNumber,
-  );
+  await addItem(page, "Oat Milk");
+
+  await expect
+    .poll(() => serverItems(page))
+    .toEqual([{ name: "Oat Milk", crossedOff: false }]);
 });
 ```
 
@@ -187,10 +218,9 @@ test("policy details from API match UI display", async ({ page, request }) => {
 await page.waitForTimeout(2000);
 // ✅ Use: await expect(locator).toBeVisible();
 
-// ❌ CSS selectors or text selectors — brittle
-page.locator(".policy-card-title");
-page.getByText("Policy Details");
-// ✅ Use: page.locator('[data-testid="policy-card-title"]');
+// ❌ CSS selectors — brittle
+page.locator(".list-row__name");
+// ✅ Use: page.getByRole("button", { name: "Add item" });
 
 // ❌ Tests that depend on execution order
 // ✅ Each test sets up its own state independently

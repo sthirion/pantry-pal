@@ -1,11 +1,11 @@
 ---
 name: test-api-patterns-node-ts
-description: "Node.js/TypeScript integration test patterns — naming, structure, Supertest usage, and test data factories. Use when writing Node/TypeScript backend integration tests."
+description: "Node.js/TypeScript integration test patterns — naming, structure, Hono app.request() usage, and test data factories. Use when writing Node/TypeScript backend integration tests."
 ---
 
 # Skill: Integration Test Patterns (Node.js / TypeScript)
 
-Read this skill when writing Node.js / TypeScript integration tests. It covers naming, test structure, Supertest usage, and test-data factory patterns.
+Read this skill when writing Node.js / TypeScript integration tests. It covers naming, test structure, Hono `app.request()` and `useHarness` usage, and test-data factory patterns.
 
 ## Test Naming Convention
 
@@ -26,56 +26,108 @@ describe('DELETE /{resources}/:id')
 
 ## Test Suite Structure
 
+Call the Hono app in memory with `app.request()`. No server or port is needed (see `src/pantry-pal/src/routes/lists.test.ts`).
+
 ```ts
-import request from 'supertest';
-import { describe, it, expect, beforeAll } from 'vitest';
-import { createApp } from '../src/app';
-import { a{Resource}Request, validToken } from './helpers';
+import { describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
+import type { Config } from './config.js';
+import { createDatabase, openSqlite, runMigrations } from './db/database.js';
 
-const app = createApp();
+const ORIGIN = 'https://pantry.thirion.org';
+const LIST_ID = '0192f0c2-0000-7000-8000-00000000000a';
+const config: Config = {
+  port: 3100,
+  host: '127.0.0.1',
+  dbPath: ':memory:',
+  staticDir: undefined,
+  publicOrigin: ORIGIN,
+  authSecret: 'test-secret-test-secret-test-secret-1',
+  authUrl: ORIGIN,
+  isProduction: false,
+};
 
-describe('/{resources}', () => {
-  describe('GET /{resources}', () => {
-    it('with authentication returns 200 with {resources}', async () => {
-      const res = await request(app)
-        .get('/api/{resources}')
-        .set('Authorization', `Bearer ${await validToken()}`);
+function buildApp() {
+  const db = createDatabase(openSqlite(':memory:'));
+  runMigrations(db);
+  return createApp({ config, db });
+}
 
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      expect(res.body.length).toBeGreaterThan(0);
+describe('PUT /api/lists/:listId', () => {
+  it('without authentication returns 401', async () => {
+    const res = await buildApp().request(`/api/lists/${LIST_ID}`, {
+      method: 'PUT',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(aListRequest().build()),
     });
 
-    it('without authentication returns 401', async () => {
-      const res = await request(app).get('/api/{resources}');
-      expect(res.status).toBe(401);
-    });
+    expect(res.status).toBe(401);
+  });
+});
+```
+
+## Real Server and Database
+
+For tests that need the real server and database, use `useHarness` from `src/pantry-pal/src/api.harness.ts`. It boots a fresh app on a temporary SQLite file before each test and removes it afterwards. Sign in to get a session cookie.
+
+```ts
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createHousehold, createUser } from './admin-commands.js';
+import { ORIGIN, useHarness } from './api.harness.js';
+
+const LIST_ID = '0192f0c2-0000-7000-8000-00000000000a';
+const EMAIL = 'a1@test.com';
+const PASSWORD = 'correct horse';
+
+describe('PUT /api/lists/:listId', () => {
+  const ctx = useHarness();
+  let cookie: string;
+
+  beforeEach(async () => {
+    const household = createHousehold(ctx.h.db, { name: 'Household One' });
+    await createUser(ctx.h.db, { email: EMAIL, name: 'a1', household }, () =>
+      Promise.resolve(PASSWORD),
+    );
+    cookie = await sessionCookie(EMAIL, PASSWORD);
   });
 
-  describe('POST /{resources}', () => {
-    it('with valid data creates and returns 201', async () => {
-      const body = a{Resource}Request().build();
+  async function sessionCookie(email: string, password: string) {
+    const res = await ctx.get('/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(res.status).toBe(200);
+    return res.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+  }
 
-      const res = await request(app)
-        .post('/api/{resources}')
-        .set('Authorization', `Bearer ${await validToken()}`)
-        .send(body);
-
-      expect(res.status).toBe(201);
-      expect(res.headers.location).toBeDefined();
+  const put = (body: unknown) =>
+    ctx.get(`/api/lists/${LIST_ID}`, {
+      method: 'PUT',
+      headers: {
+        Cookie: cookie,
+        Origin: ORIGIN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
     });
 
-    it('with invalid data returns 400 with errors', async () => {
-      const body = a{Resource}Request().withName('').build(); // required field empty
+  it('with valid data creates and returns 201', async () => {
+    const res = await put(aListRequest().build());
 
-      const res = await request(app)
-        .post('/api/{resources}')
-        .set('Authorization', `Bearer ${await validToken()}`)
-        .send(body);
+    expect(res.status).toBe(201);
+  });
 
-      expect(res.status).toBe(400);
-      expect(res.body.errors).toHaveProperty('name');
-    });
+  it('with invalid data returns 400 with errors', async () => {
+    const res = await put(aListRequest().withName('').build());
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toContainEqual(
+      expect.objectContaining({ path: 'name' }),
+    );
   });
 });
 ```
@@ -97,11 +149,11 @@ For every new API endpoint, cover all of these:
 
 ```ts
 // Prefer a factory/builder over inline literals so intent is explicit
-export function a{Resource}Request() {
-  const state = { name: 'Acme Corp', status: 'active', effectiveDate: '2025-01-01' };
+export function aListRequest() {
+  const state = { name: 'Market', changedAt: '2026-11-13T11:00:00.000Z' };
   return {
     withName(name: string) { state.name = name; return this; },
-    withStatus(status: string) { state.status = status; return this; },
+    withChangedAt(changedAt: string) { state.changedAt = changedAt; return this; },
     build() { return { ...state }; },
   };
 }
@@ -112,18 +164,10 @@ export function a{Resource}Request() {
 ```ts
 // Substitute only the boundary you need; keep the rest of the app real
 import { vi } from 'vitest';
-import * as repo from '../src/repositories/{resource}Repository';
+import { createApp } from './app.js';
 
-vi.spyOn(repo, 'find{Resource}ById').mockResolvedValue(null); // force the 404 path
-```
-
-## Authentication Helper Pattern
-
-```ts
-export async function validToken(): Promise<string> {
-  // Obtain a token from the test identity provider / test auth config
-  return testTokenProvider.tokenFor('standard-user');
-}
+const send = vi.fn().mockResolvedValue(201); // replaces the real push service
+const app = createApp({ config, db, notifications: { transport: { send } } });
 ```
 
 ## Avoid These Patterns
@@ -132,6 +176,6 @@ export async function validToken(): Promise<string> {
 // ❌ Tests that depend on execution order — keep each `it` independent
 // ❌ setTimeout/sleep to wait for async — await the promise or poll a condition
 // ❌ Hardcoded connection strings — use env/config or Testcontainers
-// ❌ Tests that make real external HTTP calls — stub with nock or a mock
+// ❌ Tests that make real external HTTP calls — stub the boundary with a Vitest mock
 // ❌ Asserting more than one logical concern per test
 ```

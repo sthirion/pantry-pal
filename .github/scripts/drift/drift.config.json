@@ -6,44 +6,69 @@
   "patterns": [],
   "skillSymbols": {
     "new-component": {
-      "types": [],
+      "types": ["ShoppingList", "VapidKeyResponse", "authService", "QUERY_KEYS", "apiRequest", "expectResponse", "useListItems"],
       "paths": [
         "src/pantry-pal.Frontend/src/components",
-        "src/pantry-pal.Frontend/src/components/atoms",
-        "src/pantry-pal.Frontend/src/components/molecules",
-        "src/pantry-pal.Frontend/src/components/organisms",
-        "src/pantry-pal.Frontend/src/components/templates",
         "src/pantry-pal.Frontend/src/pages",
         "src/pantry-pal.Frontend/src/hooks",
+        "src/pantry-pal.Frontend/src/hooks/useListItems.ts",
         "src/pantry-pal.Frontend/src/services",
-        "src/pantry-pal.Frontend/src/types"
+        "src/pantry-pal.Frontend/src/styles",
+        "src/pantry-pal.Frontend/src/i18n/en.ts",
+        "src/pantry-pal.Frontend/src/services/apiClient.ts",
+        "src/pantry-pal.Frontend/src/services/authService.ts",
+        "src/pantry-pal.Frontend/src/services/invalidResponse.ts",
+        "src/pantry-pal.Frontend/src/services/notifications.types.ts",
+        "src/pantry-pal.Frontend/src/services/queryKeys.ts"
       ],
-      "packages": ["react", "@tanstack/react-query", "@testing-library/react", "vitest"]
+      "packages": ["react", "@tanstack/react-query", "@testing-library/react", "@testing-library/user-event", "vitest", "@pantry-pal/shared"]
     },
-    "pr-review-node-ts": { "types": [], "paths": [], "packages": ["zod"] },
+    "pr-review-node-ts": {
+      "types": ["parseJsonBody", "putListBodySchema"],
+      "paths": ["src/pantry-pal/src/validation.ts"],
+      "packages": ["hono", "zod", "@pantry-pal/shared"]
+    },
     "pr-review-typescript": {
-      "types": ["classNames", "queryKeys"],
-      "paths": [],
-      "packages": ["react", "@tanstack/react-query", "i18next", "date-fns", "yup", "@myorg/ui"]
+      "types": ["QUERY_KEYS", "authService", "putListBodySchema"],
+      "paths": [
+        "src/pantry-pal.Frontend/src/styles",
+        "src/pantry-pal.Frontend/src/styles/global.css",
+        "src/pantry-pal.Frontend/src/services/authService.ts",
+        "src/pantry-pal.Frontend/src/services/queryKeys.ts"
+      ],
+      "packages": ["react", "@tanstack/react-query", "i18next", "zod", "@pantry-pal/shared"]
+    },
+    "security-node-ts": {
+      "types": ["parseJsonBody"],
+      "paths": ["src/pantry-pal/src/validation.ts"],
+      "packages": ["hono"]
     },
     "test-api-patterns-node-ts": {
-      "types": ["createApp"],
-      "paths": ["src/pantry-pal/src/app.ts"],
-      "packages": ["vitest", "supertest", "nock"]
+      "types": ["createApp", "useHarness", "createHousehold", "createUser", "createDatabase", "openSqlite", "runMigrations", "Config", "ORIGIN"],
+      "paths": [
+        "src/pantry-pal/src/app.ts",
+        "src/pantry-pal/src/api.harness.ts",
+        "src/pantry-pal/src/admin-commands.ts",
+        "src/pantry-pal/src/db/database.ts",
+        "src/pantry-pal/src/routes/lists.test.ts"
+      ],
+      "packages": ["vitest", "hono"]
     },
     "test-debug-node-ts": {
       "types": [],
       "paths": [".github/scripts/test/test.mjs"],
-      "packages": ["vitest", "nock"]
+      "packages": ["vitest"]
     },
     "test-e2e-patterns": {
-      "types": ["AuthenticatedSessionManager", "TestConfig"],
+      "types": ["sam", "jo", "createList", "openList", "addItem", "crossOffButton", "signIn","openSignedInPage", "syncPair", "emptyStatePersona", "startWithList", "serverItems", "seedItems", "uniqueName", "openMarketList", "MockApi", "mockedTest", "openScannerScreen", "openScanner", "scanner"],
       "paths": [
-        "src/pantry-pal.E2ETests/utils/authenticated-session-manager.ts",
-        "src/pantry-pal.E2ETests/utils/test-config.ts",
-        "src/pantry-pal.E2ETests/page-objects"
+        "src/pantry-pal.E2ETests/src/journeys.ts",
+        "src/pantry-pal.E2ETests/src/fixtures.ts",
+        "src/pantry-pal.E2ETests/src/barcode-scanner-page.ts",
+        "src/pantry-pal.E2ETests/server/personas.json",
+        "src/pantry-pal.E2ETests/server/start.mjs"
       ],
-      "packages": ["@playwright/test", "axe-playwright"]
+      "packages": ["@playwright/test", "@axe-core/playwright"]
     },
     "wiremock-stubs": { "types": [], "paths": ["src/pantry-pal.Frontend/wiremock"], "packages": [] }
   }

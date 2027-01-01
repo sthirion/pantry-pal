@@ -9,9 +9,9 @@ Read with `.github/skills/security-checklist/SKILL.md`, which has the categories
 
 ## Input and Data
 
-- [ ] **Is a request object ever written to the database as it came (`update(req.body)`, `{ ...body }`)?**
+- [ ] **Is a request body ever written to the database unparsed (`update(await c.req.json())`, `{ ...body }`)?**
   Why: the client adds fields such as `role` or `ownerId` (mass assignment).
-  Safe: parse with a schema and pass only named fields to the write.
+  Safe: parse with `parseJsonBody(c, schema)` from `validation.ts` and pass only named fields to the write.
 - [ ] **Is every body, query and route parameter parsed at run time, not only cast (`as CreateUser`)?**
   Why: a string can arrive as an array or object and change what a query or comparison does.
   Safe: `createUserSchema.parse(input)` at the route boundary.
